@@ -1,8 +1,8 @@
 import { discoveryHead, SITE_ORIGIN, type PageMeta } from '../../server/pageMeta.mjs'
 
 // Client navigation must not leave the previous page's Markdown/schema in head.
-export function syncDiscoveryHead(meta: PageMeta, document: Document) {
-  const { markdown, schema } = discoveryHead(meta)
+export function syncDiscoveryHead(meta: PageMeta, document: Document, pathname?: string) {
+  const { markdown, schema } = discoveryHead(meta, pathname)
   for (const [rel, type, href] of [
     ['describedby', 'text/plain', SITE_ORIGIN + '/llms.txt'],
     ['alternate', 'text/markdown', markdown],

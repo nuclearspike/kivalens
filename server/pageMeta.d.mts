@@ -21,7 +21,7 @@ export declare function pageMeta(input?: {
   search?: string
   lookup?: { partner?: unknown; loan?: unknown; names?: Record<string, string> }
 }): PageMeta
-export declare function discoveryHead(meta: PageMeta): { markdown: string | null; schema: Record<string, string> | null }
+export declare function discoveryHead(meta: PageMeta, pathname?: string): { markdown: string | null; schema: Record<string, string> | null }
 export declare function applyPageMeta(html: string, meta: PageMeta): string
 export declare function describeSearch(search: string): string
 export declare function loanImage(loan: unknown): string

@@ -83,12 +83,13 @@ const index = `# KivaLens
 
 > Public documentation for the independent Kiva loan-search website and the separate KivaLens Lite desktop app.
 
-Kiva is the authority for current loans and checkout. These documents contain product information, not live loan data, private lender state or app control. No public MCP endpoint is advertised here until an operational endpoint is deployed and verified.
+Kiva is the authority for current loans and checkout. These documents contain product information, not live loan data, private lender state or app control. The publisher provides a read-only public-documentation MCP; see its guide below. It offers no lending actions or app control.
 
 ## Documentation
 ${[...discoveryDocuments].map(([path, body]) => `- [${body.split('\n')[0].slice(2)}](${origin}${path})`).join('\n')}
 
 ## Optional
+- [Publisher's public-documentation MCP](https://humansareuseful.ai/mcp.md): connection details and scope.
 - [Full documentation](${origin}/llms-full.txt): concatenated public summaries.
 - [Website privacy](${origin}/privacy)
 - [Sitemap](${origin}/sitemap.xml)

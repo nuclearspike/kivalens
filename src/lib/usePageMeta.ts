@@ -54,7 +54,7 @@ export function usePageMeta() {
     setMeta('property', 'og:image', meta.image)
     setMeta('name', 'robots', meta.robots)
     setLink('canonical', meta.canonical)
-    syncDiscoveryHead(meta, document)
+    syncDiscoveryHead(meta, document, location.pathname)
     document.documentElement.lang = locale
     // loanCount is the app's own signal that the Kiva data has landed: an
     // address opened before its loan or its field partner arrived has only a

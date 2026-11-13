@@ -212,11 +212,13 @@ const escapeHtml = (value) =>
  * are replaced rather than added to, so a page never ends up describing itself
  * twice, and the rest of the document is untouched.
  */
-export function discoveryHead(meta) {
-  const path = markdownForPage.get(new URL(meta.canonical).pathname)
+export function discoveryHead(meta, pathname = new URL(meta.canonical).pathname) {
+  // React Router accepts mixed-case paths during client navigation.
+  const normalized = pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  const path = markdownForPage.get(normalized)
   return {
     markdown: path ? SITE_ORIGIN + path : null,
-    schema: ['search', 'about'].includes(meta.routeId) ? {
+    schema: ['/', '/search', '/about'].includes(normalized) ? {
       '@context': 'https://schema.org', '@type': 'WebApplication',
       name: SITE_NAME, url: SITE_ORIGIN + '/search',
       applicationCategory: 'FinanceApplication', operatingSystem: 'Web browser',
