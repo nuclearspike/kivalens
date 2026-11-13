@@ -227,8 +227,8 @@ export function discoveryHead(meta, pathname = new URL(meta.canonical).pathname)
   }
 }
 
-export function applyPageMeta(html, meta) {
-  const { markdown, schema } = discoveryHead(meta)
+export function applyPageMeta(html, meta, pathname) {
+  const { markdown, schema } = discoveryHead(meta, pathname)
   const tags = [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,

@@ -3,8 +3,23 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { handleAiDiscovery, discoveryDocuments } from '../server/aiDiscovery.mjs'
 import { applyPageMeta, pageMeta } from '../server/pageMeta.mjs'
+import { renderShell } from '../server/shell.mjs'
 
 const site = 'https://www.kivalens.org'
+const mixedCasePages = [
+  ['/About/Advanced', '/about/advanced.md', false],
+  ['/Basket', null, false],
+  ['/About/', '/about.md', true],
+]
+function assertPageDiscovery(html, markdown, schema) {
+  if (markdown) assert.ok(html.includes(`rel="alternate" href="${site}${markdown}"`))
+  else assert.ok(!html.includes('type="text/markdown"'))
+  assert.equal(html.includes('id="kivalens-discovery"'), schema)
+}
+for (const [pathname, markdown, schema] of mixedCasePages) {
+  const { body } = renderShell('<html><head><title>Test</title></head></html>', { pathname, search: '', lookup: {} })
+  assertPageDiscovery(body, markdown, schema)
+}
 for (const [path, content] of discoveryDocuments) {
   const get = handleAiDiscovery(new Request(site + path))
   assert.equal(get.status, 200)
@@ -63,6 +78,11 @@ if (runtime) {
     for (const path of ['/missing.md', '/mcp', '/.well-known/mcp.json']) {
       const response = await fetch(base + path, { headers: { Accept: 'text/html' } })
       assert.equal(response.status, 404, path + ' must never return an HTML app shell')
+    }
+    for (const [pathname, markdown, schema] of mixedCasePages) {
+      const response = await fetch(base + pathname, { redirect: 'manual' })
+      assert.equal(response.status, 200, pathname)
+      assertPageDiscovery(await response.text(), markdown, schema)
     }
     const page = await (await fetch(base + '/about')).text()
     assert.match(page, /rel="alternate"[^>]+about.md/)

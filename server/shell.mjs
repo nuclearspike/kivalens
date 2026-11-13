@@ -13,7 +13,7 @@ import crypto from 'node:crypto'
 import { applyPageMeta, pageMeta } from './pageMeta.mjs'
 
 export function renderShell(html, { pathname, search, lookup }) {
-  const body = applyPageMeta(html, pageMeta({ pathname, search, lookup }))
+  const body = applyPageMeta(html, pageMeta({ pathname, search, lookup }), pathname)
   const etag = `W/"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20)}"`
   return { body, etag }
 }
