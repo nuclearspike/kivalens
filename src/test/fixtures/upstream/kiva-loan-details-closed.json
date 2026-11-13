@@ -1,0 +1,434 @@
+{
+  "recordedAt": "2026-11-13T09:38:38.477Z",
+  "source": "https://api.kivaws.org/v1/loans/<ids>.json",
+  "how": "the server's fetchDetailBatch for 3261253 (fundraising in kiva-loan-details.json as recorded 2026-10-16T05:18:02.439Z, kept as `earlier`; funded since) and 3250835 (the newest loan Kiva's search lists as expired); bodies only",
+  "loans": [
+    {
+      "id": 3261253,
+      "name": "Maria Telie",
+      "description": {
+        "languages": [
+          "en"
+        ],
+        "texts": {
+          "en": "Maria Telie has been into hog fattening for 10 years. She is a married woman and has two dependent children. Her husband works as a driver.\n\nThis time, she wants to continue to grow her hog raising livelihood. She requested a loan and it was used to buy feed. This helps her to raise quality hogs and be able to roll out her capital. She is striving hard to continue to expand her hog raising livelihood and improve the quality of life, respectively."
+        }
+      },
+      "status": "funded",
+      "funded_amount": 800,
+      "image": {
+        "id": 6371202,
+        "template_id": 1
+      },
+      "activity": "Pigs",
+      "sector": "Agriculture",
+      "themes": [
+        "Underfunded Areas"
+      ],
+      "use": "to buy feed.",
+      "location": {
+        "country_code": "PH",
+        "country": "Philippines",
+        "town": "Ormoc City, Leyte",
+        "geo": {
+          "level": "town",
+          "pairs": "11.038428 124.61927",
+          "type": "point"
+        }
+      },
+      "partner_id": 125,
+      "posted_date": "2026-10-16T04:42:53Z",
+      "planned_expiration_date": "2026-11-20T05:42:53Z",
+      "loan_amount": 800,
+      "lender_count": 17,
+      "bonus_credit_eligibility": true,
+      "tags": [
+        {
+          "name": "user_favorite",
+          "id": "4"
+        },
+        {
+          "name": "#Woman-Owned Business",
+          "id": "6"
+        },
+        {
+          "name": "#Animals",
+          "id": "11"
+        },
+        {
+          "name": "#Parent",
+          "id": "16"
+        }
+      ],
+      "borrowers": [
+        {
+          "first_name": "Maria Telie",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        }
+      ],
+      "terms": {
+        "disbursal_date": "2026-09-23T07:00:00Z",
+        "disbursal_currency": "PHP",
+        "disbursal_amount": 50000,
+        "repayment_interval": "Monthly",
+        "repayment_term": 12,
+        "loan_amount": 800,
+        "local_payments": [],
+        "scheduled_payments": [],
+        "loss_liability": {
+          "nonpayment": "lender",
+          "currency_exchange": "lender",
+          "currency_exchange_coverage_rate": "0"
+        }
+      },
+      "payments": [],
+      "funded_date": "2026-11-01T18:29:19Z",
+      "journal_totals": {
+        "entries": 0,
+        "bulkEntries": 0
+      }
+    },
+    {
+      "id": 3250835,
+      "name": "Damiana Brigida",
+      "description": {
+        "languages": [
+          "es",
+          "en"
+        ],
+        "texts": {
+          "es": "Damiana tiene 50 años, es madre y vive en Pausa, capital de la provincia de Parinacochas, en Ayacucho. Es un pueblo serrano de clima frío y seco, con orgullo por su identidad regional, donde el comercio, la chacra y la ganadería se mezclan en la vida diaria de las familias. Las noches son frías y las mañanas, de mucho sol, y las familias se organizan alrededor de las compras semanales y de los días de feria.\nDamiana atiende una tienda donde sus vecinos encuentran lo de todos los días: arroz, fideos, azúcar, aceite, galletas y gaseosas. Abre temprano, cuando llegan quienes van a la chacra o al colegio, y vuelve a tener movimiento al caer la tarde. Sus vecinos la conocen y la recomiendan por su trato y porque siempre tiene lo que se necesita. También sabe qué producto se agota primero y cuál tener de más antes de las fiestas.\nCon este crédito Damiana comprará abarrotes para reponer sus estantes. Es el paso lógico en un negocio que ya funciona: cuando la mercadería alcanza, no se pierde ninguna venta y los clientes no tienen que subir a otro comercio a buscar lo que ella no tiene. Poder mantener sus precios estables es una forma de cuidar a sus clientes y de cuidar su propio negocio, que ha crecido con la confianza de sus vecinos.\nDamiana aspira a tener un surtido más completo cada mes. Damiana confía en Fondesurco, su cooperativa de confianza. Apoyar a Damiana es respaldar a una madre pauseña que sostiene la tienda de su barrio con puntualidad y buen trato.\n",
+          "en": "Damiana is 50 years old, and lives in Pausa, the capital of the province of Parinacochas, in Ayacucho. It is a mountain village with a cold and dry climate, proud of its regional identity, where commerce, farming, and livestock are part of the daily life of families. The nights are cold and the mornings are sunny. Families organize themselves around weekly shopping trips and market days.\n\nDamiana has a store where her neighbors find their daily needs: rice, pasta, sugar, oil, biscuits, and soft drinks. The store opens early, when people headed to the farm or to school arrive, and it becomes busy again in the late afternoon. Her neighbors know her and recommend her due to her customer service and because she always has what they need.  She also knows which products sell out first and which ones to stock  extra before the holidays.\n\nWith this loan, Damiana will buy groceries to replenish the shelves. This is the logical step for a business that is functioning: when there is enough merchandise, neither a sale nor a customer is lost, because they do not have to go elsewhere for something she does not have. To be able to maintain stable prices is a way to care for customers and her own business, which has been growing with trust of the neighbors. \n\nDamiana aspires to have a more complete stock every month.  Damiana has faith in Fondesurco, her trusted cooperative. Supporting Damiana means supporting a mother from Pausa who maintains her neighborhood store with punctuality and good service.  "
+        }
+      },
+      "status": "expired",
+      "funded_amount": 1600,
+      "image": {
+        "id": 6359082,
+        "template_id": 1
+      },
+      "activity": "Grocery Store",
+      "sector": "Food",
+      "themes": [
+        "Vulnerable Groups",
+        "Rural Exclusion",
+        "Underfunded Areas"
+      ],
+      "use": "to stock her grocery store in Pausa.",
+      "location": {
+        "country_code": "PE",
+        "country": "Peru",
+        "town": "Pausa",
+        "geo": {
+          "level": "town",
+          "pairs": "-15.29557 -73.348053",
+          "type": "point"
+        }
+      },
+      "partner_id": 435,
+      "posted_date": "2026-10-07T10:50:42Z",
+      "planned_expiration_date": "2026-11-11T11:50:42Z",
+      "loan_amount": 1625,
+      "lender_count": 75,
+      "bonus_credit_eligibility": false,
+      "tags": [
+        {
+          "name": "user_favorite",
+          "id": "4"
+        },
+        {
+          "name": "#Woman-Owned Business",
+          "id": "6"
+        },
+        {
+          "name": "#Elderly",
+          "id": "13"
+        },
+        {
+          "name": "#Parent",
+          "id": "16"
+        }
+      ],
+      "borrowers": [
+        {
+          "first_name": "Damiana Brigida",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        }
+      ],
+      "terms": {
+        "disbursal_date": "2026-09-04T07:00:00Z",
+        "disbursal_currency": "PEN",
+        "disbursal_amount": 5500,
+        "repayment_interval": "Monthly",
+        "repayment_term": 20,
+        "loan_amount": 1625,
+        "local_payments": [],
+        "scheduled_payments": [],
+        "loss_liability": {
+          "nonpayment": "lender",
+          "currency_exchange": "none"
+        }
+      },
+      "payments": [],
+      "journal_totals": {
+        "entries": 0,
+        "bulkEntries": 0
+      },
+      "translator": {
+        "byline": "Joann S",
+        "image": 1628663
+      }
+    }
+  ],
+  "earlier": [
+    {
+      "id": 3261253,
+      "name": "Maria Telie",
+      "description": {
+        "languages": [
+          "en"
+        ],
+        "texts": {
+          "en": "Maria Telie has been into hog fattening for 10 years. She is a married woman and has two dependent children. Her husband works as a driver.\n\nThis time, she wants to continue to grow her hog raising livelihood. She requested a loan and it was used to buy feed. This helps her to raise quality hogs and be able to roll out her capital. She is striving hard to continue to expand her hog raising livelihood and improve the quality of life, respectively."
+        }
+      },
+      "status": "fundraising",
+      "funded_amount": 0,
+      "basket_amount": 0,
+      "image": {
+        "id": 6371202,
+        "template_id": 1
+      },
+      "activity": "Pigs",
+      "sector": "Agriculture",
+      "themes": [
+        "Underfunded Areas"
+      ],
+      "use": "to buy feed.",
+      "location": {
+        "country_code": "PH",
+        "country": "Philippines",
+        "town": "Ormoc City, Leyte",
+        "geo": {
+          "level": "town",
+          "pairs": "11.038428 124.61927",
+          "type": "point"
+        }
+      },
+      "partner_id": 125,
+      "posted_date": "2026-10-16T04:42:53Z",
+      "planned_expiration_date": "2026-11-20T05:42:53Z",
+      "loan_amount": 800,
+      "lender_count": 0,
+      "bonus_credit_eligibility": true,
+      "tags": [
+        {
+          "name": "#Woman-Owned Business",
+          "id": "6"
+        },
+        {
+          "name": "#Animals",
+          "id": "11"
+        },
+        {
+          "name": "#Parent",
+          "id": "16"
+        }
+      ],
+      "borrowers": [
+        {
+          "first_name": "Maria Telie",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        }
+      ],
+      "terms": {
+        "disbursal_date": "2026-09-23T07:00:00Z",
+        "disbursal_currency": "PHP",
+        "disbursal_amount": 50000,
+        "repayment_interval": "Monthly",
+        "repayment_term": 12,
+        "loan_amount": 800,
+        "local_payments": [
+          {
+            "due_date": "2026-10-05T07:00:00Z",
+            "amount": 2158
+          },
+          {
+            "due_date": "2026-10-19T07:00:00Z",
+            "amount": 2062
+          },
+          {
+            "due_date": "2026-11-02T08:00:00Z",
+            "amount": 2118
+          },
+          {
+            "due_date": "2026-11-16T08:00:00Z",
+            "amount": 2135
+          },
+          {
+            "due_date": "2026-12-07T08:00:00Z",
+            "amount": 1614
+          },
+          {
+            "due_date": "2026-12-21T08:00:00Z",
+            "amount": 2276
+          },
+          {
+            "due_date": "2027-01-04T08:00:00Z",
+            "amount": 2338
+          },
+          {
+            "due_date": "2027-01-18T08:00:00Z",
+            "amount": 2402
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 2467
+          },
+          {
+            "due_date": "2027-02-15T08:00:00Z",
+            "amount": 2445
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 2518
+          },
+          {
+            "due_date": "2027-03-15T07:00:00Z",
+            "amount": 2668
+          },
+          {
+            "due_date": "2027-04-05T07:00:00Z",
+            "amount": 2431
+          },
+          {
+            "due_date": "2027-04-19T07:00:00Z",
+            "amount": 2788
+          },
+          {
+            "due_date": "2027-05-03T07:00:00Z",
+            "amount": 2866
+          },
+          {
+            "due_date": "2027-05-17T07:00:00Z",
+            "amount": 2959
+          },
+          {
+            "due_date": "2027-06-07T07:00:00Z",
+            "amount": 2880
+          },
+          {
+            "due_date": "2027-06-21T07:00:00Z",
+            "amount": 3110
+          },
+          {
+            "due_date": "2027-07-05T07:00:00Z",
+            "amount": 3197
+          },
+          {
+            "due_date": "2027-07-19T07:00:00Z",
+            "amount": 2568
+          }
+        ],
+        "scheduled_payments": [
+          {
+            "due_date": "2026-12-01T08:00:00Z",
+            "amount": 34.53
+          },
+          {
+            "due_date": "2026-12-01T08:00:00Z",
+            "amount": 32.99
+          },
+          {
+            "due_date": "2027-01-01T08:00:00Z",
+            "amount": 33.89
+          },
+          {
+            "due_date": "2027-01-01T08:00:00Z",
+            "amount": 34.16
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 25.82
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 36.42
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 37.41
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 38.43
+          },
+          {
+            "due_date": "2027-04-01T07:00:00Z",
+            "amount": 39.47
+          },
+          {
+            "due_date": "2027-04-01T07:00:00Z",
+            "amount": 39.12
+          },
+          {
+            "due_date": "2027-05-01T07:00:00Z",
+            "amount": 40.29
+          },
+          {
+            "due_date": "2027-05-01T07:00:00Z",
+            "amount": 42.69
+          },
+          {
+            "due_date": "2027-06-01T07:00:00Z",
+            "amount": 38.89
+          },
+          {
+            "due_date": "2027-06-01T07:00:00Z",
+            "amount": 44.61
+          },
+          {
+            "due_date": "2027-07-01T07:00:00Z",
+            "amount": 45.86
+          },
+          {
+            "due_date": "2027-07-01T07:00:00Z",
+            "amount": 47.34
+          },
+          {
+            "due_date": "2027-08-01T07:00:00Z",
+            "amount": 46.08
+          },
+          {
+            "due_date": "2027-08-01T07:00:00Z",
+            "amount": 49.76
+          },
+          {
+            "due_date": "2027-09-01T07:00:00Z",
+            "amount": 51.15
+          },
+          {
+            "due_date": "2027-09-01T07:00:00Z",
+            "amount": 41.09
+          }
+        ],
+        "loss_liability": {
+          "nonpayment": "lender",
+          "currency_exchange": "lender",
+          "currency_exchange_coverage_rate": "0"
+        }
+      },
+      "payments": [],
+      "journal_totals": {
+        "entries": 0,
+        "bulkEntries": 0
+      }
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import { sendDigestNow } from './digest.mjs'
 import { cache } from './runtime.mjs'
 import { eventStream, json, readBody, text } from './http.mjs'
 import { KIVA_LEND_AMOUNT, lendAmountFor } from './lendAmount.mjs'
+import { knownClosed, withoutKnownClosed } from './loanLifecycle.mjs'
 import crypto from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -281,8 +282,10 @@ function criteriaSignature(c) {
 }
 
 // --- loan-data context for the shared filter --------------------------------
+// Leaves out the loans the server knows have closed since the catalog was built (knownClosed), so
+// no search, count or bulk add offers one; the catalog keeps them until its next refresh.
 function loanCtx(state) {
-  return { loans: state.allLoans, activePartners: state.activePartners, atheistListProcessed: state.atheistListProcessed }
+  return { loans: withoutKnownClosed(state, state.allLoans), activePartners: state.activePartners, atheistListProcessed: state.atheistListProcessed }
 }
 
 function findPartner(state, partnerId) {
@@ -339,24 +342,35 @@ const isWholeLoan = (l) => typeof l?.status === 'string'
 const holdsWholeLoans = (state) => (state.allLoans || []).some(isWholeLoan)
 const findLoan = (state, id) => (state.allLoans || []).find((x) => x.id === Number(id))
 
+// What the model is told about a loan the server knows has closed (knownClosed).
+function closedNote(closed) {
+  const what = closed.status === 'unavailable' ? 'is no longer on Kiva' : `is ${closed.status}`
+  const when = closed.fundedAt ? `funded at ${closed.fundedAt}` : `checked with Kiva at ${closed.checkedAt}`
+  return `Kiva reports this loan ${what} (${when}). It can no longer be lent to: never offer to add it to the basket. Its other figures are from before it closed.`
+}
+
 // Compact loan + field-partner summary for context / the get_loan_details tool; null for a
 // story-only record. It takes the record itself, not an id: a tool that found its loan before an
 // await must summarise that record, since allLoans may have been replaced while it waited.
 function loanBrief(state, l) {
   if (!isWholeLoan(l)) return null
   const p = findPartner(state, l.partner_id)
+  // A closed status the server learned after the catalog was built wins over the catalog's.
+  const closed = knownClosed(state, l.id)
+  const funded = closed?.status === 'funded'
   return {
     id: l.id,
     name: l.name,
-    status: l.status,
+    status: closed ? closed.status : l.status,
+    ...(closed ? { status_note: closedNote(closed) } : {}),
     sector: l.sector,
     activity: l.activity,
     country: l.location?.country,
     use: l.use,
     loan_amount: l.loan_amount,
-    funded_amount: l.funded_amount,
-    still_needed: l.kl_still_needed,
-    percent_funded: Math.round(l.kl_percent_funded ?? 0),
+    funded_amount: funded ? l.loan_amount : l.funded_amount,
+    still_needed: closed ? 0 : l.kl_still_needed,
+    percent_funded: funded ? 100 : Math.round(l.kl_percent_funded ?? 0),
     borrower_count: l.borrower_count,
     percent_women: l.kl_percent_women,
     age: l.kls_age ?? 'unknown',
@@ -593,7 +607,7 @@ async function execTool(name, args, sctx, sse) {
           : `${matched.length} loans match this criteria. State this exact number; NEVER tell them there are no/zero matching loans.`
       return {
         count: matched.length,
-        total_fundraising: state.allLoans.length,
+        total_fundraising: loanCtx(state).loans.length,
         facets,
         charts_shown: charted > 0,
         age_known_fraction: matched.length ? +(ageKnown / matched.length).toFixed(2) : 0,
@@ -622,7 +636,7 @@ async function execTool(name, args, sctx, sse) {
         if (!holdsWholeLoans(state)) await awaitReady(sctx)
         if (!holdsWholeLoans(state)) return notYet
         const q = String(args.name).trim().toLowerCase()
-        const matches = (state.allLoans || []).filter(
+        const matches = loanCtx(state).loans.filter(
           (l) => l.status === 'fundraising' && (l.name || '').toLowerCase().includes(q),
         )
         if (matches.length === 0) return { error: 'not_found', note: `No fundraising loan matching "${args.name}".` }
@@ -636,6 +650,8 @@ async function execTool(name, args, sctx, sse) {
         loan = matches[0]
       }
       if (!loan) return { error: 'not_found', note: 'Give a loanId (e.g. the selected loan) or a borrower name.' }
+      const closed = knownClosed(state, loan.id)
+      if (closed) return { error: 'not_fundraising', loanId: loan.id, name: loan.name, status: closed.status, note: `The add did NOT run. ${closedNote(closed)}` }
       sse({ type: 'add_to_basket', loanId: loan.id })
       const amount = lendAmountFor(loan.kl_still_needed)
       return { ok: true, loanId: loan.id, name: loan.name, amount, note: lendAmountNote(amount) }
@@ -645,9 +661,13 @@ async function execTool(name, args, sctx, sse) {
       if (!basket.length) return { empty: true, note: 'The basket is empty.' }
       const items = basket.map((b) => {
         const l = (state.allLoans || []).find((x) => x.id === Number(b.loanId))
-        return { loanId: b.loanId, name: l?.name, sector: l?.sector, country: l?.location?.country, amount: b.amount }
+        const closed = knownClosed(state, b.loanId)
+        return { loanId: b.loanId, name: l?.name, sector: l?.sector, country: l?.location?.country, amount: b.amount,
+          ...(closed ? { status: closed.status } : {}) }
       })
-      return { count: items.length, total: items.reduce((s, i) => s + (Number(i.amount) || 0), 0), items }
+      const closedCount = items.filter((i) => i.status).length
+      return { count: items.length, total: items.reduce((s, i) => s + (Number(i.amount) || 0), 0), items,
+        ...(closedCount ? { note: `Kiva reports ${closedCount} of these loans closed (each one's status says how); they can no longer be lent to, so suggest removing them.` } : {}) }
     }
     case 'remove_from_basket': {
       const id = resolveBasketLoan(sctx, state, args)
@@ -1420,8 +1440,9 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
   const { vocab, countries } = getTaxonomy(state)
   const language = (isKnownLocale(extra.locale) && LOCALE_LANGUAGE[extra.locale]) || 'English'
   const countryList = countries.map((c) => `${c.code} (${c.name})`).join(', ')
-  const total = (state.allLoans || []).length
-  const directCount = (state.allLoans || []).filter((l) => l.partner_id == null).length
+  const fundraising = loanCtx(state).loans || []
+  const total = fundraising.length
+  const directCount = fundraising.filter((l) => l.partner_id == null).length
   const mfiCount = total - directCount
   const lines = [
     'You are "Ask KivaLens", the assistant inside KivaLens — an advanced search tool for lenders on Kiva.org, the microfinance site where people fund small loans to borrowers worldwide.',
@@ -1505,7 +1526,8 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
   if (extra.basket && extra.basket.length) {
     const names = extra.basket.map((b) => {
       const l = (state.allLoans || []).find((x) => x.id === Number(b.loanId))
-      return `${l?.name || 'Loan'} (loanId ${b.loanId}, $${b.amount ?? 25})`
+      const closed = knownClosed(state, b.loanId)
+      return `${l?.name || 'Loan'} (loanId ${b.loanId}, $${b.amount ?? 25}${closed ? `, ${closed.status} at Kiva: cannot be lent to` : ''})`
     })
     lines.push(`BASKET: ${extra.basket.length} loan(s) — ${names.join(', ')}.`)
   } else {

@@ -11,6 +11,8 @@ export interface Recorded {
   headers?: Record<string, string>
   body?: string
   loans?: Array<Record<string, unknown> & { id: number }>
+  /** Kiva's earlier answer for the same loans, when a recording keeps one. */
+  earlier?: Array<Record<string, unknown> & { id: number }>
   redirect?: { status: number; location: string }
   cut?: string
 }

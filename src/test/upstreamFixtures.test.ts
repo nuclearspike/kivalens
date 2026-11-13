@@ -51,6 +51,26 @@ describe('recorded upstream answers', () => {
     }
   })
 
+  it('Kiva’s loan detail still holds the story of a loan that has closed, with its status and funding', () => {
+    const closed = recorded('kiva-loan-details-closed.json')
+    const later = closed.loans!
+    const [funded, expired] = later
+    // The first is kept beside Kiva's earlier answer for it, from while it raised money.
+    expect(closed.earlier).toEqual([expect.objectContaining({ id: funded.id, status: 'fundraising' })])
+    expect(funded).toMatchObject({ status: 'funded', funded_amount: funded.loan_amount })
+    expect(Number.isNaN(Date.parse(String(funded.funded_date)))).toBe(false)
+    expect(expired.status).toBe('expired')
+    expect(Number(expired.funded_amount)).toBeLessThan(Number(expired.loan_amount))
+    for (const d of later) expect((d.description as { texts: { en: string } }).texts.en.length).toBeGreaterThan(0)
+  })
+
+  it('Kiva answers the lookup of a loan id it does not have with 404 and an error object, as JSON', () => {
+    const r = recorded('kiva-loan-unknown-id.json')
+    expect(r.status).toBe(404)
+    expect(r.headers?.['content-type']).toMatch(/^application\/json/)
+    expect(JSON.parse(r.body!)).toEqual({ code: 'org.kiva.InvalidIdentifier', message: 'Invalid loan ID' })
+  })
+
   it('Google sends the research sheet as CSV after a redirect to its content host', () => {
     const r = recorded('google-sheet-export.json')
     expect(r.redirect?.status).toBeGreaterThanOrEqual(301)
