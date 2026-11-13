@@ -8,7 +8,7 @@ ln -s "$(pwd)/node_modules" "$runtime/node_modules"
 printf '%s\n' 'globalThis.fetch = async () => new Response("Offline verification", { status: 503 });' > "$runtime/offline.mjs"
 ./node_modules/.bin/tsc -p tsconfig.app.json --tsBuildInfoFile "$BUILD_OUTPUT_DIR/app.tsbuildinfo"
 ./node_modules/.bin/tsc -p tsconfig.node.json --tsBuildInfoFile "$BUILD_OUTPUT_DIR/node.tsbuildinfo"
-./node_modules/.bin/eslint server/aiDiscovery.mjs scripts/test-ai-discovery.mjs server/klDevPlugin.ts
+./node_modules/.bin/eslint server/aiDiscovery.mjs scripts/test-ai-discovery.mjs server/klDevPlugin.ts src/lib/discoveryHead.ts src/lib/discoveryHead.test.ts
 ./node_modules/.bin/vite build --outDir "$runtime/dist" --logLevel warn
 # Prove that removing production routing recreates the original missing/HTML
 # response failure, then restore and exercise the final built artifact.
@@ -24,4 +24,4 @@ fi
 echo "Failing-first proof: production without discovery routing returns 404 instead of 200."
 cp server/prod.mjs "$runtime/server/prod.mjs"
 DISCOVERY_RUNTIME="$runtime" node scripts/test-ai-discovery.mjs
-NODE_OPTIONS=--no-experimental-webstorage ./node_modules/.bin/vitest run src/lib/pageMeta.test.ts src/lib/routeMap.test.ts src/lib/litePrivacy.test.ts src/lib/litePrivacyRequest.test.ts --maxWorkers 2
+NODE_OPTIONS=--no-experimental-webstorage ./node_modules/.bin/vitest run src/lib/aiDiscovery.test.ts src/lib/discoveryHead.test.ts src/lib/pageMeta.test.ts src/lib/routeMap.test.ts src/lib/litePrivacy.test.ts src/lib/litePrivacyRequest.test.ts --maxWorkers 2

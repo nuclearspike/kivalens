@@ -212,14 +212,28 @@ const escapeHtml = (value) =>
  * are replaced rather than added to, so a page never ends up describing itself
  * twice, and the rest of the document is untouched.
  */
+export function discoveryHead(meta) {
+  const path = markdownForPage.get(new URL(meta.canonical).pathname)
+  return {
+    markdown: path ? SITE_ORIGIN + path : null,
+    schema: ['search', 'about'].includes(meta.routeId) ? {
+      '@context': 'https://schema.org', '@type': 'WebApplication',
+      name: SITE_NAME, url: SITE_ORIGIN + '/search',
+      applicationCategory: 'FinanceApplication', operatingSystem: 'Web browser',
+      description: 'An independent tool for finding and comparing Kiva loans. Checkout happens on Kiva.org.',
+    } : null,
+  }
+}
+
 export function applyPageMeta(html, meta) {
+  const { markdown, schema } = discoveryHead(meta)
   const tags = [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
     `<meta name="robots" content="${meta.robots}" />`,
     `<link rel="canonical" href="${escapeHtml(meta.canonical)}" />`,
     `<link rel="describedby" href="${SITE_ORIGIN}/llms.txt" type="text/plain" />`,
-    ...(markdownForPage.has(new URL(meta.canonical).pathname) ? [`<link rel="alternate" href="${SITE_ORIGIN}${markdownForPage.get(new URL(meta.canonical).pathname)}" type="text/markdown" />`] : []),
+    ...(markdown ? [`<link rel="alternate" href="${markdown}" type="text/markdown" />`] : []),
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${SITE_NAME}" />`,
     `<meta property="og:title" content="${escapeHtml(meta.title)}" />`,
@@ -227,7 +241,7 @@ export function applyPageMeta(html, meta) {
     `<meta property="og:url" content="${escapeHtml(meta.canonical)}" />`,
     `<meta property="og:image" content="${escapeHtml(meta.image)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
-    ...(['search', 'about'].includes(meta.routeId) ? [`<script id="kivalens-discovery" type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebApplication', name: SITE_NAME, url: `${SITE_ORIGIN}/search`, applicationCategory: 'FinanceApplication', operatingSystem: 'Web browser', description: 'An independent tool for finding and comparing Kiva loans. Checkout happens on Kiva.org.' }).replace(/</g, '\\u003c')}</script>`] : []),
+    ...(schema ? [`<script id="kivalens-discovery" type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`] : []),
   ].join('\n    ')
 
   return html
