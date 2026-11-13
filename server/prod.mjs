@@ -23,6 +23,7 @@ import { legacyRedirect } from './legacyRedirect.mjs'
 import { shellLookup } from './pageMeta.mjs'
 import { renderShell } from './shell.mjs'
 import { buildSitemap } from './sitemap.mjs'
+import { handleAiDiscovery } from './aiDiscovery.mjs'
 import { SECURITY_HEADERS } from './securityHeaders.mjs'
 import { litePrivacyResponseForRequest } from './litePrivacy.mjs'
 
@@ -255,6 +256,7 @@ async function handleRequest(req, res) {
   // The shared handlers speak Fetch (http.mjs); each answers only its own paths.
   const request = toRequest(req, res)
   const response =
+    handleAiDiscovery(request) ??
     (await handleProxy(request)) ??
     (await handleRss(state, request)) ??
     (await handleChat(state, request)) ??
