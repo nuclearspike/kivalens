@@ -1768,6 +1768,18 @@ textarea {
   margin: 2px 0 4px;
 }
 
+// The basket forecast's row for a run of months with no repayment (Basket.tsx).
+.kl-quiet-run-label {
+  font-size: 11px;
+  fill: var(--kl-text);
+  // A rim in the surface colour, so the words part from whatever runs behind.
+  paint-order: stroke;
+  stroke: var(--kl-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 // ---------------------------------------------------------------------------
 // Basket: how it is spread, and where it leans too hard (BasketMix.tsx)
 // ---------------------------------------------------------------------------

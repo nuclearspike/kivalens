@@ -1,8 +1,23 @@
 import type { BasketEntry } from '../stores/loanStore'
 import { seriesColor } from './chartColors'
+import { monthIndexToDate, repaymentMonthIndex } from './repaymentMonth'
 
-/** One month of the basket's repayment forecast. */
+/**
+ * A run of months with no repayment is drawn month by month, as a loan's own
+ * chart draws its empty months, until it is this long; from here on it is one
+ * row that says how long. Twelve because up to a year of empty rows can still be
+ * counted by eye against the month names beside them, and because the chart
+ * stops growing at about forty rows: two loans four years apart would otherwise
+ * squeeze every bar to a hairline to make room for forty-eight rows of nothing.
+ * Chosen 2026-11-14 (Paul: "it's YEARS of missing data so we can't just have
+ * years of 12 months of zero payments"); nothing else depends on the figure.
+ */
+export const QUIET_RUN_COLLAPSES_AT = 12
+
+/** One row of the basket's repayment forecast: a month, or a run of quiet ones. */
 export interface BasketRepaymentMonth {
+  /** Unique per row, which a month's name is not across languages and years. */
+  key: string
   label: string
   /** The whole month, and the sum of every loan's share of it. */
   amount: number
@@ -10,6 +25,12 @@ export interface BasketRepaymentMonth {
   date: number
   /** What each loan pays back that month, keyed as the series is. */
   byLoan: Record<string, number>
+  /**
+   * Set on a row that stands for a run of months in which nothing is repaid:
+   * how many months, and the first and the last of them. Such a row has no
+   * amount and carries the cumulative total across unchanged.
+   */
+  quiet?: { months: number; from: number; to: number }
 }
 
 /** One loan's contribution across the forecast. */
@@ -26,6 +47,8 @@ export interface BasketRepaymentSeries {
 export interface BasketRepayments {
   months: BasketRepaymentMonth[]
   series: BasketRepaymentSeries[]
+  /** Calendar months from the first repayment to the last, quiet ones included. */
+  spanMonths: number
   /** Basket loans with no repayment schedule yet, so nothing to forecast. */
   skippedCount: number
 }
@@ -45,7 +68,7 @@ export function buildBasketRepayments(
   entries: BasketEntry[],
   formatMonth: (date: number) => string,
 ): BasketRepayments {
-  const months = new Map<string, { date: number; byLoan: Map<number, number> }>()
+  const months = new Map<number, Map<number, number>>()
   const names = new Map<number, string>()
   let skipped = 0
 
@@ -58,20 +81,19 @@ export function buildBasketRepayments(
     names.set(loan.id, loan.name)
     const share = entry.amount / loan.loan_amount
     for (const rep of loan.kl_repayments) {
-      const month = months.get(rep.display) ?? {
-        date: new Date(rep.date).getTime(),
-        byLoan: new Map<number, number>(),
-      }
-      month.byLoan.set(loan.id, (month.byLoan.get(loan.id) ?? 0) + rep.amount * share)
-      months.set(rep.display, month)
+      const index = repaymentMonthIndex(rep)
+      if (index === null) continue
+      const byLoan = months.get(index) ?? new Map<number, number>()
+      byLoan.set(loan.id, (byLoan.get(loan.id) ?? 0) + rep.amount * share)
+      months.set(index, byLoan)
     }
   }
 
-  if (months.size === 0) return { months: [], series: [], skippedCount: skipped }
+  if (months.size === 0) return { months: [], series: [], spanMonths: 0, skippedCount: skipped }
 
   const totals = new Map<number, number>()
-  for (const month of months.values()) {
-    for (const [id, amount] of month.byLoan) totals.set(id, (totals.get(id) ?? 0) + cents(amount))
+  for (const byLoan of months.values()) {
+    for (const [id, amount] of byLoan) totals.set(id, (totals.get(id) ?? 0) + cents(amount))
   }
 
   // Biggest contributor first, so the stack reads the same way in every month;
@@ -86,13 +108,38 @@ export function buildBasketRepayments(
       total: cents(total),
     }))
 
+  // Every calendar month from the first repayment to the last, so that time on
+  // the chart runs evenly: a month no loan pays into is a row too, not a seam
+  // between two rows that look consecutive.
+  const first = Math.min(...months.keys())
+  const last = Math.max(...months.keys())
   let cumulative = 0
-  const ordered = [...months.entries()].sort(([, a], [, b]) => a.date - b.date)
-  const rows = ordered.map(([, month]) => {
+  const rows: BasketRepaymentMonth[] = []
+  let quietRun: BasketRepaymentMonth[] = []
+  const closeQuietRun = () => {
+    if (quietRun.length >= QUIET_RUN_COLLAPSES_AT) {
+      const from = quietRun[0].date
+      rows.push({
+        key: `quiet_${quietRun[0].key}`,
+        label: '',
+        amount: 0,
+        cumulativeAmount: cumulative,
+        date: from,
+        byLoan: {},
+        quiet: { months: quietRun.length, from, to: quietRun[quietRun.length - 1].date },
+      })
+    } else {
+      rows.push(...quietRun)
+    }
+    quietRun = []
+  }
+
+  for (let index = first; index <= last; index += 1) {
+    const paid = months.get(index)
     const byLoan: Record<string, number> = {}
     let amount = 0
     for (const s of series) {
-      const raw = month.byLoan.get(s.id)
+      const raw = paid?.get(s.id)
       if (raw === undefined) continue
       const value = cents(raw)
       if (value === 0) continue
@@ -100,15 +147,25 @@ export function buildBasketRepayments(
       amount += value
     }
     amount = cents(amount)
-    cumulative = cents(cumulative + amount)
-    return {
-      label: formatMonth(month.date),
+    const when = monthIndexToDate(index)
+    const row: BasketRepaymentMonth = {
+      key: `month_${index}`,
+      label: formatMonth(when),
       amount,
       cumulativeAmount: cumulative,
-      date: month.date,
+      date: when,
       byLoan,
     }
-  })
+    if (amount === 0) {
+      quietRun.push(row)
+      continue
+    }
+    closeQuietRun()
+    cumulative = cents(cumulative + amount)
+    row.cumulativeAmount = cumulative
+    rows.push(row)
+  }
+  closeQuietRun()
 
-  return { months: rows, series, skippedCount: skipped }
+  return { months: rows, series, spanMonths: last - first + 1, skippedCount: skipped }
 }

@@ -774,6 +774,8 @@ const catalog: Record<string, string> = {
   'no_loans_match_current_criteria': '現在の条件に一致するローンはありません。下のフィルターを外すか、条件を緩めるか、リセットしてやり直してください。',
   'no_particular_order': '順不同',
   'no_removable_filters_detected': '解除できるフィルターはありません。',
+  'no_repayments_for': '返済なし：{duration}',
+  'no_repayments_for_from_to': '返済なし：{duration}（{from}～{to}）',
   'no_saved_searches_found_json': 'JSONに保存した検索が見つかりません',
   'no_saved_searches_yet': '保存した検索はまだありません。',
   'no_searches_checked': 'チェックされた検索はありません。',

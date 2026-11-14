@@ -777,6 +777,8 @@ const catalog: Record<string, string> = {
   'no_loans_match_current_criteria': 'No loans match your current criteria. Remove a filter below, loosen the criteria, or reset to start over.',
   'no_particular_order': 'In no particular order',
   'no_removable_filters_detected': 'No removable filters detected.',
+  'no_repayments_for': 'No repayments for {duration}',
+  'no_repayments_for_from_to': 'No repayments for {duration}: {from} to {to}',
   'no_saved_searches_found_json': 'No saved searches found in JSON',
   'no_saved_searches_yet': 'No saved searches yet.',
   'no_searches_checked': 'No searches checked.',

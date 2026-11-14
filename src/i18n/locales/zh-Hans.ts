@@ -774,6 +774,8 @@ const catalog: Record<string, string> = {
   'no_loans_match_current_criteria': '没有贷款符合您当前的条件。请移除下方的某个筛选器、放宽条件，或重置后重新开始。',
   'no_particular_order': '无特定顺序',
   'no_removable_filters_detected': '未检测到可移除的筛选器。',
+  'no_repayments_for': '{duration}无还款',
+  'no_repayments_for_from_to': '{duration}无还款：{from}至{to}',
   'no_saved_searches_found_json': 'JSON 中未找到已保存的搜索',
   'no_saved_searches_yet': '尚无已保存的搜索。',
   'no_searches_checked': '未勾选任何搜索。',

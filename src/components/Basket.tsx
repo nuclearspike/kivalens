@@ -8,6 +8,7 @@ import {
   YAxis,
   Tooltip,
   Legend,
+  ReferenceArea,
   ResponsiveContainer,
 } from 'recharts'
 import { Button, ButtonGroup } from '../ui'
@@ -47,6 +48,7 @@ import {
   type BasketRepaymentMonth,
   type BasketRepaymentSeries,
 } from '../lib/basketRepayments'
+import { formatMonthSpan } from '../lib/repaymentMonth'
 
 // ---------------------------------------------------------------------------
 // BasketRepaymentChart - combined repayment forecast across all basket items
@@ -73,6 +75,12 @@ function useBreakDownByLoan(): [boolean, (on: boolean) => void] {
 
 const BREAK_DOWN_KEY = 'kl_basket_repay_by_loan'
 
+/** Over Recharts' own layers for areas, bars and lines (100 to 400), under its tooltip. */
+const QUIET_RUN_Z = 500
+
+/** Room for a month's name ('Mar 2027') at the axis's 9px, as the loan page's chart gives it. */
+const MONTH_NAME_WIDTH = 60
+
 /**
  * Which loan the pointer is over, so the hint names that one rather than listing
  * the whole month. Recharts' own tooltip reports every series at the hovered
@@ -90,7 +98,7 @@ function StackHint({
   store: PointerStore<HoveredBand>
   allSeries: BasketRepaymentSeries[]
   row?: BasketRepaymentMonth
-  labels: { month: string; cumulative: string }
+  labels: { month: string; cumulative: string; quiet: (row: BasketRepaymentMonth) => string }
   currency: (v: number, o: number) => string
 }) {
   const hovered = usePointerValue(store)
@@ -113,12 +121,48 @@ function StackHint({
   if (!row) return null
   return (
     <div className="kl-stack-hint kl-stack-hint-month">
-      <strong>{row.label}</strong>
+      <strong>{row.quiet ? labels.quiet(row) : row.label}</strong>
       <span>
-        {labels.month} {currency(row.amount, 2)} · {labels.cumulative}{' '}
-        {currency(row.cumulativeAmount, 2)}
+        {row.quiet ? null : <>{labels.month} {currency(row.amount, 2)} · </>}
+        {labels.cumulative} {currency(row.cumulativeAmount, 2)}
       </span>
     </div>
+  )
+}
+
+/**
+ * The row that stands for a run of months with no repayment: a band across the
+ * plot that says how long, and which months when there is room to.
+ */
+function QuietRunLabel({
+  viewBox,
+  wordings,
+  gutter,
+}: {
+  viewBox?: { x?: number; y?: number; width?: number; height?: number }
+  /** The same fact from most said to least; the first that fits is drawn. */
+  wordings: string[]
+  /** The width of the month names left of the plot, which this row leaves empty. */
+  gutter: number
+}) {
+  const { x = 0, y = 0, width = 0, height = 0 } = viewBox ?? {}
+  // 11px text runs about 6px a character. What does not fit is left out rather
+  // than clipped: pointing at the row still gives the whole sentence.
+  const fitting = wordings.find((wording) => wording.length * 6 + 16 <= width)
+  const text = fitting ?? wordings[wordings.length - 1]
+  // A plot too narrow even for the least is a phone's: there the text is centred
+  // on the whole row, across the space a month's name would have taken.
+  const centre = fitting ? x + width / 2 : x + (width - gutter) / 2
+  return (
+    <text
+      className="kl-quiet-run-label"
+      x={centre}
+      y={y + height / 2}
+      textAnchor="middle"
+      dominantBaseline="central"
+    >
+      {text}
+    </text>
   )
 }
 
@@ -129,7 +173,7 @@ function BasketRepaymentChart({
   entries: BasketEntry[]
   onSelectLoan: (loanId: number) => void
 }) {
-  const { t, date, currency } = useI18n()
+  const { t, date, currency, locale } = useI18n()
   const [byLoan, setByLoan] = useBreakDownByLoan()
   // Not state: see src/lib/pointerStore.ts. Pointing at a band must not
   // re-render the chart, or the band being pressed is replaced mid-click.
@@ -143,7 +187,7 @@ function BasketRepaymentChart({
     (when: number) => date(when, { month: 'short', year: 'numeric' }),
     [date],
   )
-  const { months: data, series, skippedCount } = useMemo(
+  const { months: data, series, spanMonths, skippedCount } = useMemo(
     () => buildBasketRepayments(entries, formatMonth),
     [entries, formatMonth],
   )
@@ -165,12 +209,25 @@ function BasketRepaymentChart({
 
   const chartHeight = Math.max(300, Math.min(data.length * 22, 900))
   const dollar = (v: number | string) => currency(v, { min: 0, max: 2 })
+  const rowByKey = new Map(data.map((row) => [row.key, row]))
+  const quietText = (row: BasketRepaymentMonth, withMonths: boolean) => {
+    if (!row.quiet) return row.label
+    const duration = formatMonthSpan(locale, row.quiet.months)
+    return withMonths
+      ? t('no_repayments_for_from_to', {
+          duration,
+          from: formatMonth(row.quiet.from),
+          to: formatMonth(row.quiet.to),
+        })
+      : t('no_repayments_for', { duration })
+  }
+  const quietRows = data.filter((row) => row.quiet)
 
   return (
     <div className="card mb-3">
       <div className="card-body p-2">
         <div className="d-flex align-items-baseline justify-content-between flex-wrap gap-2">
-          <h4 className="mb-0">{t('repayments')}: {t('count_months', { count: data.length })}</h4>
+          <h4 className="mb-0">{t('repayments')}: {t('count_months', { count: spanMonths })}</h4>
           {/* The breakdown is off by default: one bar per month is the question
               most lenders are asking. The choice is remembered. */}
           <label className="kl-inline-check">
@@ -225,7 +282,44 @@ function BasketRepaymentChart({
               tickFormatter={dollar}
               height={20}
             />
-            <YAxis dataKey="label" type="category" tick={{ fontSize: 9 }} width={60} interval={0} />
+            {/* Keyed by the row, not by the month's name: a quiet run has no
+                single month to be named after, so its tick is left empty and the
+                band across the plot says what it is. */}
+            <YAxis
+              dataKey="key"
+              type="category"
+              tick={{ fontSize: 9 }}
+              tickFormatter={(key: string) => rowByKey.get(key)?.label ?? ''}
+              width={MONTH_NAME_WIDTH}
+              interval={0}
+            />
+            {quietRows.map((row) => (
+              <ReferenceArea
+                key={row.key}
+                xAxisId="amount"
+                y1={row.key}
+                y2={row.key}
+                className="kl-quiet-run"
+                // Above the cumulative line, which would otherwise run through the words.
+                zIndex={QUIET_RUN_Z}
+                fill="var(--kl-text-muted)"
+                fillOpacity={0.1}
+                stroke="var(--kl-text-muted)"
+                strokeOpacity={0.5}
+                strokeDasharray="3 3"
+                label={(props: { viewBox?: { x?: number; y?: number; width?: number; height?: number } }) => (
+                  <QuietRunLabel
+                    viewBox={props.viewBox}
+                    gutter={MONTH_NAME_WIDTH}
+                    wordings={[
+                      quietText(row, true),
+                      quietText(row, false),
+                      formatMonthSpan(locale, row.quiet?.months ?? 0),
+                    ]}
+                  />
+                )}
+              />
+            ))}
             {byLoan ? (
               <Tooltip
                 cursor={{ fill: 'rgba(255,255,255,0.05)' }}
@@ -234,13 +328,23 @@ function BasketRepaymentChart({
                     store={hoverStore}
                     allSeries={series}
                     row={payload?.[0]?.payload as BasketRepaymentMonth | undefined}
-                    labels={{ month: t('monthly_repayment'), cumulative: t('cumulative') }}
+                    labels={{
+                      month: t('monthly_repayment'),
+                      cumulative: t('cumulative'),
+                      quiet: (quiet) => quietText(quiet, true),
+                    }}
                     currency={(v, digits) => currency(v, digits)}
                   />
                 )}
               />
             ) : (
-              <Tooltip formatter={(value) => currency(value, 2)} />
+              <Tooltip
+                formatter={(value) => currency(value, 2)}
+                labelFormatter={(key) => {
+                  const row = rowByKey.get(String(key))
+                  return row ? quietText(row, true) : ''
+                }}
+              />
             )}
             <Legend
               verticalAlign="bottom"

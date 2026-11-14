@@ -18,6 +18,7 @@ import PartnerDetail from './PartnerDetail'
 import { getKivaLoans } from '../api/kiva'
 import { lendAmountFor } from '../lib/kivaCheckout'
 import { humanize } from '../lib/utils'
+import { repaymentMonthDate } from '../lib/repaymentMonth'
 import { useI18n } from '../i18n'
 
 // ---------------------------------------------------------------------------
@@ -39,8 +40,14 @@ function RepaymentGraphs({ loan }: { loan: KivaLoan }) {
   const data: RepaymentChartDatum[] = useMemo(() => {
     if (!loan.kl_repayments?.length) return []
     const maxAmount = Math.max(...loan.kl_repayments.map((p) => p.amount), 1)
+    const monthLabel = (p: { display?: string; date?: Date | string | number }) => {
+      const when = repaymentMonthDate(p)
+      return when === null ? null : date(when, { month: 'short', year: 'numeric' })
+    }
     return loan.kl_repayments.map((p) => ({
-      label: p.date ? date(p.date, { month: 'short', year: 'numeric' }) : p.display,
+      // The month the schedule names, not the month its timestamp falls in on
+      // this clock: see src/lib/repaymentMonth.ts.
+      label: monthLabel(p) ?? p.display,
       amount: p.amount,
       amountPct: (p.amount * 100) / maxAmount,
       percent: p.percent ?? 0,
