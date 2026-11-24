@@ -38,7 +38,6 @@ export const dashboardHtml = `<!doctype html>
     <label class="host">Site
       <select id="host">
         <option value="www.kivalens.org">www.kivalens.org</option>
-        <option value="beta.kivalens.org">beta.kivalens.org</option>
         <option value="mfi.kivalens.org">mfi.kivalens.org (MFI game)</option>
         <option value="*">All sites</option>
       </select>

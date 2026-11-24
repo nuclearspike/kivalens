@@ -10,8 +10,7 @@ import { startRum } from './index'
 
 /**
  * Real-user measurement on the page: what is reported, and what never is.
- * Paul, 2026-09-25: GA4 is off, so measure the live site to know what normal is,
- * and run it beside the Cloudflare beta for a month before any cutover.
+ * Paul, 2026-09-25: GA4 is off, so measure the live site to know what normal is.
  */
 
 afterEach(() => {
@@ -24,7 +23,9 @@ describe('which pages report', () => {
   const person = { userAgent: 'Mozilla/5.0 (Macintosh) Chrome/140 Safari/537.36', webdriver: false }
   it('reports from the public hosts only, and never from a robot', () => {
     expect(shouldMeasure('www.kivalens.org', person, false)).toBe(true)
-    expect(shouldMeasure('beta.kivalens.org', person, false)).toBe(true)
+    expect(shouldMeasure('kivalens.org', person, false)).toBe(true)
+    // beta.kivalens.org was never put into use and is no longer measured (Paul, 2026-11-24).
+    expect(shouldMeasure('beta.kivalens.org', person, false)).toBe(false)
     expect(shouldMeasure('localhost:5555', person, false)).toBe(false)
     expect(shouldMeasure('localhost:5555', person, true)).toBe(true) // VITE_RUM_URL set: a local collector
     expect(shouldMeasure('www.kivalens.org', { ...person, webdriver: true }, false)).toBe(false)

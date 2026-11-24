@@ -46,7 +46,7 @@ function memoryD1(): SqlDatabase & { raw: DatabaseSync } {
   }
 }
 
-const HOSTS = new Set(['www.kivalens.org', 'kivalens.org', 'beta.kivalens.org'])
+const HOSTS = new Set(['www.kivalens.org', 'kivalens.org'])
 const report = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ v: 1, view: 'view-0001', host: 'www.kivalens.org', route: 'search', version: '2026.9.25', final: true, m: { lcp: 900 }, ...over })
 const ok = (b: ReturnType<typeof parseBeacon>): Beacon => {
@@ -62,7 +62,8 @@ describe('what the collector accepts', () => {
   })
 
   it('refuses a report whose host is not the page that sent it, or not ours', () => {
-    expect(parseBeacon(report(), 'beta.kivalens.org', HOSTS)).toEqual({ refused: 'host' })
+    expect(parseBeacon(report(), 'kivalens.org', HOSTS)).toEqual({ refused: 'host' })
+    expect(parseBeacon(report({ host: 'beta.kivalens.org' }), 'beta.kivalens.org', HOSTS)).toEqual({ refused: 'host' })
     expect(parseBeacon(report({ host: 'evil.example' }), 'evil.example', HOSTS)).toEqual({ refused: 'host' })
   })
 
@@ -187,14 +188,14 @@ describe('what the collector stores', () => {
     for (let i = 1; i <= 100; i++) {
       await store(report({ view: `view-${String(i).padStart(4, '0')}`, route: i % 2 ? 'search' : 'loan', m: { lcp: i } }))
     }
-    await store(report({ view: 'beta-0001', host: 'beta.kivalens.org', m: { lcp: 5000 } }), NOW, 'beta.kivalens.org')
+    await store(report({ view: 'apex-0001', host: 'kivalens.org', m: { lcp: 5000 } }), NOW, 'kivalens.org')
     await db.batch(rollupStatements(db, '2026-09-25'))
     const all = rows("SELECT n, p50, p75, p95 FROM daily WHERE host = 'www.kivalens.org' AND route = '*' AND metric = 'lcp'")
     expect(all).toEqual([{ n: 100, p50: 50, p75: 75, p95: 95 }])
     const views = rows("SELECT route, n FROM daily WHERE host = 'www.kivalens.org' AND metric = 'views' ORDER BY route")
     expect(views).toEqual([{ route: '*', n: 100 }, { route: 'loan', n: 50 }, { route: 'search', n: 50 }])
-    // Hosts never mix: beta's one slow view is beta's alone.
-    expect(rows("SELECT n, p50 FROM daily WHERE host = 'beta.kivalens.org' AND route = '*' AND metric = 'lcp'")).toEqual([{ n: 1, p50: 5000 }])
+    // Hosts never mix: the apex's one slow view is the apex's alone.
+    expect(rows("SELECT n, p50 FROM daily WHERE host = 'kivalens.org' AND route = '*' AND metric = 'lcp'")).toEqual([{ n: 1, p50: 5000 }])
     // Re-running a day replaces its rows rather than adding to them.
     await db.batch(rollupStatements(db, '2026-09-25'))
     expect(rows("SELECT COUNT(*) AS c FROM daily WHERE host = 'www.kivalens.org' AND route = '*' AND metric = 'lcp'")).toEqual([{ c: 1 }])
@@ -285,9 +286,9 @@ describe('usage statistics', () => {
     await store(report({ view: 'view-a002', u: usage({ searches: 1, c: { sector: 1, 'mode:mfi': 1, partner_risk_rating: 1 }, p: { search: 1 }, e: {} }) }), T)
     // Browser B: new on Oct 10, no lender ID, one search with no criteria.
     await store(report({ view: 'view-b001', u: usage({ id: ID_B, born: '2026-10-10', lender: 0, searches: 1, c: { 'mode:both': 1 }, p: { search: 1 }, e: {} }) }), T)
-    // A page load that shares nothing, and one on beta.
+    // A page load that shares nothing, and one on the apex.
     await store(report({ view: 'view-x001' }), T)
-    await store(report({ view: 'view-beta', host: 'beta.kivalens.org', u: usage({ id: 'CCCCCCCCCCCCCCCCCCCCCC', born: '2026-10-10' }) }), T, 'beta.kivalens.org')
+    await store(report({ view: 'view-apex', host: 'kivalens.org', u: usage({ id: 'CCCCCCCCCCCCCCCCCCCCCC', born: '2026-10-10' }) }), T, 'kivalens.org')
   }
 
   it('counts each browser once, new on the day its number was made, with its lender ID and searches', async () => {
@@ -302,7 +303,7 @@ describe('usage statistics', () => {
     // A window that includes Oct 1 counts A as new too.
     const wider = await stats(db, { from: '2026-10-01', to: '2026-10-10', host: 'www.kivalens.org' }, T)
     expect(wider.totals.new_browsers).toBe(2)
-    // Every site: beta's browser is its own (a site's numbers are its own origin's).
+    // Every site: the apex's browser is its own (a site's numbers are its own origin's).
     expect((await stats(db, { from: '2026-10-04', to: '2026-10-10', host: '*' }, T)).totals.browsers).toBe(3)
   })
 
@@ -439,7 +440,7 @@ describe('usage statistics', () => {
   it('serves the dashboard under a strict policy, and the numbers only with the key', async () => {
     await seed()
     const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext
-    const env = (key?: string) => ({ DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org,https://kivalens.org,https://beta.kivalens.org', STATS_KEY: key })
+    const env = (key?: string) => ({ DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org,https://kivalens.org', STATS_KEY: key })
     const get = (path: string, key?: string, auth?: string) =>
       worker.fetch(new Request(`https://rum.kivalens.org${path}`, { headers: auth ? { Authorization: auth } : {} }) as never, env(key) as never, ctx)
     const page = await get('/dashboard', 'k')

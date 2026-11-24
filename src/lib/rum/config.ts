@@ -10,7 +10,7 @@ import { matchRoute } from '../../../server/routeMap.mjs'
 export const COLLECTOR_URL: string =
   (import.meta.env.VITE_RUM_URL as string | undefined) || 'https://rum.kivalens.org/v1/beacon'
 
-export const MEASURED_HOSTS: ReadonlySet<string> = new Set(['www.kivalens.org', 'kivalens.org', 'beta.kivalens.org'])
+export const MEASURED_HOSTS: ReadonlySet<string> = new Set(['www.kivalens.org', 'kivalens.org'])
 
 // Crawlers, prerenderers and automated browsers are not lenders.
 const NOT_A_PERSON = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|prerender/i
