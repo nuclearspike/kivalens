@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { localBranchProblem, pushArgs } from '../../scripts/deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs } from '../../scripts/deployPush.mjs'
 
 // Paul, 2026-11-20: work reaches master on GitHub and Heroku only from local master. The pre-push hook
 // judges a push by its source ref, and scripts/deploy.mjs once pushed `<sha>:refs/heads/master`, which
@@ -53,4 +53,45 @@ describe('a deploy pushes', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  // Codex, 2026-11-24: checked, then pushed by name, master could move in between and the push send it.
+  it('holding local master still, so the push sends the commit it checked whatever another checkout does', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-deploy-hold-'))
+    try {
+      const run = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const ident = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid']
+      run(dir, 'init', '-q', '--bare', 'remote.git')
+      const work = path.join(dir, 'work')
+      fs.mkdirSync(work)
+      run(work, 'init', '-q', '-b', 'master')
+      run(work, ...ident, 'commit', '-q', '--allow-empty', '-m', 'a')
+      const gated = run(work, 'rev-parse', 'HEAD').trim()
+      run(work, 'branch', 'next')
+      run(work, 'checkout', '-q', 'next')
+      run(work, ...ident, 'commit', '-q', '--allow-empty', '-m', 'b')
+      const other = run(work, 'rev-parse', 'HEAD').trim()
+      run(work, 'checkout', '-q', 'master')
+      const common = path.resolve(work, run(work, 'rev-parse', '--git-common-dir').trim())
+      const release = holdBranch(common, 'master', run(work, 'rev-parse', '--show-ref-format').trim())
+      // Another session tries to move master: every way fails while it is held.
+      expect(() => run(work, 'update-ref', 'refs/heads/master', other)).toThrow(/master\.lock/)
+      expect(() => run(work, 'merge', '-q', '--ff-only', 'next')).toThrow()
+      expect(() => holdBranch(common, 'master', 'files')).toThrow(expect.objectContaining({ code: 'EEXIST' }))
+      expect(run(work, 'rev-parse', 'master').trim()).toBe(gated)
+      // This machine's own pre-push hook is not under test here (it would inspect a push to a stranger's remote).
+      run(work, '-c', `core.hooksPath=${path.join(dir, 'no-hooks')}`, ...pushArgs('../remote.git', 'master'))
+      expect(run(path.join(dir, 'remote.git'), 'rev-parse', 'master').trim()).toBe(gated)
+      release()
+      release()
+      run(work, 'update-ref', 'refs/heads/master', other)
+      expect(run(work, 'rev-parse', 'master').trim()).toBe(other)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refusing to deploy from a ref store that keeps no lock files', () => {
+    expect(() => holdBranch('/nowhere', 'master', 'reftable')).toThrow(/reftable/)
+  })
 })
+

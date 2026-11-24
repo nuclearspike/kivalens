@@ -7,7 +7,8 @@
 //   [--gate <summary.json>]                        reuse a passed gate run of the same commit
 //   [--site <url>] [--app <name>]                  another site and Heroku app, to test this script
 //
-// In order: local master must be the commit (a deploy pushes local master, scripts/deployPush.mjs), and
+// In order: local master must be the commit (a deploy pushes local master, scripts/deployPush.mjs, and holds
+// it still while it pushes), and
 // GitHub's and Heroku's master must both fast-forward to it; the release gate
 // (scripts/gate.mjs) passes; the live checks (scripts/smoke-live.mjs) run on production as it is, so a
 // failure afterwards can be told apart from one that was already there; push to GitHub, then to Heroku;
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
-import { localBranchProblem, pushArgs } from './deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs } from './deployPush.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -240,11 +241,20 @@ try {
   // compared with what the site serves after the push; an answer now is not required
 }
 let herokuPushStartedAt = null
+// Local master can move while the gate runs, so it is checked again here; and it is held still from this check
+// until both pushes are done, since each push sends whatever master is when it runs.
+let releaseBranch = () => {}
+try {
+  releaseBranch = holdBranch(path.resolve(REPO, git('rev-parse', '--git-common-dir')), BRANCH, git('rev-parse', '--show-ref-format'))
+} catch (e) {
+  fail(`hold local ${BRANCH}`, e?.code === 'EEXIST' ? `another git command is changing local ${BRANCH} (refs/heads/${BRANCH}.lock exists); deploy again once it is done` : String(e?.message ?? e))
+}
+process.on('exit', () => releaseBranch())
+const moved = localBranchProblem(localHead(), sha, BRANCH)
+if (moved) fail(`local ${BRANCH}`, moved)
+done(`hold local ${BRANCH}`, `at ${short} until both pushes are done`)
 for (const remote of ['origin', 'heroku']) {
   if (summary[`${remote}Before`] === sha) continue
-  // Local master can move while the gate runs; what goes out must still be the gated commit.
-  const moved = localBranchProblem(localHead(), sha, BRANCH)
-  if (moved) fail(`push to ${remote}`, moved)
   say(`\npushing to ${remote}…`)
   if (remote === 'heroku') herokuPushStartedAt = Date.now()
   const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH))
@@ -255,6 +265,7 @@ for (const remote of ['origin', 'heroku']) {
   if (remote === 'origin') pushedOrigin = true
   done(`push to ${remote}`, 'done')
 }
+releaseBranch()
 
 // 6. The release this push made.
 const after = await releases(1)
