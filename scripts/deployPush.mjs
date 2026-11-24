@@ -41,10 +41,43 @@ export function holdBranch(commonDir, branch, refFormat) {
 }
 
 /**
+ * Stops a command and everything it started: the command runs as the leader of its own process group (spawn with
+ * detached), and git push starts helpers (git-remote-https) that can outlive it while holding its output open.
+ * Sends SIGTERM to the group, SIGKILL once graceMs have passed, and resolves when no process of the group is left,
+ * or 2 s after the SIGKILL in any case, with whether the group is gone.
+ */
+export async function stopGroup(pid, graceMs = 10_000) {
+  const alive = () => {
+    try {
+      process.kill(-pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const signal = (sig) => {
+    try {
+      process.kill(-pid, sig)
+    } catch {
+      // the group is already gone
+    }
+  }
+  const waitGone = async (ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (!alive()) return true
+    return !alive()
+  }
+  if (!alive()) return true
+  signal('SIGTERM')
+  if (await waitGone(graceMs)) return true
+  signal('SIGKILL')
+  return waitGone(2_000)
+}
+
+/**
  * Releases a held branch when the deploy is stopped by a signal (Ctrl-C, a kill, a closed terminal), which never
- * runs the process's exit handlers. A push under way is stopped first (SIGTERM, then SIGKILL after graceMs) and
- * waited for, since releasing master while a push still runs would let it move under that push. Then onStopped
- * reports and exits. Returns the function that removes the handlers once the branch is released normally.
+ * runs the process's exit handlers. The push under way, with any helper it started, is stopped first (stopGroup),
+ * since releasing master while any of it still runs would let master move under that push. Then onStopped reports
+ * and exits. Returns the function that removes the handlers once the branch is released normally.
  * A SIGKILL of the deploy itself cannot be caught: the lock then stays, and git names it in the next refusal.
  */
 export function releaseOnSignals({ release, activeChild, onStopped, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] }) {
@@ -52,18 +85,12 @@ export function releaseOnSignals({ release, activeChild, onStopped, graceMs = 10
   const handler = (signal) => {
     if (stopping) return
     stopping = true
-    const finish = () => {
+    const child = activeChild()
+    // The push leads its own process group (deploy.mjs run with group), so the group is stopped, helpers included.
+    void (child?.pid ? stopGroup(child.pid, graceMs) : Promise.resolve(true)).then(() => {
       release()
       onStopped(signal)
-    }
-    const child = activeChild()
-    if (!child || child.exitCode !== null || child.signalCode !== null) return finish()
-    const kill = setTimeout(() => child.kill('SIGKILL'), graceMs)
-    child.once('close', () => {
-      clearTimeout(kill)
-      finish()
     })
-    child.kill('SIGTERM')
   }
   for (const signal of signals) process.on(signal, handler)
   return () => {

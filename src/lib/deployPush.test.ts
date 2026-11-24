@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { holdBranch, localBranchProblem, pushArgs } from '../../scripts/deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs, stopGroup } from '../../scripts/deployPush.mjs'
 
 // Paul, 2026-11-20: work reaches master on GitHub and Heroku only from local master. The pre-push hook
 // judges a push by its source ref, and scripts/deploy.mjs once pushed `<sha>:refs/heads/master`, which
@@ -95,35 +95,64 @@ describe('a deploy pushes', () => {
   })
 
   // Codex, 2026-11-24: only an exit handler released the lock, and a signal runs none, so Ctrl-C during a push left
-  // master.lock behind; and the push itself was left running.
-  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('releasing master when %s stops a deploy mid-push, after stopping the push', async (signal) => {
+  // master.lock behind; then (round 3) a helper the push started could outlive it holding its output, so the lock was
+  // never released, or released while the helper still ran.
+  const standIn = (dir: string, pushCommand: string) => {
+    const helper = path.resolve(__dirname, '../../scripts/deployPush.mjs')
+    const script = path.join(dir, 'deploy-stand-in.mjs')
+    fs.writeFileSync(script, `
+      import { spawn } from 'node:child_process'
+      import fs from 'node:fs'
+      import { holdBranch, releaseOnSignals } from ${JSON.stringify(helper)}
+      const release = holdBranch(${JSON.stringify(path.join(dir, '.git'))}, 'master', 'files')
+      const push = spawn('sh', ['-c', ${JSON.stringify(pushCommand)}], { cwd: ${JSON.stringify(dir)}, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      releaseOnSignals({ release, activeChild: () => push, graceMs: 500, onStopped: (s) => { fs.writeFileSync(${JSON.stringify(path.join(dir, 'stopped'))}, s); process.exit(1) } })
+      const wait = () => fs.existsSync(${JSON.stringify(path.join(dir, 'helper.pid'))}) ? console.log('pushing') : setTimeout(wait, 20)
+      wait()
+    `)
+    return script
+  }
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+  it.each([
+    ['SIGINT', 'a push with a helper', 'sleep 30 & echo $! > helper.pid; wait'],
+    ['SIGTERM', 'a push with a helper', 'sleep 30 & echo $! > helper.pid; wait'],
+    ['SIGHUP', 'a push with a helper', 'sleep 30 & echo $! > helper.pid; wait'],
+    ['SIGINT', 'a push that has exited while its helper still holds its output', 'sleep 30 & echo $! > helper.pid; exit 0'],
+    ['SIGINT', 'a push that ignores SIGTERM', "trap '' TERM; sleep 30 & echo $! > helper.pid; wait"],
+  ])('releasing master when %s stops a deploy during %s, once the push and its helpers are stopped', async (signal, _what, command) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-deploy-signal-'))
+    let helperPid = 0
     try {
       execFileSync('git', ['init', '-q', '-b', 'master', dir])
-      const helper = path.resolve(__dirname, '../../scripts/deployPush.mjs')
-      const script = path.join(dir, 'deploy-stand-in.mjs')
-      fs.writeFileSync(script, `
-        import { spawn } from 'node:child_process'
-        import fs from 'node:fs'
-        import { holdBranch, releaseOnSignals } from ${JSON.stringify(helper)}
-        const release = holdBranch(${JSON.stringify(path.join(dir, '.git'))}, 'master', 'files')
-        const push = spawn('sleep', ['30'])
-        releaseOnSignals({ release, activeChild: () => push, onStopped: (s) => { fs.writeFileSync(${JSON.stringify(path.join(dir, 'stopped'))}, s + ' ' + push.pid); process.exit(1) } })
-        console.log('pushing')
-      `)
-      const deploy = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
+      const deploy = spawn(process.execPath, [standIn(dir, command)], { stdio: ['ignore', 'pipe', 'inherit'] })
       await new Promise<void>((resolve) => deploy.stdout.once('data', () => resolve()))
+      helperPid = Number(fs.readFileSync(path.join(dir, 'helper.pid'), 'utf8'))
       expect(fs.existsSync(path.join(dir, '.git/refs/heads/master.lock'))).toBe(true)
       const exited = new Promise<number | null>((resolve) => deploy.once('exit', (code) => resolve(code)))
       deploy.kill(signal as NodeJS.Signals)
       expect(await exited).toBe(1)
-      const [stoppedBy, pushPid] = fs.readFileSync(path.join(dir, 'stopped'), 'utf8').split(' ')
-      expect(stoppedBy).toBe(signal)
+      expect(fs.readFileSync(path.join(dir, 'stopped'), 'utf8')).toBe(signal)
       expect(fs.existsSync(path.join(dir, '.git/refs/heads/master.lock'))).toBe(false)
-      expect(() => process.kill(Number(pushPid), 0)).toThrow()
+      expect(alive(helperPid)).toBe(false)
     } finally {
+      if (helperPid && alive(helperPid)) process.kill(helperPid, 'SIGKILL')
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('stopping a whole process group, and saying when none is left', async () => {
+    const leader = spawn('sh', ['-c', 'sleep 30 & sleep 30 & wait'], { detached: true, stdio: 'ignore' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(await stopGroup(leader.pid!, 500)).toBe(true)
+    expect(() => process.kill(-leader.pid!, 0)).toThrow()
+    expect(await stopGroup(leader.pid!, 500)).toBe(true)
   })
 })
 

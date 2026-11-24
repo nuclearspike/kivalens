@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
-import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals } from './deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals, stopGroup } from './deployPush.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -71,21 +71,23 @@ function save() {
   fs.writeFileSync(path.join(rec, 'summary.json'), JSON.stringify(summary, null, 2) + '\n')
 }
 
-// Runs a command, showing its output and keeping it in <name>.log. With timeoutMs, a command still running then is
-// stopped (SIGTERM, then SIGKILL 10 s later) and reported as timedOut.
+// Runs a command, showing its output and keeping it in <name>.log. With group, the command leads its own process
+// group, so it can be stopped with everything it started (stopGroup); only the pushes need that, and every other
+// command stays in the deploy's group, so Ctrl-C stops it with the deploy. With timeoutMs (group only), a command
+// still running then is stopped and reported as timedOut. It is done when it exits: a helper it started can keep its
+// output open after that, so the output is read for 2 s more at most.
 let activeChild = null
-function run(name, cmd, cmdArgs, { quiet = false, env = {}, timeoutMs = 0 } = {}) {
+function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeoutMs = 0 } = {}) {
   return new Promise((resolve) => {
     const file = fs.createWriteStream(path.join(rec, `${name}.log`))
-    const child = spawn(cmd, cmdArgs, { cwd: REPO, env: { ...process.env, ...env } })
+    const child = spawn(cmd, cmdArgs, { cwd: REPO, env: { ...process.env, ...env }, detached: group })
     activeChild = child
     let timedOut = false
-    let killTimer = null
-    const timer = timeoutMs
+    let settled = false
+    const timer = group && timeoutMs
       ? setTimeout(() => {
           timedOut = true
-          child.kill('SIGTERM')
-          killTimer = setTimeout(() => child.kill('SIGKILL'), 10_000)
+          void stopGroup(child.pid)
         }, timeoutMs)
       : null
     let text = ''
@@ -95,23 +97,32 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, timeoutMs = 0 } = {}
       file.write(chunk)
       if (!quiet) process.stdout.write(chunk)
     }
+    const settle = (status) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (activeChild === child) activeChild = null
+      child.stdout.destroy()
+      child.stderr.destroy()
+      file.end(() => resolve({ status, text, stdout, timedOut }))
+    }
     child.stdout.on('data', (chunk) => {
       stdout += chunk
       take(chunk)
     })
     child.stderr.on('data', take)
-    child.on('error', (e) => take(`\n${e}\n`))
-    child.on('close', (status) => {
-      clearTimeout(timer)
-      clearTimeout(killTimer)
-      if (activeChild === child) activeChild = null
-      file.end(() => resolve({ status, text, stdout, timedOut }))
+    child.on('error', (e) => {
+      take(`\n${e}\n`)
+      settle(null)
     })
+    child.on('close', (status) => settle(status))
+    child.on('exit', (status) => setTimeout(() => settle(status), 2_000).unref())
   })
 }
 
 let previous = null
 let pushedOrigin = false
+let herokuPushUnsettled = false
 let released = null
 function fail(name, reason) {
   summary.steps.push({ name, ok: false, detail: reason })
@@ -127,6 +138,9 @@ function fail(name, reason) {
     say(`    heroku rollback v${previous?.version ?? '<version>'} -a ${APP}`)
     say('Decide with the failure in front of you: if the step that failed was already failing before')
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
+  } else if (herokuPushUnsettled) {
+    say(`The push to Heroku was stopped before it finished, so whether Heroku released it is not known.`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (before this deploy: ${prev}).`)
   } else {
     say(previous ? `Nothing was released. Production still runs ${prev}.` : 'Nothing was released.')
     if (pushedOrigin) say(`GitHub's ${BRANCH} is at ${short}, ahead of production; the next deploy takes it from there.`)
@@ -283,8 +297,12 @@ done(`hold local ${BRANCH}`, `at ${short} until both pushes are done`)
 for (const remote of ['origin', 'heroku']) {
   if (summary[`${remote}Before`] === sha) continue
   say(`\npushing to ${remote}…`)
-  if (remote === 'heroku') herokuPushStartedAt = Date.now()
-  const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH), { timeoutMs: PUSH_TIMEOUT_MS })
+  if (remote === 'heroku') {
+    herokuPushStartedAt = Date.now()
+    herokuPushUnsettled = true
+  }
+  const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH), { group: true, timeoutMs: PUSH_TIMEOUT_MS })
+  if (remote === 'heroku' && !p.timedOut) herokuPushUnsettled = false
   if (p.timedOut) {
     fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
   }
