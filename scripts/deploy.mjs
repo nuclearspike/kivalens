@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
-import { holdBranch, localBranchProblem, pushArgs } from './deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals } from './deployPush.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -37,6 +37,10 @@ const APP = opt('--app') ?? 'kivalens'
 const SITE = (opt('--site') ?? 'https://www.kivalens.org').replace(/\/$/, '')
 const BRANCH = 'master'
 const LIVE_WAIT_MS = 6 * 60_000
+// A push that has run this long has stalled, and it holds local master (holdBranch) while it runs. The Heroku push
+// includes Heroku's build, about a minute and a half for v717 (analysis/deploys/2026-11-23T23-51-07_3f4f3445).
+// Provisional: no push has been measured near it.
+const PUSH_TIMEOUT_MS = 20 * 60_000
 const dryRun = args.includes('--dry-run')
 const yes = args.includes('--yes')
 const commitArg = args.find((a, i) => !a.startsWith('--') && !TAKES_VALUE.includes(args[i - 1]))
@@ -67,11 +71,23 @@ function save() {
   fs.writeFileSync(path.join(rec, 'summary.json'), JSON.stringify(summary, null, 2) + '\n')
 }
 
-// Runs a command, showing its output and keeping it in <name>.log.
-function run(name, cmd, cmdArgs, { quiet = false, env = {} } = {}) {
+// Runs a command, showing its output and keeping it in <name>.log. With timeoutMs, a command still running then is
+// stopped (SIGTERM, then SIGKILL 10 s later) and reported as timedOut.
+let activeChild = null
+function run(name, cmd, cmdArgs, { quiet = false, env = {}, timeoutMs = 0 } = {}) {
   return new Promise((resolve) => {
     const file = fs.createWriteStream(path.join(rec, `${name}.log`))
     const child = spawn(cmd, cmdArgs, { cwd: REPO, env: { ...process.env, ...env } })
+    activeChild = child
+    let timedOut = false
+    let killTimer = null
+    const timer = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true
+          child.kill('SIGTERM')
+          killTimer = setTimeout(() => child.kill('SIGKILL'), 10_000)
+        }, timeoutMs)
+      : null
     let text = ''
     let stdout = ''
     const take = (chunk) => {
@@ -85,7 +101,12 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {} } = {}) {
     })
     child.stderr.on('data', take)
     child.on('error', (e) => take(`\n${e}\n`))
-    child.on('close', (status) => file.end(() => resolve({ status, text, stdout })))
+    child.on('close', (status) => {
+      clearTimeout(timer)
+      clearTimeout(killTimer)
+      if (activeChild === child) activeChild = null
+      file.end(() => resolve({ status, text, stdout, timedOut }))
+    })
   })
 }
 
@@ -250,6 +271,12 @@ try {
   fail(`hold local ${BRANCH}`, e?.code === 'EEXIST' ? `another git command is changing local ${BRANCH} (refs/heads/${BRANCH}.lock exists); deploy again once it is done` : String(e?.message ?? e))
 }
 process.on('exit', () => releaseBranch())
+const stopReleasingOnSignals = releaseOnSignals({
+  release: () => releaseBranch(),
+  activeChild: () => activeChild,
+  onStopped: (signal) =>
+    fail('stopped', `${signal} during the pushes; local ${BRANCH} is released. Before deploying again, see where GitHub's and Heroku's ${BRANCH} are (git ls-remote origin ${BRANCH}; heroku releases -a ${APP})`),
+})
 const moved = localBranchProblem(localHead(), sha, BRANCH)
 if (moved) fail(`local ${BRANCH}`, moved)
 done(`hold local ${BRANCH}`, `at ${short} until both pushes are done`)
@@ -257,7 +284,10 @@ for (const remote of ['origin', 'heroku']) {
   if (summary[`${remote}Before`] === sha) continue
   say(`\npushing to ${remote}…`)
   if (remote === 'heroku') herokuPushStartedAt = Date.now()
-  const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH))
+  const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH), { timeoutMs: PUSH_TIMEOUT_MS })
+  if (p.timedOut) {
+    fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
+  }
   if (p.status !== 0) {
     const last = p.text.trim().split('\n').slice(-3).join(' | ')
     fail(`push to ${remote}`, `git push exited ${p.status}: ${last}`)
@@ -266,6 +296,7 @@ for (const remote of ['origin', 'heroku']) {
   done(`push to ${remote}`, 'done')
 }
 releaseBranch()
+stopReleasingOnSignals()
 
 // 6. The release this push made.
 const after = await releases(1)

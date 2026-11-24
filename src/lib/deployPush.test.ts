@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -92,6 +92,38 @@ describe('a deploy pushes', () => {
 
   it('refusing to deploy from a ref store that keeps no lock files', () => {
     expect(() => holdBranch('/nowhere', 'master', 'reftable')).toThrow(/reftable/)
+  })
+
+  // Codex, 2026-11-24: only an exit handler released the lock, and a signal runs none, so Ctrl-C during a push left
+  // master.lock behind; and the push itself was left running.
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('releasing master when %s stops a deploy mid-push, after stopping the push', async (signal) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kl-deploy-signal-'))
+    try {
+      execFileSync('git', ['init', '-q', '-b', 'master', dir])
+      const helper = path.resolve(__dirname, '../../scripts/deployPush.mjs')
+      const script = path.join(dir, 'deploy-stand-in.mjs')
+      fs.writeFileSync(script, `
+        import { spawn } from 'node:child_process'
+        import fs from 'node:fs'
+        import { holdBranch, releaseOnSignals } from ${JSON.stringify(helper)}
+        const release = holdBranch(${JSON.stringify(path.join(dir, '.git'))}, 'master', 'files')
+        const push = spawn('sleep', ['30'])
+        releaseOnSignals({ release, activeChild: () => push, onStopped: (s) => { fs.writeFileSync(${JSON.stringify(path.join(dir, 'stopped'))}, s + ' ' + push.pid); process.exit(1) } })
+        console.log('pushing')
+      `)
+      const deploy = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] })
+      await new Promise<void>((resolve) => deploy.stdout.once('data', () => resolve()))
+      expect(fs.existsSync(path.join(dir, '.git/refs/heads/master.lock'))).toBe(true)
+      const exited = new Promise<number | null>((resolve) => deploy.once('exit', (code) => resolve(code)))
+      deploy.kill(signal as NodeJS.Signals)
+      expect(await exited).toBe(1)
+      const [stoppedBy, pushPid] = fs.readFileSync(path.join(dir, 'stopped'), 'utf8').split(' ')
+      expect(stoppedBy).toBe(signal)
+      expect(fs.existsSync(path.join(dir, '.git/refs/heads/master.lock'))).toBe(false)
+      expect(() => process.kill(Number(pushPid), 0)).toThrow()
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

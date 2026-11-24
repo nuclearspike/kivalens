@@ -39,3 +39,34 @@ export function holdBranch(commonDir, branch, refFormat) {
     fs.rmSync(lock, { force: true })
   }
 }
+
+/**
+ * Releases a held branch when the deploy is stopped by a signal (Ctrl-C, a kill, a closed terminal), which never
+ * runs the process's exit handlers. A push under way is stopped first (SIGTERM, then SIGKILL after graceMs) and
+ * waited for, since releasing master while a push still runs would let it move under that push. Then onStopped
+ * reports and exits. Returns the function that removes the handlers once the branch is released normally.
+ * A SIGKILL of the deploy itself cannot be caught: the lock then stays, and git names it in the next refusal.
+ */
+export function releaseOnSignals({ release, activeChild, onStopped, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] }) {
+  let stopping = false
+  const handler = (signal) => {
+    if (stopping) return
+    stopping = true
+    const finish = () => {
+      release()
+      onStopped(signal)
+    }
+    const child = activeChild()
+    if (!child || child.exitCode !== null || child.signalCode !== null) return finish()
+    const kill = setTimeout(() => child.kill('SIGKILL'), graceMs)
+    child.once('close', () => {
+      clearTimeout(kill)
+      finish()
+    })
+    child.kill('SIGTERM')
+  }
+  for (const signal of signals) process.on(signal, handler)
+  return () => {
+    for (const signal of signals) process.off(signal, handler)
+  }
+}
