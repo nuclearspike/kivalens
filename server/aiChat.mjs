@@ -12,6 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
+import { LOAN_TEXT_FIELDS } from './criteriaFields.mjs'
 import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache } from './klCore.mjs'
@@ -123,7 +124,7 @@ const LOAN_RANGE = new Set([
   'repaid_in', 'borrower_count', 'percent_female', 'age', 'still_needed', 'loan_amount',
   'dollars_per_hour', 'percent_funded', 'expiring_in_days', 'disbursal_in_days',
 ])
-const LOAN_PASS = new Set(['sort', 'name', 'use', 'bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability'])
+const LOAN_PASS = new Set(['sort', ...LOAN_TEXT_FIELDS, 'bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_VOCAB = new Set(['region', 'social_performance', 'religion', 'partners'])
 const PARTNER_RANGE = new Set([
   'partner_risk_rating', 'partner_arrears', 'loans_at_risk_rate', 'partner_default', 'portfolio_yield',
@@ -178,6 +179,8 @@ function validateCriteria(input, vocab) {
         // Coerce a nonsensical "all" on a single-value field to "any" so the
         // model can never produce a guaranteed-empty country/sector/activity filter.
         out.loan[k] = String(v) === 'all' && LOAN_SINGLE_VALUE.has(aan[1]) ? 'any' : String(v)
+      } else if (aan && LOAN_TEXT_FIELDS.includes(aan[1]) && AAN.has(String(v))) {
+        out.loan[k] = String(v)
       }
     }
   }
@@ -998,6 +1001,7 @@ const CRITERIA_PARAM = {
     'Multi-selects are a SINGLE comma-separated string holding ALL values — loan.country_code:"UG,GH,CD,TJ,ML" (use the 2-letter CODE, never the country name), loan.sector:"Agriculture,Retail", loan.tags:"#Parent,#Vegan". ' +
     'Ranges use _min/_max numbers — loan.percent_female_min:50, loan.percent_female_max:100, loan.loan_amount_max:500. ' +
     'Multi-select modifier <field>_all_any_none: "any" (DEFAULT — match ANY of the listed values) | "all" (item has ALL listed values AT ONCE) | "none" (EXCLUDE the listed values). CARDINALITY: "all" is valid ONLY where one item can hold several values — loan tags & themes (and partner region & social_performance). A loan has exactly ONE sector, ONE activity, ONE country, so for sector/activity/country_code NEVER use "all" (it always returns 0 — no loan is in two countries at once); list several with "any" (the default), or exclude with "none". "Peru and Ecuador" / "only Peru and Ecuador" = {"loan":{"country_code":"PE,EC"}} (any, the default). To HIDE/exclude you MUST add "none" — e.g. hide Peru = {"loan":{"country_code":"PE","country_code_all_any_none":"none"}}. ' +
+    'For loan.name and loan.use, enter words separated by spaces or punctuation. Each matches the start of a word. Use name_all_any_none or use_all_any_none to require all terms (default), allow any term, or exclude every match. ' +
     'FULL EXAMPLE: {"loan":{"sector":"Agriculture","country_code":"UG,GH,CD,TJ,ML","percent_female_min":50,"percent_female_max":100,"sort":"popularity"},"partner":{},"portfolio":{"exclude_portfolio_loans":"true"}}. ' +
     'portfolio.exclude_portfolio_loans ("true"/"false") hides loans the lender already funded; it needs a lender id and is on by default. ' +
     'Put EVERY value for a field in this ONE object — never split a field\'s values across multiple calls.',

@@ -125,7 +125,7 @@ export function Search() {
       <Row>
         {/* Criteria panel */}
         {showCriteria && (
-          <Col md={critCol} style={{ overflowY: 'auto', overflowX: 'hidden', maxHeight: 'calc(100vh - 60px)', paddingRight: 5 }}>
+          <Col md={critCol} className="kl-search-criteria-col">
             <Criteria />
           </Col>
         )}

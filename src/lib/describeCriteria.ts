@@ -47,11 +47,13 @@ export function labelOf(it: Pick<ActiveCrit, 'label' | 'labelParams'>, t: Transl
 }
 
 export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier'>, deps: DescribeDeps): string | null {
-  if (it.value === 'on') return null
+  const isText = it.id === 'loan.name' || it.id === 'loan.use'
+  if (it.value === 'on' && !isText) return null
   // Lists arrive comma-joined, with or without a space (a partner list is stored "246,999").
   const parts = it.value.split(/,\s*/)
   const named =
-    it.id === 'loan.country_code'
+    isText ? parts
+      : it.id === 'loan.country_code'
       ? parts.map((code) => (COUNTRY_LABEL.has(code) ? deps.t(COUNTRY_LABEL.get(code)!) : code))
       : it.id === 'partner.partners'
         ? parts.map((id) => deps.partnerName(id) ?? `#${id}`)
@@ -63,6 +65,7 @@ export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier'>, deps:
   // so, or an exclude filter reads exactly like an include filter.
   if (it.modifier === 'none') return deps.t('not_value', { value: v })
   if (it.modifier === 'all') return deps.t('all_value', { value: v })
+  if (it.modifier === 'any') return deps.t('any_value', { value: v })
   return v
 }
 

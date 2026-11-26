@@ -10,11 +10,13 @@
  * directly and needs no group prefix.
  */
 
-/** Text fields, including the `_all_any_none` companion of a multi-select. */
+/** Free-text filters and their independently selected match modes. */
+export const LOAN_TEXT_FIELDS = ['use', 'name']
+
+/** String criteria, including match modes. */
 export const LOAN_STRING_FIELDS = [
   'sort',
-  'use',
-  'name',
+  ...LOAN_TEXT_FIELDS.flatMap((key) => [key, `${key}_all_any_none`]),
   'country_code',
   'country_code_all_any_none',
   'sector',

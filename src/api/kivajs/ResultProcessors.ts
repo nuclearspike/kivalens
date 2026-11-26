@@ -88,7 +88,7 @@ export class ResultProcessors {
     return l
   }
 
-  static processLoanDescription(loan: any): void {
+  static processLoanDescription(loan: any, indexKeywords: boolean): void {
     const processText = (
       text: string | undefined,
       ignoreWords: string[]
@@ -108,7 +108,6 @@ export class ResultProcessors {
       return []
     }
 
-    let processDescr = false
     let descrArr: string[] = []
     const descriptionText = loan.description?.texts?.en
 
@@ -116,19 +115,16 @@ export class ResultProcessors {
     // On client, kls populated but no description.
     if (descriptionText) {
       descrArr = processText(descriptionText, commonDescr)
-      processDescr = true
       loan.kls_has_descr = true
     } else {
       loan.kls_has_descr = false
     }
 
-    if (processDescr) {
+    // A compact loan's keywords arrive separately. Leave them unset until then
+    // so a search cannot mistake a pending description for an empty one.
+    if (indexKeywords) {
       const useArr = processText(loan.use, commonUse)
       loan.kls_use_or_descr_arr = [...new Set([...useArr, ...descrArr])]
-    } else {
-      if (!loan.kls_use_or_descr_arr) {
-        loan.kls_use_or_descr_arr = []
-      }
     }
 
     if (loan.kls_age == null) {
@@ -147,7 +143,7 @@ export class ResultProcessors {
     if (loan.kls && !loan.terms) throw new LoanWithoutDetails()
 
     loan.kl_processed = new Date()
-    loan.kl_name_arr = loan.name.toUpperCase().match(/(\w+)/g)
+    loan.kl_name_arr = loan.name.toUpperCase().match(/(\w+)/g) || []
     loan.kl_posted_date = new Date(loan.posted_date)
     loan.kl_newest_sort = loan.kl_posted_date.getTime()
     loan.kl_posted_hours_ago = () =>
@@ -170,6 +166,7 @@ export class ResultProcessors {
     }
     if (!loan.kls_tags) loan.kls_tags = []
 
+    const hasFullText = Boolean(loan.description?.texts)
     if (loan.kls) {
       // Replace what was stripped by the server before sending down
       loan.description = loan.description || {
@@ -202,7 +199,7 @@ export class ResultProcessors {
 
     if (loan.description.texts) {
       // Detail result - full processing
-      ResultProcessors.processLoanDescription(loan)
+      ResultProcessors.processLoanDescription(loan, hasFullText)
 
       loan.kl_planned_expiration_date = new Date(loan.planned_expiration_date)
       loan.kl_expiring_in_days = () =>

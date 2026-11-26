@@ -1,7 +1,8 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import { humanize } from './utils'
 import en from '../i18n/locales/en'
-import { resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { loanSearchTerms, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
 
 // `limit_by`'s VALUE ('Partner' / 'Country' / 'Sector' / 'Activity') is persisted
 // criteria data and must stay exactly as-is; this maps it to the catalog key
@@ -31,7 +32,7 @@ export interface ActiveCrit {
    * INCLUDE filter from an EXCLUDE one: "Sector: Retail" rendered identically
    * whether the user was filtering TO Retail or hiding it.
    */
-  modifier?: 'all' | 'none'
+  modifier?: 'all' | 'any' | 'none'
   without: (c: Criteria) => Criteria
 }
 
@@ -142,11 +143,24 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
       out.push({ id: `loan.${k}`, label, value: fmt(v), without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
     }
   }
-  for (const k of ['name', 'use']) {
-    const v = loan[k]
-    if (typeof v === 'string' && v.trim()) {
-      out.push({ id: `loan.${k}`, label: k === 'name' ? 'name' : 'use_description_2', value: v, without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
-    }
+  for (const key of LOAN_TEXT_FIELDS) {
+    const terms = loanSearchTerms(loan[key])
+    if (terms.length === 0) continue
+
+    const modeKey = `${key}_all_any_none`
+    const mode = loan[modeKey]
+    out.push({
+      id: `loan.${key}`,
+      label: key === 'name' ? 'name' : 'use_description_2',
+      value: terms.join(', '),
+      modifier: mode === 'any' ? 'any' : modifierOf(mode) ?? (terms.length > 1 ? 'all' : undefined),
+      without: (cc) => {
+        const next = clone(cc)
+        delete next.loan[key]
+        delete next.loan[modeKey]
+        return next
+      },
+    })
   }
 
   // limit_to (diversification cap). The cap is user-set — read it, never assume 1.

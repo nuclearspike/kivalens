@@ -22,7 +22,7 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { partnerCriteriaSet, resolveBalancerValues, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { loanSearchTerms, partnerCriteriaSet, resolveBalancerValues, resolvePartnerMode } from '../../server/loanFilter.mjs'
 import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
@@ -143,20 +143,24 @@ function InputRow({
   label,
   value,
   onChange,
-  disabled,
+  mode,
+  onModeChange,
+  countModes,
   placeholder,
   hint,
 }: {
   label: string
   value: string
   onChange: (val: string) => void
-  disabled?: boolean
+  mode: string
+  onModeChange: (mode: AanMode) => void
+  countModes: (draft: string) => AanCounts | null
   placeholder?: string
-  /** Standing guidance under the field; unlike a placeholder it stays once the lender types. */
-  hint?: string
+  hint: string
 }) {
-  const { t } = useI18n()
-  const hintId = useId()
+  const id = useId()
+  const hintId = `${id}-hint`
+  const labelId = `${id}-label`
   const [local, setLocal] = useState(value)
   const prevValueRef = useRef(value)
 
@@ -181,23 +185,41 @@ function InputRow({
   return (
     <Row className="mb-2">
       <Col md={3}>
-        <Form.Label>{t(label)}</Form.Label>
+        <Form.Label id={labelId} htmlFor={id} className="kl-text-filter-label">{label}</Form.Label>
       </Col>
       <Col md={9}>
-        <Form.Control
-          type="text"
-          size="sm"
-          value={local}
-          onChange={(e) => setLocal(e.target.value)}
-          disabled={disabled}
-          placeholder={placeholder}
-          aria-describedby={hint ? hintId : undefined}
-        />
-        {hint && (
-          <Form.Text id={hintId} className="text-muted">
-            {hint}
-          </Form.Text>
-        )}
+        <div className="kl-text-filter-controls">
+          <AanDropdown
+            id={`${id}-mode`}
+            labelledBy={labelId}
+            value={mode}
+            canAll
+            onChange={(nextMode) => {
+              if (local !== value) onChange(local)
+              onModeChange(nextMode)
+            }}
+            getCounts={() => countModes(local)}
+          />
+          <Form.Control
+            id={id}
+            type="text"
+            size="sm"
+            value={local}
+            onChange={(e) => setLocal(e.target.value)}
+            onPaste={(e) => {
+              // A single-line input would strip pasted line breaks and join the terms.
+              const pasted = e.clipboardData.getData('text')
+              if (!/[\r\n]/.test(pasted)) return
+              e.preventDefault()
+              const input = e.currentTarget
+              input.setRangeText(pasted.replace(/[\r\n]+/g, ' '), input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end')
+              setLocal(input.value)
+            }}
+            placeholder={placeholder}
+            aria-describedby={hintId}
+          />
+        </div>
+        <Form.Text id={hintId} className="text-muted">{hint}</Form.Text>
       </Col>
     </Row>
   )
@@ -920,7 +942,7 @@ function LoanCriteriaPanel({
   onUpdate: (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
   onInspectSelect: (group: 'loan' | 'partner', key: string, canAll?: boolean, top?: number) => void
   onInspectEnd: () => void
-  countAanModes: (group: 'loan' | 'partner', key: string, canAll?: boolean) => AanCounts | null
+  countAanModes: (group: 'loan' | 'partner', key: string, canAll?: boolean, draft?: string) => AanCounts | null
   distribution?: Record<string, number>
   distributionKey?: string
   sortMode?: 'abc' | 'count'
@@ -953,15 +975,20 @@ function LoanCriteriaPanel({
         label={t('use_description')}
         value={String(loan['use'] ?? '')}
         onChange={(val) => onUpdate('loan', 'use', val)}
+        mode={String(loan.use_all_any_none ?? '')}
+        onModeChange={(mode) => onUpdate('loan', 'use_all_any_none', mode === 'all' ? undefined : mode)}
+        countModes={(draft) => countAanModes('loan', 'use', true, draft)}
         placeholder={locale !== 'en' ? t('search_english') : undefined}
-        // Kiva's loan text is English whatever language KivaLens is shown in, so
-        // a search word in the lender's own language would silently match nothing.
-        hint={locale !== 'en' ? t('use_english_search_terms') : undefined}
+        hint={locale === 'en' ? t('separate_search_terms') : `${t('separate_search_terms')} ${t('use_english_search_terms')}`}
       />
       <InputRow
         label={t('name')}
         value={String(loan['name'] ?? '')}
         onChange={(val) => onUpdate('loan', 'name', val)}
+        mode={String(loan.name_all_any_none ?? '')}
+        onModeChange={(mode) => onUpdate('loan', 'name_all_any_none', mode === 'all' ? undefined : mode)}
+        countModes={(draft) => countAanModes('loan', 'name', true, draft)}
+        hint={t('separate_search_terms')}
       />
 
       {loanSelects.map((sel) => (
@@ -1567,18 +1594,20 @@ export function CriteriaTabs() {
     })
   }, [])
 
-  // What each Any / All / None mode of one select would give: the number of loans
+  // What each Any / All / None mode of one filter would give: the number of loans
   // the whole search returns with that mode, every other criterion as it stands.
   // Runs when the mode menu opens (a few ms per mode over the loaded loans). With
   // no value chosen the mode changes nothing, so there is nothing to show.
   const criteriaRef = useLatestRef(criteria)
   const countAanModes = useCallback(
-    (group: 'loan' | 'partner', key: string, canAll = false): AanCounts | null => {
+    (group: 'loan' | 'partner', key: string, canAll = false, draft?: string): AanCounts | null => {
       if (hideGraphs) return null
       const kl = getKivaLoans()
       if (!kl?.isReady()) return null
       const current = criteriaRef.current
-      if (!(current[group] as Record<string, unknown>)[key]) return null
+      if (draft === undefined ? !current[group][key] : loanSearchTerms(draft).length === 0) return null
+      const use = group === 'loan' && key === 'use' ? draft : current.loan.use
+      if (!kl.allDescriptionsLoaded && loanSearchTerms(use).length > 0) return null
       const modes: AanMode[] = canAll ? ['all', 'any', 'none'] : ['any', 'none']
       const counts: AanCounts = {}
       for (const mode of modes) {
@@ -1587,7 +1616,8 @@ export function CriteriaTabs() {
           partner: { ...current.partner },
           portfolio: { ...current.portfolio },
         }
-        ;(next[group] as Record<string, unknown>)[`${key}_all_any_none`] = mode
+        if (draft !== undefined) next[group][key] = draft
+        next[group][`${key}_all_any_none`] = mode
         counts[mode] = kl.filter(next, false).length
       }
       return counts

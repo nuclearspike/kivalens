@@ -29,6 +29,13 @@ describe('processLoan - core computed fields', () => {
     description: {},
   })
 
+  it('keeps a compact loan’s pending keyword array distinct from known empty keywords', () => {
+    const compact = { ...baseLoan(), terms: {}, kls: true }
+    const full = { ...baseLoan(), description: { texts: {} }, borrowers: [], terms: {} }
+    expect(ResultProcessors.processLoan(compact).kls_use_or_descr_arr).toBeUndefined()
+    expect(ResultProcessors.processLoan(full).kls_use_or_descr_arr).toEqual([])
+  })
+
   it('computes kl_still_needed from funded vs total (basket ignored)', () => {
     const loan: any = ResultProcessors.processLoan(baseLoan())
     expect(loan.kl_still_needed).toBe(750)

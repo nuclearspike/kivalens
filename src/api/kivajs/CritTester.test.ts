@@ -211,20 +211,20 @@ describe('CritTester.addBalancer (portfolio balancing)', () => {
   })
 })
 
-describe('CritTester.addArrayAllStartWithTester (word-prefix search)', () => {
+describe('CritTester.addWordPrefixTester (word-prefix search)', () => {
   it('matches when every search term prefixes some word (case-insensitive)', () => {
     const ct = new CritTester({})
-    ct.addArrayAllStartWithTester('mar sell', (e: any) => e.words)
+    ct.addWordPrefixTester('mar sell', (e: any) => e.words)
     expect(ct.allPass({ words: ['MARIA', 'SELLS', 'VEGETABLES'] })).toBe(true)
     // "sell" present but "xyz" is not
     const ct2 = new CritTester({})
-    ct2.addArrayAllStartWithTester('sell xyz', (e: any) => e.words)
+    ct2.addWordPrefixTester('sell xyz', (e: any) => e.words)
     expect(ct2.allPass({ words: ['MARIA', 'SELLS'] })).toBe(false)
   })
 
   it('adds no tester for blank input', () => {
     const ct = new CritTester({})
-    ct.addArrayAllStartWithTester('   ', (e: any) => e.words)
+    ct.addWordPrefixTester('   ', (e: any) => e.words)
     expect(ct.testers).toHaveLength(0)
   })
 })

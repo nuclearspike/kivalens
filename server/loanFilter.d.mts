@@ -24,7 +24,7 @@ export declare class CritTester {
   addBalancer(crit: unknown, selector: (e: never) => unknown): void
   addFieldContainsOneOfArrayTester(crit: unknown, selector: (e: never) => unknown, failIfEmpty?: boolean): void
   addFieldNotContainsOneOfArrayTester(crit: unknown, selector: (e: never) => unknown): void
-  addArrayAllStartWithTester(crit: unknown, selector: (e: never) => unknown): void
+  addWordPrefixTester(crit: unknown, selector: (e: never) => unknown, mode?: unknown): void
   addSimpleEquals(crit: string, selector: (e: never) => unknown): void
   addSimpleContains(crit: string, selector: (e: never) => unknown): void
   addThreeStateTester(crit: unknown, selector: (e: never) => unknown): void
@@ -145,3 +145,5 @@ export declare function partnerModeGaps(
 
 /** A loan that can still be lent to: listed as fundraising and not fully funded. */
 export declare function isFundraising(loan: unknown): boolean
+
+export declare function loanSearchTerms(value: unknown): string[]

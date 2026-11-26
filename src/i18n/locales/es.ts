@@ -1153,6 +1153,8 @@ const catalog: Record<string, string> = {
   'use_description': 'Uso o descripción',
   'use_description_2': 'Uso/Descripción',
   'use_dollar_hour_sort_option': 'Utilice la opción de clasificación "$/Hora" para encontrar préstamos de tendencia que se financien con mayor rapidez.',
+  'separate_search_terms': 'Separa los términos de búsqueda con espacios o comas.',
+  'any_value': 'cualquiera de {value}',
   'use_english_search_terms': 'Escribe aquí palabras en inglés: las descripciones de los préstamos de Kiva están en inglés.',
   'use_most_without_lender_id': 'Puede utilizar la mayor parte de KivaLens sin un ID de prestamista ni el asistente. Puede desactivar el asistente y las estadísticas de uso en {options}.',
   'usage_stats_switch': 'Compartir estadísticas de uso de este navegador',

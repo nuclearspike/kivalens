@@ -1,4 +1,5 @@
 import type { Criteria } from '../types'
+import { loanSearchTerms } from '../../server/loanFilter.mjs'
 
 export const LENDER_LOANS_FILTER_DEPENDENCY = 'lender-loans'
 export const LOAN_DESCRIPTIONS_FILTER_DEPENDENCY = 'loan-descriptions'
@@ -30,7 +31,7 @@ export function getPendingFilterReasons(
 
   if (
     pending.has(LOAN_DESCRIPTIONS_FILTER_DEPENDENCY) &&
-    String(criteria.loan?.use ?? '').trim().length > 0
+    loanSearchTerms(criteria.loan?.use).length > 0
   ) {
     reasons.push('loan-descriptions')
   }

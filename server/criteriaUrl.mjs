@@ -30,6 +30,7 @@ import {
   BALANCER_SETTINGS,
   FIELD_GROUP,
   LIMIT_BY_VALUES,
+  LOAN_TEXT_FIELDS,
   MAX_NUMBER,
   MAX_STRING_LENGTH,
   MIN_NUMBER,
@@ -37,7 +38,7 @@ import {
   RANGE_FIELDS,
   STRING_FIELDS,
 } from './criteriaFields.mjs'
-import { resolvePartnerMode } from './loanFilter.mjs'
+import { loanSearchTerms, resolvePartnerMode } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -108,7 +109,7 @@ export function criteriaToParams(criteria) {
       writeRange(params, field, group)
       continue
     }
-    // A mode travels with the list it applies to, not as a parameter of its own.
+    // Read each mode when handling its filter value.
     if (field.endsWith('_all_any_none')) continue
 
     const raw = group[field]
@@ -125,7 +126,15 @@ export function criteriaToParams(criteria) {
     }
     const value = text(raw)
     if (value === null) continue
-    const mode = FIELD_GROUP.has(`${field}_all_any_none`) ? group[`${field}_all_any_none`] : undefined
+    const modeKey = `${field}_all_any_none`
+    if (LOAN_TEXT_FIELDS.includes(field)) {
+      if (loanSearchTerms(value).length === 0) continue
+      params.set(field, value)
+      // Free text can start with "any:", even in older URLs.
+      if (MODES.has(group[modeKey])) params.set(modeKey, group[modeKey])
+      continue
+    }
+    const mode = FIELD_GROUP.has(modeKey) ? group[modeKey] : undefined
     params.set(field, MODES.has(String(mode)) ? `${mode}:${value}` : value)
   }
 
@@ -261,6 +270,17 @@ export function criteriaFromParams(params) {
     }
     if (field.endsWith('_all_any_none')) continue
     if (!STRING_FIELDS.has(field)) continue
+
+    if (LOAN_TEXT_FIELDS.includes(field)) {
+      const value = text(raw)
+      if (loanSearchTerms(value).length === 0) continue
+      const modeKey = `${field}_all_any_none`
+      const mode = params.get(modeKey)
+      group[field] = value
+      if (MODES.has(mode)) group[modeKey] = mode
+      found = true
+      continue
+    }
 
     const takesMode = FIELD_GROUP.has(`${field}_all_any_none`)
     const colon = takesMode ? raw.indexOf(':') : -1

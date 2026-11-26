@@ -107,6 +107,7 @@ describe('which criteria a search used', () => {
     // The page's own encoding puts all: or none: in front of a list; a name or a
     // use is what the lender typed, and "all:jane" is their words.
     expect(criteriaTokens(crit({ name: 'all:jane', use: 'none:goats' }))).toEqual(['mode:both', 'name', 'use'])
+    expect(criteriaTokens(crit({ name: 'all:jane', name_all_any_none: 'any', use: 'none:goats', use_all_any_none: 'none' }))).toEqual(['mode:both', 'name', 'use'])
     expect(criteriaTokens(crit({ sector: 'Retail', sector_all_any_none: 'all' }))).toEqual(['mode:both', 'sector', 'sector:all'])
   })
 

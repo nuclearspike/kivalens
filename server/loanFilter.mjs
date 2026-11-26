@@ -12,6 +12,11 @@
  * when absent; dateMs() handles Date | string | number.
  */
 
+/** Search terms use the same word boundaries as the catalog's word arrays. */
+export function loanSearchTerms(value) {
+  return typeof value === 'string' ? value.match(/\w+/g) ?? [] : []
+}
+
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
   const map = new Map()
@@ -188,14 +193,19 @@ export class CritTester {
     }
   }
 
-  addArrayAllStartWithTester(crit, selector) {
-    if (crit && crit.trim().length > 0) {
-      const raw = Array.isArray(crit) ? crit : crit.match(/(\w+)/g)
-      const termsArr = (raw || []).map((t) => t.toUpperCase())
-      this.testers.push((e) =>
-        termsArr.every((searchTerm) => selector(e).some((w) => w.startsWith(searchTerm))),
-      )
-    }
+  addWordPrefixTester(crit, selector, mode) {
+    const terms = loanSearchTerms(crit).map((term) => term.toUpperCase())
+    if (terms.length === 0) return
+
+    this.testers.push((e) => {
+      const words = selector(e)
+      // An unloaded keyword index cannot establish that a term is absent.
+      if (!Array.isArray(words)) return false
+      const matches = (term) => words.some((word) => word.startsWith(term))
+      if (mode === 'any') return terms.some(matches)
+      if (mode === 'none') return !terms.some(matches)
+      return terms.every(matches)
+    })
   }
 
   addSimpleEquals(crit, selector) {
@@ -530,8 +540,8 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   ct.addRangeTesters('expiring_in_days', (l) => valOf(l.kl_expiring_in_days))
   ct.addRangeTesters('disbursal_in_days', (l) => valOf(l.kl_disbursal_in_days))
 
-  ct.addArrayAllStartWithTester(criteria.loan.use, (l) => l.kls_use_or_descr_arr)
-  ct.addArrayAllStartWithTester(criteria.loan.name, (l) => l.kl_name_arr)
+  ct.addWordPrefixTester(criteria.loan.use, (l) => l.kls_use_or_descr_arr, criteria.loan.use_all_any_none)
+  ct.addWordPrefixTester(criteria.loan.name, (l) => l.kl_name_arr, criteria.loan.name_all_any_none)
 
   const mode = resolvePartnerMode(criteria)
   if (mode === 'direct') {

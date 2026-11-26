@@ -1,28 +1,12 @@
 import type { Criteria } from '../types'
+import { LOAN_STRING_FIELDS } from '../../server/criteriaFields.mjs'
 
 const MAX_PRESET_LENGTH = 8_000
 const MAX_STRING_LENGTH = 1_000
 const MIN_NUMBER = -1_000_000
 const MAX_NUMBER = 1_000_000
 
-const LOAN_STRING_KEYS = new Set([
-  'sort',
-  'use',
-  'name',
-  'country_code',
-  'country_code_all_any_none',
-  'sector',
-  'sector_all_any_none',
-  'activity',
-  'activity_all_any_none',
-  'themes',
-  'themes_all_any_none',
-  'tags',
-  'tags_all_any_none',
-  'repayment_interval',
-  'currency_exchange_loss_liability',
-  'bonus_credit_eligibility',
-])
+const LOAN_STRING_KEYS = new Set(LOAN_STRING_FIELDS)
 
 const LOAN_RANGE_NAMES = [
   'repaid_in',

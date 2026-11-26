@@ -43,6 +43,40 @@
   }
 }
 
+.kl-aan-toggle {
+  height: 34px;
+}
+
+.kl-text-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+
+  > .dropdown {
+    display: flex;
+  }
+
+  .kl-aan-toggle,
+  .form-control {
+    height: auto;
+    // Include the button's padding and border even when the row wraps.
+    min-height: max(34px, calc(1.5em + 12px));
+    font-size: inherit;
+    line-height: 1.5;
+  }
+
+  .form-control {
+    flex: 1 1 12em;
+    min-width: 0;
+    padding-block: 4px;
+  }
+}
+
+.kl-text-filter-label {
+  overflow-wrap: anywhere;
+}
+
 textarea.form-control {
   height: auto;
 }
