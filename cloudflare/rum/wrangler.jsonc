@@ -2,6 +2,7 @@
 // errors and usage statistics (src/lib/rum), with the owner's dashboard at /dashboard.
 // Deploy: npx wrangler d1 migrations apply kivalens-rum --remote -c cloudflare/rum/wrangler.jsonc
 //         npx wrangler deploy -c cloudflare/rum/wrangler.jsonc
+// Check:  node scripts/check-rum-https.mjs   (free: HTTPS only, HSTS, plain HTTP redirected and /v1/stats refused on it)
 // The dashboard's key is a secret, never a var here: npx wrangler secret put STATS_KEY -c cloudflare/rum/wrangler.jsonc
 // Local: cloudflare/rum/.dev.vars (git-ignored) holds a local STATS_KEY and ALLOWED_ORIGINS.
 {

@@ -468,6 +468,64 @@ describe('usage statistics', () => {
     expect(body.totals.browsers).toBeGreaterThanOrEqual(0)
   })
 
+  it('answers plain HTTP only with a way to HTTPS, and never reads the numbers over it', async () => {
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext
+    const env = { DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org', STATS_KEY: 'k' }
+    const send = (url: string, init: RequestInit = {}) => worker.fetch(new Request(url, init) as never, env as never, ctx)
+    for (const [from, to] of [
+      ['http://rum.kivalens.org/dashboard', 'https://rum.kivalens.org/dashboard'],
+      ['http://rum.kivalens.org/dashboard.js?v=2', 'https://rum.kivalens.org/dashboard.js?v=2'],
+      ['http://rum.kivalens.org:8080/v1/health', 'https://rum.kivalens.org/v1/health'],
+      ['http://rum.kivalens.org/.well-known/security.txt', 'https://rum.kivalens.org/.well-known/security.txt'],
+    ]) {
+      const response = await send(from)
+      expect(response.status, from).toBe(301)
+      expect(response.headers.get('Location'), from).toBe(to)
+    }
+    expect((await send('http://rum.kivalens.org/dashboard', { method: 'HEAD' })).status).toBe(301)
+    const beacon = await send('http://rum.kivalens.org/v1/beacon', { method: 'POST', headers: { Origin: 'https://www.kivalens.org' }, body: '{}' })
+    expect(beacon.status).toBe(308)
+    expect(beacon.headers.get('Location')).toBe('https://rum.kivalens.org/v1/beacon')
+    expect((await send('http://rum.kivalens.org/v1/beacon', { method: 'OPTIONS', headers: { Origin: 'https://www.kivalens.org' } })).status).toBe(308)
+    // The key has already crossed the network unencrypted: no numbers, and no redirect that would hide the mistake.
+    for (const [url, auth] of [
+      ['http://rum.kivalens.org/v1/stats?from=2026-10-04&to=2026-10-10', 'Bearer k'],
+      ['http://rum.kivalens.org/v1/stats', undefined],
+      ['http://rum.kivalens.org/v1/stats/', undefined],
+      ['http://rum.kivalens.org:8080/v1/stats', 'Bearer k'],
+      ['http://rum.kivalens.org/dashboard', 'Bearer k'],
+    ] as const) {
+      const refused = await send(url, { headers: auth ? { Authorization: auth } : {} })
+      expect(refused.status, url).toBe(403)
+      expect(refused.headers.get('Location'), url).toBeNull()
+      expect(await refused.json(), url).toEqual({ error: 'Plain HTTP is refused. Use https://rum.kivalens.org.' })
+    }
+    // The certificate authority reads these over plain HTTP; they answer as they would over HTTPS.
+    for (const path of ['/.well-known/acme-challenge/t1', '/.well-known/pki-validation/t2.txt']) {
+      const response = await send(`http://rum.kivalens.org${path}`)
+      expect(response.status, path).toBe(404)
+      expect(response.headers.get('Location'), path).toBeNull()
+    }
+  })
+
+  it('tells browsers to use HTTPS on every answer, and keeps the dashboard out of frames', async () => {
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext
+    const env = { DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org', STATS_KEY: 'k' }
+    const send = (path: string, init: RequestInit = {}) => worker.fetch(new Request(`https://rum.kivalens.org${path}`, init) as never, env as never, ctx)
+    const answers = [
+      await send('/dashboard'), await send('/dashboard.css'), await send('/dashboard.js'), await send('/v1/health'),
+      await send('/v1/stats'), await send('/no-such-path'),
+      await send('/v1/beacon', { method: 'OPTIONS', headers: { Origin: 'https://www.kivalens.org' } }),
+    ]
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 401, 404, 204])
+    for (const response of answers) expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
+    for (const response of answers.slice(0, 3)) {
+      expect(response.headers.get('X-Frame-Options')).toBe('DENY')
+      expect(response.headers.get('Permissions-Policy')).toContain('camera=()')
+      expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
+    }
+  })
+
   it('rejects an oversized beacon before consuming an unbounded request body', async () => {
     const ctx = { waitUntil: () => {} } as unknown as ExecutionContext
     const env = { DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org' }
