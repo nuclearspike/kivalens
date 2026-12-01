@@ -58,7 +58,8 @@ describe('the MFI Game page', () => {
     expect(screen.getByRole('heading', { name: 'What you do' })).toBeInTheDocument()
     expect(screen.getByText(/fictional teaching values, not data about any real place, borrower or Kiva field partner/)).toBeInTheDocument()
     // It reports anonymous usage statistics: the page says so and links to the policy section.
-    expect(screen.getByRole('link', { name: 'KivaLens Privacy Policy' })).toHaveAttribute('href', '/privacy#mfi-game')
+    // The game is a product of its own, with its own privacy page.
+    expect(screen.getByRole('link', { name: 'privacy page' })).toHaveAttribute('href', 'https://mfi.kivalens.org/privacy')
     expect(screen.getByRole('button', { name: 'Send Feedback' })).toBeInTheDocument()
   })
 

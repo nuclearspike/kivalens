@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { Button, Container } from '../ui'
 import { EnlargeableImage } from '../ui/ImageLightbox'
 import { useI18n } from '../i18n'
@@ -7,12 +6,13 @@ import './MfiGame.scss'
 
 /** Where the game is played. Its own site, so the game's saves and settings stay with it. */
 export const GAME_URL = 'https://mfi.kivalens.org/'
+/** The game's own privacy page. The game is a separate product: what it keeps and sends is described there. */
+export const GAME_PRIVACY_URL = 'https://mfi.kivalens.org/privacy'
 
 /**
  * The MFI Game page: what MFI Builder is, and the way into it. A lender who has
  * only ever chosen loans sees what running the institution behind them involves,
- * and starts in one click. The game's own data, and what it reports, are described
- * on the privacy page (#mfi-game).
+ * and starts in one click.
  */
 export default function MfiGame() {
   const { t, tx } = useI18n()
@@ -68,7 +68,7 @@ export default function MfiGame() {
         })}
       </p>
       <p className="text-muted small">
-        {tx('mfi_game_privacy_note', { privacy: <Link to="/privacy#mfi-game">{t('kivalens_privacy_policy')}</Link> })}
+        {tx('mfi_game_privacy_note', { privacy: <a href={GAME_PRIVACY_URL}>{t('mfi_game_privacy_page')}</a> })}
       </p>
 
       <div className="kl-mfi-game-start">
