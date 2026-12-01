@@ -132,6 +132,9 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
 let previous = null
 let pushedOrigin = false
 let herokuPushUnsettled = false
+// After a Heroku push that ran to a clean exit, what is known of the release it made (set by the release step).
+let herokuPushed = false
+let herokuReleaseNote = 'its release could not be read'
 let released = null
 function fail(name, reason) {
   summary.steps.push({ name, ok: false, detail: reason })
@@ -149,6 +152,9 @@ function fail(name, reason) {
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
   } else if (herokuPushUnsettled) {
     say(`The push to Heroku was stopped before it finished, so whether Heroku released it is not known.`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (before this deploy: ${prev}).`)
+  } else if (herokuPushed) {
+    say(`The push to Heroku finished, but ${herokuReleaseNote}.`)
     say(`Before deploying again, look: heroku releases -a ${APP} (before this deploy: ${prev}).`)
   } else {
     say(previous ? `Nothing was released. Production still runs ${prev}.` : 'Nothing was released.')
@@ -293,7 +299,19 @@ try {
 } catch (e) {
   fail(`hold local ${BRANCH}`, e?.code === 'EEXIST' ? `another git command is changing local ${BRANCH} (refs/heads/${BRANCH}.lock exists); deploy again once it is done` : String(e?.message ?? e))
 }
-process.on('exit', () => releaseBranch())
+// A push reads master once, when it starts, and none starts after a stop; so releasing master can never change what a
+// push sends. A push still running when the deploy ends (an error the deploy did not catch) is killed with everything
+// it started, though: left running, it could make a Heroku release that nothing then checks.
+process.on('exit', () => {
+  if (activeChild?.pid) {
+    try {
+      process.kill(-activeChild.pid, 'SIGKILL')
+    } catch {
+      // already gone
+    }
+  }
+  releaseBranch()
+})
 const stopReleasingOnSignals = releaseOnSignals({
   release: () => releaseBranch(),
   activeChild: () => activeChild,
@@ -321,6 +339,7 @@ for (const remote of ['origin', 'heroku']) {
   // A push that ran to its own exit, success or refusal, settles what Heroku did; one stopped by the timeout does
   // not, and its failure below says so.
   if (remote === 'heroku' && !p.timedOut && p.status !== null) herokuPushUnsettled = false
+  if (remote === 'heroku' && p.status === 0) herokuPushed = true
   if (p.timedOut) {
     fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
   }
@@ -338,11 +357,21 @@ stopReleasingOnSignals()
 const after = await releases(1)
 const newest = after?.[0]
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-if (!newest || newest.version === previous.version) fail('release', 'Heroku made no new release')
-if (!String(newest.description).includes(sha.slice(0, 7))) fail('release', `the newest release is v${newest.version}, "${newest.description}", not this commit`)
-released = newest
+if (!newest || newest.version === previous.version) {
+  herokuReleaseNote = 'Heroku shows no new release for it'
+  fail('release', 'Heroku made no new release')
+}
+if (!String(newest.description).includes(sha.slice(0, 7))) {
+  herokuReleaseNote = `the newest release, v${newest.version}, is not this commit`
+  fail('release', `the newest release is v${newest.version}, "${newest.description}", not this commit`)
+}
 summary.release = { version: newest.version, description: newest.description, status: newest.status }
-if (newest.status !== 'succeeded') fail('release', `v${newest.version} is ${newest.status}`)
+if (newest.status !== 'succeeded') {
+  // A release that did not succeed is not what production runs: Heroku keeps serving the one before.
+  herokuReleaseNote = `its release v${newest.version} is ${newest.status}, so Heroku should still be serving the release before it`
+  fail('release', `v${newest.version} is ${newest.status}`)
+}
+released = newest
 done('release', `v${newest.version}`)
 
 // 7. The live site serves this build. The build stamps its UTC day into the app, so Heroku's build matches
