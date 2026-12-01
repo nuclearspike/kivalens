@@ -204,6 +204,21 @@ describe('what the collector stores', () => {
     expect(rows("SELECT COUNT(*) AS c FROM daily WHERE host = 'www.kivalens.org' AND route = '*' AND metric = 'lcp'")).toEqual([{ c: 1 }])
   })
 
+  // Codex, 2026-11-24: a rollup replaced the groups it found and left the rest, so a page whose last report moved to
+  // the next day (or month) kept its figures in the day (or month) it left.
+  it('rewrites a day and a month whole, so a page load whose report moved on leaves nothing behind', async () => {
+    const dayMs = 86_400_000
+    // The apex's only page load reports on Sep 30, and again (the same view) on Oct 1.
+    await store(report({ view: 'apex-move', host: 'kivalens.org', m: { lcp: 700 }, u: { id: 'DDDDDDDDDDDDDDDDDDDDDD', born: '2026-09-30', lender: 0, saved: 0, searches: 1, c: { sector: 1 }, p: {}, e: {} } }), Date.UTC(2026, 8, 30, 23), 'kivalens.org')
+    await db.batch([...rollupStatements(db, '2026-09-30'), ...monthlyStatements(db, '2026-09')])
+    expect(rows("SELECT COUNT(*) AS c FROM daily WHERE day = '2026-09-30' AND host = 'kivalens.org'")).not.toEqual([{ c: 0 }])
+    await store(report({ view: 'apex-move', host: 'kivalens.org', m: { lcp: 700 }, u: { id: 'DDDDDDDDDDDDDDDDDDDDDD', born: '2026-09-30', lender: 0, saved: 0, searches: 1, c: { sector: 1 }, p: {}, e: {} } }), Date.UTC(2026, 8, 30, 23) + dayMs, 'kivalens.org')
+    await db.batch([...rollupStatements(db, '2026-09-30'), ...monthlyStatements(db, '2026-09')])
+    expect(rows("SELECT COUNT(*) AS c FROM daily WHERE day = '2026-09-30' AND host = 'kivalens.org'")).toEqual([{ c: 0 }])
+    expect(rows("SELECT COUNT(*) AS c FROM monthly WHERE month = '2026-09' AND host = 'kivalens.org' AND n > 0")).toEqual([{ c: 0 }])
+    expect(rows("SELECT COUNT(*) AS c FROM monthly_usage WHERE month = '2026-09' AND host = 'kivalens.org'")).toEqual([{ c: 0 }])
+  })
+
   it(`keeps raw rows ${RAW_DAYS} days and daily summaries ${DAILY_DAYS}`, async () => {
     const day = (n: number) => NOW - n * 86_400_000
     await store(report({ view: 'view-old1' }), day(RAW_DAYS + 1))

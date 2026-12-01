@@ -62,15 +62,17 @@ export function beaconStatements(db: SqlDatabase, b: Beacon, now: number, countr
 /**
  * One day's percentiles per host and page, and across pages ('*'), computed by
  * SQLite itself so the Worker does almost no work (a free-plan cron has 10 ms of
- * CPU). Two statements a day, one per grouping: a free-plan invocation may run 50
- * D1 queries, so a statement per metric (thirty a day) would not fit. The metrics
+ * CPU). Three statements a day, a delete and one per grouping: a free-plan invocation
+ * may run 50 D1 queries, so a statement per metric (thirty a day) would not fit. The metrics
  * are turned into rows with json_each rather than a UNION of one SELECT per
  * metric, because D1 caps the terms in a compound SELECT. 'views' is the day's
- * page-view count, with no percentiles. Re-running a day replaces its rows.
+ * page-view count, with no percentiles. Re-running a day rewrites it whole: its rows
+ * go first, so a group whose last report moved to another day (a later report of
+ * the same page load) keeps no old figures.
  */
 export function rollupStatements(db: SqlDatabase, day: string): SqlStatement[] {
   const pick = `CASE m.value WHEN 'views' THEN 0 ${METRICS.map((metric) => `WHEN '${metric}' THEN v.${metric}`).join(' ')} END`
-  return [true, false].map((byRoute) =>
+  return [db.prepare('DELETE FROM daily WHERE day = ?').bind(day), ...[true, false].map((byRoute) =>
     db
       .prepare(
         `INSERT OR REPLACE INTO daily (day, host, route, metric, n, p50, p75, p95)
@@ -92,7 +94,7 @@ export function rollupStatements(db: SqlDatabase, day: string): SqlStatement[] {
          GROUP BY host, r, metric`,
       )
       .bind(day, JSON.stringify(['views', ...METRICS])),
-  )
+  )]
 }
 
 /** Monthly totals: every page load, those that shared usage, and the browsers among them. */
@@ -163,13 +165,15 @@ const previousMonth = (month: string) => {
 }
 
 /**
- * The month's totals and usage, rewritten from the raw rows. Four statements; only
- * run for a month whose raw rows are all still kept (monthsToRoll).
+ * The month's totals and usage, rewritten whole from the raw rows: its rows go first,
+ * so a host or name whose last report moved to the next month keeps no old figure.
+ * Five statements; only run for a month whose raw rows are all still kept (monthsToRoll).
  */
 export function monthlyStatements(db: SqlDatabase, month: string): SqlStatement[] {
   const [first, last] = monthBounds(month)
   return [
-    db.prepare(`INSERT OR REPLACE INTO monthly (month, host, metric, n) SELECT ?4, host, metric, n FROM (${totalsSelect})`).bind(first, last, '*', month),
+    db.prepare('DELETE FROM monthly WHERE month = ?').bind(month),
+    db.prepare(`INSERT INTO monthly (month, host, metric, n) SELECT ?4, host, metric, n FROM (${totalsSelect})`).bind(first, last, '*', month),
     db.prepare('DELETE FROM monthly_usage WHERE month = ?').bind(month),
     db.prepare(`INSERT INTO monthly_usage (month, host, kind, key, browsers, n) SELECT ?4, host, kind, key, browsers, n FROM (${usageSelect})`).bind(first, last, '*', month),
     db.prepare(`INSERT INTO monthly_usage (month, host, kind, key, browsers, n) SELECT ?4, host, 'd', key, browsers, browsers FROM (${depthSelect})`).bind(first, last, '*', month),
