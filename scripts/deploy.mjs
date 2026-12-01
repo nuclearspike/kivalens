@@ -77,8 +77,14 @@ function save() {
 // still running then is stopped and reported as timedOut. It is done when it exits: a helper it started can keep its
 // output open after that, so the output is read for 2 s more at most.
 let activeChild = null
+// Set by a stop signal while master is held (releaseOnSignals): from then on no push is started.
+let stopRequested = false
 function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeoutMs = 0 } = {}) {
   return new Promise((resolve) => {
+    if (group && stopRequested) {
+      resolve({ status: null, text: '', stdout: '', timedOut: false })
+      return
+    }
     const file = fs.createWriteStream(path.join(rec, `${name}.log`))
     const child = spawn(cmd, cmdArgs, { cwd: REPO, env: { ...process.env, ...env }, detached: group })
     activeChild = child
@@ -97,10 +103,13 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
       file.write(chunk)
       if (!quiet) process.stdout.write(chunk)
     }
-    const settle = (status) => {
+    const settle = async (status) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      // A command in its own group is finished only when nothing it started is left, so nothing that follows (a
+      // failure's exit, the release of master) runs while one of its helpers still does.
+      if (group) await stopGroup(child.pid)
       if (activeChild === child) activeChild = null
       child.stdout.destroy()
       child.stderr.destroy()
@@ -113,10 +122,10 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
     child.stderr.on('data', take)
     child.on('error', (e) => {
       take(`\n${e}\n`)
-      settle(null)
+      void settle(null)
     })
-    child.on('close', (status) => settle(status))
-    child.on('exit', (status) => setTimeout(() => settle(status), 2_000).unref())
+    child.on('close', (status) => void settle(status))
+    child.on('exit', (status) => setTimeout(() => void settle(status), 2_000).unref())
   })
 }
 
@@ -288,21 +297,30 @@ process.on('exit', () => releaseBranch())
 const stopReleasingOnSignals = releaseOnSignals({
   release: () => releaseBranch(),
   activeChild: () => activeChild,
+  onSignal: () => {
+    stopRequested = true
+  },
   onStopped: (signal) =>
     fail('stopped', `${signal} during the pushes; local ${BRANCH} is released. Before deploying again, see where GitHub's and Heroku's ${BRANCH} are (git ls-remote origin ${BRANCH}; heroku releases -a ${APP})`),
 })
 const moved = localBranchProblem(localHead(), sha, BRANCH)
 if (moved) fail(`local ${BRANCH}`, moved)
 done(`hold local ${BRANCH}`, `at ${short} until both pushes are done`)
+// The stop handler exits the deploy once the push under way is stopped; until then nothing more is done here.
+const untilStopped = () => new Promise(() => {})
 for (const remote of ['origin', 'heroku']) {
   if (summary[`${remote}Before`] === sha) continue
+  if (stopRequested) await untilStopped()
   say(`\npushing to ${remote}…`)
   if (remote === 'heroku') {
     herokuPushStartedAt = Date.now()
     herokuPushUnsettled = true
   }
   const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH), { group: true, timeoutMs: PUSH_TIMEOUT_MS })
-  if (remote === 'heroku' && !p.timedOut) herokuPushUnsettled = false
+  if (stopRequested) await untilStopped()
+  // A push that ran to its own exit, success or refusal, settles what Heroku did; one stopped by the timeout does
+  // not, and its failure below says so.
+  if (remote === 'heroku' && !p.timedOut && p.status !== null) herokuPushUnsettled = false
   if (p.timedOut) {
     fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
   }

@@ -77,14 +77,16 @@ export async function stopGroup(pid, graceMs = 10_000) {
  * Releases a held branch when the deploy is stopped by a signal (Ctrl-C, a kill, a closed terminal), which never
  * runs the process's exit handlers. The push under way, with any helper it started, is stopped first (stopGroup),
  * since releasing master while any of it still runs would let master move under that push. Then onStopped reports
- * and exits. Returns the function that removes the handlers once the branch is released normally.
- * A SIGKILL of the deploy itself cannot be caught: the lock then stays, and git names it in the next refusal.
+ * and exits. onSignal runs at once, so the caller can stop starting work. Returns the function that removes the
+ * handlers once the branch is released normally. A SIGKILL of the deploy itself cannot be caught: the lock then stays, and git names it in the next refusal.
  */
-export function releaseOnSignals({ release, activeChild, onStopped, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] }) {
+export function releaseOnSignals({ release, activeChild, onStopped, onSignal = () => {}, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] }) {
   let stopping = false
   const handler = (signal) => {
     if (stopping) return
     stopping = true
+    // Synchronous, before anything is awaited: the deploy starts no further push from here on.
+    onSignal(signal)
     const child = activeChild()
     // The push leads its own process group (deploy.mjs run with group), so the group is stopped, helpers included.
     void (child?.pid ? stopGroup(child.pid, graceMs) : Promise.resolve(true)).then(() => {
