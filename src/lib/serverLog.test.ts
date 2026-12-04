@@ -29,7 +29,11 @@ const MARKS = V709_WARMUP.map((l, i) => mark(new Date(stampOf(l) / 1000 - 2).toI
 const BEFORE_RELEASE = '2026-11-11T23:22:32.175826+00:00 app[web.1]: [KL] [mem] rss=477 heapTotal=135 heapUsed=127 external=6 arrayBuffers=3'
 // Heroku's own line for the release, as it wrote it (the user's address replaced).
 const RELEASE_LINE = '2026-11-11T23:23:17.707900+00:00 app[api]: Release v709 created by user owner@example.invalid'
+// What a real window holds ahead of the release: v709's had 1,319 lines from a minute or more before it. Twenty-five
+// router lines from four minutes before stand in for them.
+const PRELUDE = Array.from({ length: 25 }, (_, i) => router(`2026-11-11T23:19:${String(10 + i).padStart(2, '0')}.000000+00:00`, `at=info method=GET path="/" ${tail(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, '1ms', 200, 145)}`))
 const V709 = [
+  ...PRELUDE,
   BEFORE_RELEASE,
   RELEASE_LINE,
   '2026-11-11T23:23:18.035936+00:00 heroku[web.1]: Restarting',
@@ -206,7 +210,7 @@ describe('reading the server log after a release', () => {
   it('reads marks and router lines whatever order Heroku delivers them in', () => {
     const log = read([...MARKED].reverse())
     expect(log.rssWarmup).toEqual(V709_WARMUP)
-    expect(log.lines[0]).toBe(V709[1])
+    expect(log.lines[0]).toBe(RELEASE_LINE)
   })
 
   it('takes a mark only from the server, in its own words', () => {
@@ -324,7 +328,7 @@ describe('what the deploy reports about the log', () => {
   })
 
   it('says the log is incomplete when it starts after the release, in UTC', () => {
-    const j = judge(MARKED.slice(5))
+    const j = judge(MARKED.slice(PRELUDE.length + 5))
     expect(j.incomplete).toEqual(['the 13 lines Heroku returned start at 2026-11-11T23:23:26 UTC, after the release'])
     expect(j.errors).toEqual([])
   })
@@ -410,7 +414,7 @@ describe('whether the log reaches back to the release', () => {
     const late = '2026-11-11T23:22:59.000000+00:00 app[web.1]: [KL] [mem] rss=477 heapTotal=135 heapUsed=127 external=6 arrayBuffers=3'
     const window = [late, ...MARKED.filter((l) => l !== RELEASE_LINE && l !== BEFORE_RELEASE && !l.includes('Restarting') && !l.includes('starting'))]
     const j = judge(window)
-    expect(j.incomplete).toEqual(['Heroku\'s line for the release, "Release v709 created", is not among the 14 lines it returned'])
+    expect(j.incomplete).toEqual(['Heroku\'s line for the release, "Release v709 created", is not among the 39 lines it returned'])
     expect(j.tail).toBe('with the server log not read in full')
     expect(judge(MARKED).incomplete).toEqual([])
   })
@@ -426,5 +430,21 @@ describe('whether the log reaches back to the release', () => {
     const h10 = router(DURING, `at=error code=H10 desc="App crashed" method=GET path="/" host=www.kivalens.org request_id=b4 fwd="203.0.113.7" dyno= connect=0ms service=0ms status=503 bytes=0 protocol=http1.1`)
     expect(judge([...noWebStart, runStart, h10]).crashUncertain).toBe(true)
     expect(judge([...MARKED, h10]).crashUncertain).toBe(false)
+  })
+})
+
+// Codex, round 16: a crash delivered ahead of Heroku's line for the release, then 1,499 later lines, leaves a window
+// that holds the release line but not the crash. Lines delivered before the release bound the window.
+describe('lines ahead of the release line', () => {
+  it('must include enough from a minute or more before the release', () => {
+    const crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.1]: State changed from up to crashed'
+    // The window starts just ahead of the release line, with one line from 45 s before it at the top: the crash,
+    // delivered before the release line, is gone.
+    const window = [BEFORE_RELEASE, ...MARKED.filter((l) => !PRELUDE.includes(l) && l !== BEFORE_RELEASE && l !== crash)]
+    const j = judge(window)
+    expect(j.incomplete).toEqual(["only 0 of the lines before Heroku's line for the release are from a minute or more before it, so the log may not reach back to the release (20 needed)"])
+    // A few lines delivered late cannot stand in for the window's start.
+    expect(judge([...PRELUDE.slice(0, 19), ...window]).incomplete[0]).toMatch(/^only 19 of the lines/)
+    expect(judge([...PRELUDE.slice(0, 20), ...window]).incomplete).toEqual([])
   })
 })

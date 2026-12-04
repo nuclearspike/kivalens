@@ -148,7 +148,7 @@ let previous = null
 let live = null
 // The release Heroku marks current in the read after the push, once that read is made.
 let servedAfter = null
-// What production became when it changed under the live checks (step 10), for the failure banner.
+// What became of production under the live checks (step 9), for the failure banner: it changed, or it could not be read.
 let changedUnder = null
 const releaseText = (r) => `v${r.version} (${r.description})`
 let pushedOrigin = false
@@ -168,8 +168,8 @@ function fail(name, reason) {
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
   if (changedUnder) {
-    say(`Production changed during the checks: ${changedUnder}. This deploy checked v${released.version}; what runs now was`)
-    say(`not checked by it. Look before doing anything: heroku releases -a ${APP}`)
+    say(`${changedUnder}. This deploy checked v${released.version}; what runs now was not checked by it.`)
+    say(`Look before doing anything: heroku releases -a ${APP}`)
   } else if (released) {
     // Never back to another build of this same commit: its code is what failed.
     const good = rollbackTarget(history, released, slugsOfCommit(history, sha))
@@ -218,6 +218,8 @@ async function releases(n) {
 
 async function liveEntry() {
   const res = await fetch(`${SITE}/`, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(20_000) })
+  // A page Heroku or the server answers with an error is not the site serving this build, whatever script it names.
+  if (!res.ok) throw new Error(`${SITE}/ answered ${res.status}`)
   const entry = /\/assets\/index-[\w-]+\.js/.exec(await res.text())?.[0] ?? null
   return entry
 }
@@ -543,7 +545,34 @@ if (post.status !== 0) {
 }
 done('live checks', 'every live check passes')
 
-// 9. The server's own log since the release, judged by scripts/serverLog.mjs.
+// 9. Production did not change under the checks: the release and the live script are still the ones checked. A
+// rollback, another deploy or a config change during the live checks would otherwise pass them: they accept either
+// build, and a config-only release restarts the app with other settings. Done before the log is read, so a crash
+// during this step is in the log.
+const final = await releases(RELEASES_READ)
+const finalServed = final ? servedRelease(final) : null
+if (!finalServed) {
+  changedUnder = `Whether production still runs v${served.version} is not known: Heroku's releases could not be read again`
+  fail('final check', `could not read which release Heroku serves after the checks${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
+}
+if (finalServed.version !== served.version) {
+  changedUnder = `Production changed during the checks: Heroku serves ${releaseText(finalServed)}`
+  fail('final check', `Heroku serves v${finalServed.version}, "${finalServed.description}", not v${served.version}, which was checked: production changed during the checks`)
+}
+try {
+  const entryNow = await liveEntry()
+  const bytesNow = entryNow ? await sha256Of(`${SITE}${entryNow}`) : null
+  if (entryNow !== summary.liveBuild.path || bytesNow !== summary.liveBuild.sha256) {
+    changedUnder = `Production changed during the checks: ${SITE} serves ${entryNow ?? 'no entry script'}`
+    fail('final check', `${SITE} serves ${entryNow ?? 'no entry script'}${bytesNow ? ` (sha256 ${bytesNow.slice(0, 16)}…)` : ''}, not ${summary.liveBuild.path}, which was checked: production changed during the checks`)
+  }
+} catch (e) {
+  changedUnder = `Whether production still serves the checked build is not known: ${SITE} could not be read again (${e.message})`
+  fail('final check', `could not read the live entry script again: ${e.message}`)
+}
+done('final check', `v${finalServed.version} still serves ${summary.liveBuild.path}, byte for byte`)
+
+// 10. The server's own log since the release, judged by scripts/serverLog.mjs, read last so that it covers the checks.
 const logs = await run('heroku-logs', 'heroku', ['logs', '-a', APP, '-n', '1500'], { quiet: true })
 // From when this code started running: a config-only release restarts it, and a crash before that restart counts.
 const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version })
@@ -563,27 +592,6 @@ if (judged.errors.length) {
 } else if (!judged.incomplete.length) {
   done('server log', `${judged.log.lines.length} line${judged.log.lines.length === 1 ? '' : 's'} since the release, no errors`)
 }
-
-// 10. Production did not change under the checks: the release and the live script are still the ones checked. A
-// rollback or another deploy during the live checks would otherwise pass them, since they accept either build.
-const final = await releases(RELEASES_READ)
-const finalServed = final ? servedRelease(final) : null
-if (!finalServed) fail('final check', `could not read which release Heroku serves after the checks${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-if (finalServed.version !== served.version && (slugOf(finalServed) === null || slugOf(finalServed) !== slugOf(served))) {
-  changedUnder = `Heroku serves ${releaseText(finalServed)}`
-  fail('final check', `Heroku serves v${finalServed.version}, "${finalServed.description}", not v${served.version}, which was checked: production changed during the checks`)
-}
-try {
-  const entryNow = await liveEntry()
-  const bytesNow = entryNow ? await sha256Of(`${SITE}${entryNow}`) : null
-  if (entryNow !== summary.liveBuild.path || bytesNow !== summary.liveBuild.sha256) {
-    changedUnder = `${SITE} serves ${entryNow ?? 'no entry script'}`
-    fail('final check', `${SITE} serves ${entryNow ?? 'no entry script'}${bytesNow ? ` (sha256 ${bytesNow.slice(0, 16)}…)` : ''}, not ${summary.liveBuild.path}, which was checked: production changed during the checks`)
-  }
-} catch (e) {
-  fail('final check', `could not read the live entry script again: ${e.message}`)
-}
-done('final check', `v${finalServed.version} still serves ${summary.liveBuild.path}, byte for byte`)
 
 summary.outcome = judged.tail ? `deployed, ${judged.tail}` : 'deployed'
 save()

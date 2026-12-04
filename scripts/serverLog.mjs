@@ -165,6 +165,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  */
 // Heroku's own line for a release ("app[api]: Release v717 created by user …"), seen in every deploy's log since v704.
 const RELEASED = /^app\[api\]: Release v(\d+) created\b/
+// How many lines the window must hold ahead of that line, stamped at least a minute before the release, to show it
+// starts before anything after the release was delivered: a crash of the released code cannot be delivered before
+// the release, so lines delivered before it bound the window. More than one, so a few lines delivered late cannot
+// stand in for them. Provisional: the deploy logs from v704 to v717 hold 1,208 to 1,320 such lines and none out of
+// order (measured 2026-12-04, analysis/deploys); lower it only on a log that shows a real window with fewer.
+const LEAD_LINES = 20
+const LEAD_US = 60_000_000
 
 export function judgeServerLog({ status, text }, { since, release }) {
   const log = readServerLog(text, { since })
@@ -180,7 +187,13 @@ export function judgeServerLog({ status, text }, { since, release }) {
     // Timestamps alone cannot show the window reaches back to the release: Heroku does not deliver lines in order, so
     // one late line from before it can sit at the top of a window that has lost the lines after it. Heroku's own line
     // for the release can: the window is the last lines delivered, so everything delivered after that line is in it.
-    else if (!log.stamped.some((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === release)) incomplete.push(`Heroku's line for the release, "Release v${release} created", is not among the ${log.stamped.length} lines it returned`)
+    else {
+      // In the order Heroku returned them, which is the order they were delivered.
+      const at = log.stamped.findIndex((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === release)
+      const lead = at < 0 ? 0 : log.stamped.slice(0, at).filter((l) => stampOf(l) <= since * 1000 - LEAD_US).length
+      if (at < 0) incomplete.push(`Heroku's line for the release, "Release v${release} created", is not among the ${log.stamped.length} lines it returned`)
+      else if (lead < LEAD_LINES) incomplete.push(`only ${lead} of the lines before Heroku's line for the release are from a minute or more before it, so the log may not reach back to the release (${LEAD_LINES} needed)`)
+    }
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)
 
