@@ -61,6 +61,10 @@ export const WARMUP_BYTES = 47
 // safe direction.
 const MARK_TO_ROUTER_US = 5_000_000
 const CRASHED = /^heroku\[[\w.]+\]: State changed from \w+ to crashed/
+// Heroku's line as it starts a dyno's process. The released code runs on a dyno only from its first start after the
+// release: between the release and that start, the process the release replaced is still stopping (recorded
+// 2026-10-23, analysis/deploys/2026-10-23T17-03-57_9bfd1259: release, Restarting, Stopping, exited, Starting).
+const STARTED = /^heroku\[(?<dyno>[\w.]+)\]: Starting process with command /
 const OTHER_ERROR = /status=5\d\d|at=error|\[proxy\] (refused|error)|Error:|Error R\d\d/
 // Heroku's notices that it dropped log lines, from Logplex or the dyno's log shuttle, in the shapes its
 // error-codes page gives: "Error L10 (output buffer overflow)", "L11 (Tail buffer overflow)", "Error L12:",
@@ -120,11 +124,28 @@ export function readServerLog(text, { since }) {
     const f = routerFields(l)
     return f ? f.code === 'H10' : CRASHED.test(bodyOf(l))
   }
+  // Each dyno's first process start from `since` on.
+  const started = new Map()
+  for (const l of lines) {
+    const dyno = bodyOf(l).match(STARTED)?.groups.dyno
+    if (dyno && !started.has(dyno)) started.set(dyno, stampOf(l))
+  }
+  const firstStart = started.size ? Math.min(...started.values()) : null
+  // A crash before its dyno's first start (any dyno's, for a router line that names none) is of the code the release
+  // replaced. With no start seen for it, a crash counts: the safe direction when Heroku's start line is missing.
+  const beforeStart = (l) => {
+    const f = routerFields(l)
+    const dyno = f ? f.dyno || null : bodyOf(l).match(/^heroku\[([\w.]+)\]/)?.[1] ?? null
+    const start = dyno ? started.get(dyno) : firstStart
+    return start !== undefined && start !== null && stampOf(l) < start
+  }
 
   return {
     stamped,
     lines,
-    crashed: lines.filter(isCrash),
+    crashed: lines.filter((l) => isCrash(l) && !beforeStart(l)),
+    crashedBeforeStart: lines.filter((l) => isCrash(l) && beforeStart(l)),
+    startSeen: started.size > 0,
     lost: lines.filter((l) => LOST.test(bodyOf(l))),
     rssWarmup,
     errors: lines.filter((l, i) => !warm.has(i) && isError(l)),
@@ -152,6 +173,10 @@ export function judgeServerLog({ status, text }, { since }) {
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)
 
+  if (log.crashedBeforeStart.length) {
+    const first = log.crashedBeforeStart[0]
+    notes.push(`${plural(log.crashedBeforeStart.length, 'crash')} before this code's first process started, so of the code the release replaced (first at ${utc(stampOf(first))} UTC: ${bodyOf(first).slice(0, 120)})`)
+  }
   if (log.rssWarmup.length) {
     const from = utc(stampOf(log.rssWarmup[0])).slice(11)
     const to = utc(stampOf(log.rssWarmup.at(-1))).slice(11)
@@ -165,7 +190,7 @@ export function judgeServerLog({ status, text }, { since }) {
     crashed: log.crashed[0] ?? null,
     errors: log.errors,
     summary: {
-      lines: log.lines.length, crashed: log.crashed.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
+      lines: log.lines.length, crashed: log.crashed.length, crashedBeforeStart: log.crashedBeforeStart.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
       ...(incomplete.length ? { incomplete } : {}),
     },
     // Appended to the final DEPLOYED line.

@@ -112,6 +112,23 @@ describe('production after the push', () => {
     expect([r.served?.version, r.build?.version, r.since?.version]).toEqual([724, 721, 723])
   })
 
+  it('is taken from the read after the push alone, never from an earlier read’s current flag', () => {
+    const history = [rel(722, 'new', DEPLOY, 'succeeded', true), rel(721, 'old', 'Deploy 7777aaaa')]
+    expect(commitRelease([], SHA, { previousVersion: 722, pushedNothing: true, history }).problem).toBe("Heroku's releases came back empty after the push")
+    const partial = [rel(723, 'other', 'Deploy 9999aaaa', 'failed')]
+    expect(commitRelease(partial, SHA, { previousVersion: 722, pushedNothing: true, history: [...partial, ...history] }).problem).toBe(
+      'Heroku serves no release Heroku marks current or that succeeded, not this commit\'s code (its newest build is v722, succeeded)',
+    )
+  })
+
+  it('is refused on a retry when a newer build of the commit did not succeed', () => {
+    const list = [rel(722, 'b', DEPLOY, 'failed'), rel(721, 'a', DEPLOY, 'succeeded', true)]
+    expect(commitRelease(list, SHA, { previousVersion: 721, pushedNothing: true }).problem).toBe("v722, Heroku's build of 59d94cd6, is failed")
+    // An older failed build below what Heroku serves is no concern.
+    const older = [rel(722, 'a', DEPLOY, 'succeeded', true), rel(721, 'b', DEPLOY, 'failed')]
+    expect(commitRelease(older, SHA, { previousVersion: 722, pushedNothing: true }).served?.version).toBe(722)
+  })
+
   it('is refused when the push’s build failed, naming what Heroku still serves', () => {
     const r = commitRelease([rel(723, 'new', DEPLOY, 'failed'), rel(722, 'old', 'Deploy 7777aaaa', 'succeeded', true)], SHA, { previousVersion: 722, pushedNothing: false })
     expect(r.problem).toBe("v723, Heroku's build of 59d94cd6, is failed")

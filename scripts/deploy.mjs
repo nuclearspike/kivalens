@@ -429,7 +429,7 @@ history = mergeReleases(before, after)
 const herokuPushedNothing = summary.herokuBefore === sha
 // The release Heroku serves must run a build of this commit; a config-only release or a rollback after that build
 // runs its code and is checked like it (scripts/herokuReleases.mjs).
-const found = commitRelease(history, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing })
+const found = commitRelease(after, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing, history })
 if (found.problem) {
   herokuReleaseNote = found.note
   fail('release', found.problem)
@@ -537,7 +537,11 @@ const judged = judgeServerLog(logs, { since: Date.parse(since.created_at) })
 summary.logs = judged.summary
 for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
-if (judged.crashed) fail('server log', `the app crashed after the release: ${judged.crashed.slice(0, 200)}`)
+if (judged.crashed) {
+  // Without a start of this code's process in the log, the crash cannot be told from one of the code before it.
+  const whose = judged.log.startSeen ? '' : `; no start of a process of this code appears in the log, so it may be of the code before it`
+  fail('server log', `the app crashed after the release: ${judged.crashed.slice(0, 200)}${whose}`)
+}
 if (judged.errors.length) {
   say(`WARN  server log — ${judged.errors.length} error line${judged.errors.length === 1 ? '' : 's'} since the release; read ${judged.errors.length === 1 ? 'it' : 'them'} in heroku-logs.log:`)
   for (const l of judged.errors.slice(0, 5)) say(`        ${l.slice(0, 220)}`)

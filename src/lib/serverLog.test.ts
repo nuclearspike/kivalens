@@ -353,3 +353,40 @@ describe('what the deploy reports about the log', () => {
     expect(judge([...MARKED, broken], 1).tail).toBe('with 1 error line in the server log to read and the server log not read in full')
   })
 })
+
+// v709's handover: the release at 23:23:17, then Restarting, and its new process started at 23:23:24.
+describe('a crash during the handover', () => {
+  const HANDOVER = '2026-11-11T23:23:20.000000+00:00'
+  const crashed = (stamp: string) => `${stamp} heroku[web.1]: State changed from up to crashed`
+
+  it('is of the code the release replaced when it comes before the new process starts, and fails nothing', () => {
+    const before = crashed(HANDOVER)
+    const h10 = router(HANDOVER, `at=error code=H10 desc="App crashed" method=GET path="/" host=www.kivalens.org request_id=b3 fwd="203.0.113.7" dyno= connect=0ms service=0ms status=503 bytes=0 protocol=http1.1`)
+    const log = read([...MARKED, before, h10])
+    expect(log.crashed).toEqual([])
+    expect(log.crashedBeforeStart).toEqual([before, h10])
+    const j = judge([...MARKED, before])
+    expect(j.crashed).toBeNull()
+    expect(j.notes[0]).toBe("1 crash before this code's first process started, so of the code the release replaced (first at 2026-11-11T23:23:20 UTC: heroku[web.1]: State changed from up to crashed)")
+  })
+
+  it('is of the released code once its process has started', () => {
+    expect(judge([...MARKED, crashed(DURING)]).crashed).toBe(crashed(DURING))
+  })
+
+  it('counts when no start of the new process appears in the log', () => {
+    const noStart = MARKED.filter((l) => !l.includes('Starting process with command'))
+    const log = read([...noStart, crashed(HANDOVER)])
+    expect(log.startSeen).toBe(false)
+    expect(log.crashed).toEqual([crashed(HANDOVER)])
+  })
+
+  it('is judged by its own dyno’s start', () => {
+    // web.2 started later than web.1: its crash before its own start is the old code's, though web.1 had started.
+    const web2Start = '2026-11-11T23:23:40.000000+00:00 heroku[web.2]: Starting process with command `node server/prod.mjs`'
+    const web2Crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.2]: State changed from up to crashed'
+    const log = read([...MARKED, web2Start, web2Crash])
+    expect(log.crashedBeforeStart).toEqual([web2Crash])
+    expect(log.crashed).toEqual([])
+  })
+})
