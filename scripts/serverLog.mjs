@@ -181,8 +181,11 @@ const UNCHANGING = /^(Build (started|succeeded|failed)|Log session created)\b/
 
 function laterApiChange(stamped, served, servedAt) {
   const own = stamped.findIndex((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === served)
+  // Heroku stamps a release's own lines ("Deploy <commit>" or "Set FOO config vars", and "Release vN created") at the
+  // same microsecond and delivers them in either order (v717: Deploy first; v718: Release first), so a line at that
+  // microsecond is the release's own, whatever its order.
   const after = own >= 0
-    ? stamped.filter((l, i) => i > own || stampOf(l) > stampOf(stamped[own]))
+    ? stamped.filter((l) => stampOf(l) > stampOf(stamped[own]))
     : servedAt === null ? [] : stamped.filter((l) => stampOf(l) >= (servedAt + 1000) * 1000)
   return after
     .map((l) => bodyOf(l).match(API_LINE)?.[1])
@@ -235,9 +238,9 @@ export function judgeServerLog({ status, text }, { since, release, served = rele
     newerRelease: log.stamped.map((l) => Number(bodyOf(l).match(RELEASED)?.[1])).filter((n) => n > served).sort((a, b) => a - b)[0] ?? null,
     // The first Heroku API line after the checked release that changes production: "Deploy <commit>" (the same commit
     // again included: a forced rebuild is a new release), "Set FOO config vars", "Rollback to vN", a newer release.
-    // After it means after that release's own "Release vN created" line: later in time, or at the same time but
-    // delivered after it (Heroku writes a release's "Deploy" or "Set" line first, at the same microsecond). Without
-    // that line in the log, a second or more after the release's time, which Heroku gives to the second.
+    // After it means stamped later than that release's own "Release vN created" line (its other lines carry the same
+    // microsecond). Without that line in the log, a second or more after the release's time, which Heroku gives to the
+    // second.
     laterChange: laterApiChange(log.stamped, served, servedAt),
     errors: log.errors,
     summary: {

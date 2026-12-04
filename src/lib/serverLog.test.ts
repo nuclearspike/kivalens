@@ -482,6 +482,14 @@ describe('a change to production after the release checked', () => {
     expect(withLines(api('2026-11-11T23:23:17.950000+00:00', 'Rollback to v708')).laterChange).toBe('Rollback to v708')
   })
 
+  // v718 (2026-12-04, analysis/deploys/2026-12-04T09-28-47_011c6dcd): Heroku delivered "Release v718 created" before
+  // "Deploy 011c6dcd", both at 09:30:29.133898, and the deploy failed on its own release's line. v717's came the other
+  // way round.
+  it('is not the release’s own line at the same microsecond, in whichever order Heroku delivers it', () => {
+    const releaseFirst = MARKED.flatMap((l) => (l === RELEASE_LINE ? [l, OWN_DEPLOY] : [l]))
+    expect(judgeServerLog({ status: 0, text: releaseFirst.join('\n') }, opts).laterChange).toBeNull()
+  })
+
   it('is not the checked release’s own lines, a build, or the deploy’s own log session', () => {
     expect(withLines(
       api('2026-11-11T23:23:22.000000+00:00', 'Build succeeded'),
