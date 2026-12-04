@@ -179,7 +179,17 @@ const LEAD_US = 60_000_000
 const API_LINE = /^app\[api\]: (.*?)(?: by user .*)?$/
 const UNCHANGING = /^(Build (started|succeeded|failed)|Log session created)\b/
 
-export function judgeServerLog({ status, text }, { since, release, served = release, servedAt = null, sha = null }) {
+function laterApiChange(stamped, served, servedAt) {
+  const own = stamped.findIndex((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === served)
+  const after = own >= 0
+    ? stamped.filter((l, i) => i > own || stampOf(l) > stampOf(stamped[own]))
+    : servedAt === null ? [] : stamped.filter((l) => stampOf(l) >= (servedAt + 1000) * 1000)
+  return after
+    .map((l) => bodyOf(l).match(API_LINE)?.[1])
+    .find((m) => m && !UNCHANGING.test(m) && !(/^Release v\d+ created\b/.test(m) && Number(m.match(/v(\d+)/)?.[1]) <= served)) ?? null
+}
+
+export function judgeServerLog({ status, text }, { since, release, served = release, servedAt = null }) {
   const log = readServerLog(text, { since })
   const notes = []
   const incomplete = []
@@ -220,13 +230,12 @@ export function judgeServerLog({ status, text }, { since, release, served = rele
     crashUncertain: log.crashed.length > 0 && log.crashed.every(log.unattributed),
     // The first release Heroku made after `served`, the release that was checked, if the log shows one.
     newerRelease: log.stamped.map((l) => Number(bodyOf(l).match(RELEASED)?.[1])).filter((n) => n > served).sort((a, b) => a - b)[0] ?? null,
-    // The first other Heroku API line stamped a second or more after the checked release was made (Heroku gives its
-    // time to the second; the release's own lines carry the same time to the microsecond), except that release's own
-    // lines: "Deploy <this commit>" and its "Release vN created".
-    laterChange: servedAt === null ? null : (log.stamped
-      .filter((l) => stampOf(l) >= (servedAt + 1000) * 1000)
-      .map((l) => bodyOf(l).match(API_LINE)?.[1])
-      .find((m) => m && !UNCHANGING.test(m) && !(RELEASED.test(`app[api]: ${m}`) && Number(m.match(/v(\d+)/)?.[1]) <= served) && !(sha && /^Deploy [0-9a-f]{7,40}$/.test(m) && sha.startsWith(m.slice(7)))) ?? null),
+    // The first Heroku API line after the checked release that changes production: "Deploy <commit>" (the same commit
+    // again included: a forced rebuild is a new release), "Set FOO config vars", "Rollback to vN", a newer release.
+    // After it means after that release's own "Release vN created" line: later in time, or at the same time but
+    // delivered after it (Heroku writes a release's "Deploy" or "Set" line first, at the same microsecond). Without
+    // that line in the log, a second or more after the release's time, which Heroku gives to the second.
+    laterChange: laterApiChange(log.stamped, served, servedAt),
     errors: log.errors,
     summary: {
       lines: log.lines.length, crashed: log.crashed.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,

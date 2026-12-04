@@ -460,13 +460,16 @@ describe('a release after the one checked', () => {
   })
 })
 
-// Codex, round 18: Heroku logs "Deploy <commit>" (or "Set FOO config vars") ahead of the new release's own line, so a
-// change can be in the final log before its "Release vN created".
+// Codex, rounds 18 and 19: Heroku logs "Deploy <commit>" (or "Set FOO config vars") ahead of the new release's own
+// line, so a change can be in the final log before its "Release vN created"; and it can come within the same second.
 describe('a change to production after the release checked', () => {
   const RELEASED_AT = Date.parse('2026-11-11T23:23:17Z')
-  const opts = { since: SINCE, release: 709, served: 709, servedAt: RELEASED_AT, sha: '448b95d8'.padEnd(40, '0') }
-  const withLines = (...lines: string[]) => judgeServerLog({ status: 0, text: [...MARKED, ...lines].join('\n') }, opts)
+  const opts = { since: SINCE, release: 709, served: 709, servedAt: RELEASED_AT }
   const api = (stamp: string, what: string) => `${stamp} app[api]: ${what} by user owner@example.invalid`
+  // As Heroku delivers them: the release's "Deploy" line first, at the same microsecond as its release line.
+  const OWN_DEPLOY = api('2026-11-11T23:23:17.707900+00:00', 'Deploy 448b95d8')
+  const withOwn = MARKED.flatMap((l) => (l === RELEASE_LINE ? [OWN_DEPLOY, l] : [l]))
+  const withLines = (...lines: string[]) => judgeServerLog({ status: 0, text: [...withOwn, ...lines].join('\n') }, opts)
 
   it('is named from Heroku’s first line for it', () => {
     expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Deploy 0badc0de')).laterChange).toBe('Deploy 0badc0de')
@@ -474,12 +477,23 @@ describe('a change to production after the release checked', () => {
     expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Rollback to v708')).laterChange).toBe('Rollback to v708')
   })
 
+  it('includes a forced rebuild of the same commit, and a change within the release’s own second', () => {
+    expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Deploy 448b95d8')).laterChange).toBe('Deploy 448b95d8')
+    expect(withLines(api('2026-11-11T23:23:17.950000+00:00', 'Rollback to v708')).laterChange).toBe('Rollback to v708')
+  })
+
   it('is not the checked release’s own lines, a build, or the deploy’s own log session', () => {
     expect(withLines(
-      api('2026-11-11T23:23:17.707900+00:00', 'Deploy 448b95d8'),
       api('2026-11-11T23:23:22.000000+00:00', 'Build succeeded'),
       api('2026-11-11T23:29:00.000000+00:00', 'Log session created'),
       api('2026-11-11T23:29:30.000000+00:00', 'Build started'),
     ).laterChange).toBeNull()
+  })
+
+  it('without the release’s own line in the log, counts from a second after its time', () => {
+    const noOwn = MARKED.filter((l) => l !== RELEASE_LINE)
+    const judgeNoOwn = (...lines: string[]) => judgeServerLog({ status: 0, text: [...noOwn, ...lines].join('\n') }, opts)
+    expect(judgeNoOwn(api('2026-11-11T23:23:17.900000+00:00', 'Set FOO config vars')).laterChange).toBeNull()
+    expect(judgeNoOwn(api('2026-11-11T23:23:18.000000+00:00', 'Set FOO config vars')).laterChange).toBe('Set FOO config vars')
   })
 })

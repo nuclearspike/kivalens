@@ -228,9 +228,9 @@ async function sha256Of(url) {
   if (!res.ok) throw new Error(`${url} answered ${res.status}`)
   // A browser loads the entry as a module script only with a JavaScript type (production: text/javascript; charset=utf-8):
   // one header, whose type before any parameters is exactly a JavaScript one. Several headers come back joined by ", ".
+  // Only HTTP whitespace (space, tab) may surround it, as a browser's MIME parser allows; a no-break space is not.
   const type = res.headers.get('content-type') ?? ''
-  const essence = type.split(';')[0].trim().toLowerCase()
-  if (type.includes(',') || !['text/javascript', 'application/javascript'].includes(essence)) throw new Error(`${url} answered with content-type "${type}", which a browser will not run as a module script`)
+  if (!/^[ \t]*(text|application)\/javascript[ \t]*(;[^,]*)?$/i.test(type)) throw new Error(`${url} answered with content-type "${type}", which a browser will not run as a module script`)
   return crypto.createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex')
 }
 
@@ -580,7 +580,7 @@ done('final check', `v${finalServed.version} still serves ${summary.liveBuild.pa
 // 10. The server's own log since the release, judged by scripts/serverLog.mjs, read last so that it covers the checks.
 const logs = await run('heroku-logs', 'heroku', ['logs', '-a', APP, '-n', '1500'], { quiet: true })
 // From when this code started running: a config-only release restarts it, and a crash before that restart counts.
-const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version, served: served.version, servedAt: Date.parse(served.created_at), sha })
+const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version, served: served.version, servedAt: Date.parse(served.created_at) })
 summary.logs = judged.summary
 // A release Heroku made after the checked one, between the final check and this read (a config var set, a rollback,
 // another deploy), or the start of one: Heroku logs "Deploy <commit>" or "Set FOO config vars" ahead of its release line.
