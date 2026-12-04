@@ -133,7 +133,9 @@ export function readServerLog(text, { since }) {
     const dyno = bodyOf(l).match(STARTED)?.groups.dyno
     if (dyno && !started.has(dyno)) started.set(dyno, stampOf(l))
   }
-  const firstStart = started.size ? Math.min(...started.values()) : null
+  // For a router line that names no dyno: the first start of a web dyno, which serves requests (a one-off run.N does not).
+  const webStarts = [...started].filter(([dyno]) => dyno.startsWith('web.')).map(([, us]) => us)
+  const firstStart = webStarts.length ? Math.min(...webStarts) : null
   // Whether the log shows the released code running on a crash's dyno before it (any dyno, for a router line that
   // names none). When it does not, the crash may be of the code the release replaced.
   const unattributed = (l) => {
@@ -161,7 +163,10 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
  * epoch milliseconds. Whatever was read is judged even when the read failed, so a crash in a partial log
  * still fails the deploy; a log that is incomplete is never reported as "no errors".
  */
-export function judgeServerLog({ status, text }, { since }) {
+// Heroku's own line for a release ("app[api]: Release v717 created by user …"), seen in every deploy's log since v704.
+const RELEASED = /^app\[api\]: Release v(\d+) created\b/
+
+export function judgeServerLog({ status, text }, { since, release }) {
   const log = readServerLog(text, { since })
   const notes = []
   const incomplete = []
@@ -172,6 +177,10 @@ export function judgeServerLog({ status, text }, { since }) {
     const earliest = log.stamped.reduce((a, b) => (stampOf(b) < stampOf(a) ? b : a))
     // Heroku hands back at most 1,500 lines; on a busy server they may start after the release.
     if (stampOf(earliest) > since * 1000) incomplete.push(`the ${log.stamped.length} lines Heroku returned start at ${utc(stampOf(earliest))} UTC, after the release`)
+    // Timestamps alone cannot show the window reaches back to the release: Heroku does not deliver lines in order, so
+    // one late line from before it can sit at the top of a window that has lost the lines after it. Heroku's own line
+    // for the release can: the window is the last lines delivered, so everything delivered after that line is in it.
+    else if (!log.stamped.some((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === release)) incomplete.push(`Heroku's line for the release, "Release v${release} created", is not among the ${log.stamped.length} lines it returned`)
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)
 

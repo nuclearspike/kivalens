@@ -148,6 +148,8 @@ let previous = null
 let live = null
 // The release Heroku marks current in the read after the push, once that read is made.
 let servedAfter = null
+// What production became when it changed under the live checks (step 10), for the failure banner.
+let changedUnder = null
 const releaseText = (r) => `v${r.version} (${r.description})`
 let pushedOrigin = false
 let herokuPushUnsettled = false
@@ -165,7 +167,10 @@ function fail(name, reason) {
   say('')
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
-  if (released) {
+  if (changedUnder) {
+    say(`Production changed during the checks: ${changedUnder}. This deploy checked v${released.version}; what runs now was`)
+    say(`not checked by it. Look before doing anything: heroku releases -a ${APP}`)
+  } else if (released) {
     // Never back to another build of this same commit: its code is what failed.
     const good = rollbackTarget(history, released, slugsOfCommit(history, sha))
     summary.rollbackTo = good && { version: good.version, description: good.description }
@@ -541,7 +546,7 @@ done('live checks', 'every live check passes')
 // 9. The server's own log since the release, judged by scripts/serverLog.mjs.
 const logs = await run('heroku-logs', 'heroku', ['logs', '-a', APP, '-n', '1500'], { quiet: true })
 // From when this code started running: a config-only release restarts it, and a crash before that restart counts.
-const judged = judgeServerLog(logs, { since: Date.parse(since.created_at) })
+const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version })
 summary.logs = judged.summary
 for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
@@ -559,6 +564,33 @@ if (judged.errors.length) {
   done('server log', `${judged.log.lines.length} line${judged.log.lines.length === 1 ? '' : 's'} since the release, no errors`)
 }
 
+// 10. Production did not change under the checks: the release and the live script are still the ones checked. A
+// rollback or another deploy during the live checks would otherwise pass them, since they accept either build.
+const final = await releases(RELEASES_READ)
+const finalServed = final ? servedRelease(final) : null
+if (!finalServed) fail('final check', `could not read which release Heroku serves after the checks${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
+if (finalServed.version !== served.version && (slugOf(finalServed) === null || slugOf(finalServed) !== slugOf(served))) {
+  changedUnder = `Heroku serves ${releaseText(finalServed)}`
+  fail('final check', `Heroku serves v${finalServed.version}, "${finalServed.description}", not v${served.version}, which was checked: production changed during the checks`)
+}
+try {
+  const entryNow = await liveEntry()
+  const bytesNow = entryNow ? await sha256Of(`${SITE}${entryNow}`) : null
+  if (entryNow !== summary.liveBuild.path || bytesNow !== summary.liveBuild.sha256) {
+    changedUnder = `${SITE} serves ${entryNow ?? 'no entry script'}`
+    fail('final check', `${SITE} serves ${entryNow ?? 'no entry script'}${bytesNow ? ` (sha256 ${bytesNow.slice(0, 16)}…)` : ''}, not ${summary.liveBuild.path}, which was checked: production changed during the checks`)
+  }
+} catch (e) {
+  fail('final check', `could not read the live entry script again: ${e.message}`)
+}
+done('final check', `v${finalServed.version} still serves ${summary.liveBuild.path}, byte for byte`)
+
 summary.outcome = judged.tail ? `deployed, ${judged.tail}` : 'deployed'
 save()
+if (judged.incomplete.length) {
+  // Not a pass: with the log not read in full, a crash of this code may be missing from it.
+  say(`\nDEPLOYED ${short} as v${served.version} on ${SITE}, NOT VERIFIED: the server log could not be read in full, so a crash`)
+  say(`of this code may be missing from it. Read heroku logs -a ${APP} (and heroku ps -a ${APP}) before calling this done. Record: ${rec}`)
+  process.exit(2)
+}
 say(`\nDEPLOYED ${short} as v${served.version} on ${SITE}${judged.tail ? `, ${judged.tail}` : ''}. Record: ${rec}`)

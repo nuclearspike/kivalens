@@ -27,8 +27,11 @@ const V709_WARMUP = [
 // Each mark about 2 ms before its router line (2 to 3 ms: Date keeps milliseconds).
 const MARKS = V709_WARMUP.map((l, i) => mark(new Date(stampOf(l) / 1000 - 2).toISOString().replace('Z', '000+00:00'), IDS[i]))
 const BEFORE_RELEASE = '2026-11-11T23:22:32.175826+00:00 app[web.1]: [KL] [mem] rss=477 heapTotal=135 heapUsed=127 external=6 arrayBuffers=3'
+// Heroku's own line for the release, as it wrote it (the user's address replaced).
+const RELEASE_LINE = '2026-11-11T23:23:17.707900+00:00 app[api]: Release v709 created by user owner@example.invalid'
 const V709 = [
   BEFORE_RELEASE,
+  RELEASE_LINE,
   '2026-11-11T23:23:18.035936+00:00 heroku[web.1]: Restarting',
   '2026-11-11T23:23:18.055492+00:00 heroku[web.1]: State changed from up to starting',
   '2026-11-11T23:23:24.243854+00:00 heroku[web.1]: Starting process with command `MALLOC_ARENA_MAX=2 node --max-old-space-size=320 server/prod.mjs`',
@@ -55,7 +58,7 @@ const portfolio503 = (stamp: string, path: string, requestId: string) => answere
 const DURING = '2026-11-11T23:25:00.000000+00:00'
 const AFTER = '2026-11-11T23:28:00.000000+00:00'
 const read = (lines: string[]) => readServerLog(lines.join('\n'), { since: SINCE })
-const judge = (lines: string[], status: number | null = 0) => judgeServerLog({ status, text: lines.join('\n') }, { since: SINCE })
+const judge = (lines: string[], status: number | null = 0) => judgeServerLog({ status, text: lines.join('\n') }, { since: SINCE, release: 709 })
 
 describe('reading the server log after a release', () => {
   it('keeps the microseconds of a timestamp, whatever offset it is written in', () => {
@@ -321,7 +324,7 @@ describe('what the deploy reports about the log', () => {
   })
 
   it('says the log is incomplete when it starts after the release, in UTC', () => {
-    const j = judge(MARKED.slice(4))
+    const j = judge(MARKED.slice(5))
     expect(j.incomplete).toEqual(['the 13 lines Heroku returned start at 2026-11-11T23:23:26 UTC, after the release'])
     expect(j.errors).toEqual([])
   })
@@ -397,5 +400,31 @@ describe('a crash after the release', () => {
     const j = judge([...MARKED, h10])
     expect(j.crashed).toBe(h10)
     expect(j.crashUncertain).toBe(true)
+  })
+})
+
+// Codex, round 15: Heroku does not deliver lines in order, so one late line from before the release at the top of a
+// cut-off window made it look complete, with the crash after the release lost from it.
+describe('whether the log reaches back to the release', () => {
+  it('is judged by Heroku\'s own line for the release, not by the earliest timestamp', () => {
+    const late = '2026-11-11T23:22:59.000000+00:00 app[web.1]: [KL] [mem] rss=477 heapTotal=135 heapUsed=127 external=6 arrayBuffers=3'
+    const window = [late, ...MARKED.filter((l) => l !== RELEASE_LINE && l !== BEFORE_RELEASE && !l.includes('Restarting') && !l.includes('starting'))]
+    const j = judge(window)
+    expect(j.incomplete).toEqual(['Heroku\'s line for the release, "Release v709 created", is not among the 14 lines it returned'])
+    expect(j.tail).toBe('with the server log not read in full')
+    expect(judge(MARKED).incomplete).toEqual([])
+  })
+
+  it('takes only the release being checked', () => {
+    const other = MARKED.map((l) => (l === RELEASE_LINE ? l.replace('v709', 'v708') : l))
+    expect(judge(other).incomplete[0]).toMatch(/"Release v709 created", is not among/)
+  })
+
+  it('matches a router H10 that names no dyno against web dynos only, not a one-off dyno', () => {
+    const noWebStart = MARKED.filter((l) => !l.includes('Starting process with command'))
+    const runStart = '2026-11-11T23:23:20.000000+00:00 heroku[run.1234]: Starting process with command `bash`'
+    const h10 = router(DURING, `at=error code=H10 desc="App crashed" method=GET path="/" host=www.kivalens.org request_id=b4 fwd="203.0.113.7" dyno= connect=0ms service=0ms status=503 bytes=0 protocol=http1.1`)
+    expect(judge([...noWebStart, runStart, h10]).crashUncertain).toBe(true)
+    expect(judge([...MARKED, h10]).crashUncertain).toBe(false)
   })
 })
