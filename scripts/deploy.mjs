@@ -427,7 +427,9 @@ stopReleasingOnSignals()
 // 6. The release this push made.
 const after = await releases(RELEASES_READ)
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-servedAfter = after?.find((r) => r.current === true) ?? null
+// What the read after the push marks current, unless it is older than what the read before marked: then it is out of
+// date, and the banner keeps to the earlier read.
+servedAfter = after?.find((r) => r.current === true && (!live || r.version >= live.version)) ?? null
 // Both reads as one: the push makes new releases, and a shorter read after it must not drop the way back.
 history = mergeReleases(before, after)
 // Heroku already had the commit, so nothing was pushed to it (as when Heroku finished a push an earlier deploy lost
@@ -435,7 +437,7 @@ history = mergeReleases(before, after)
 const herokuPushedNothing = summary.herokuBefore === sha
 // The release Heroku serves must run a build of this commit; a config-only release or a rollback after that build
 // runs its code and is checked like it (scripts/herokuReleases.mjs).
-const found = commitRelease(after, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing, history })
+const found = commitRelease(after, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing, liveVersion: live?.version ?? null, history })
 if (found.problem) {
   herokuReleaseNote = found.note
   fail('release', found.problem)
@@ -545,7 +547,9 @@ for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
 if (judged.crashed) {
   // Without a start of this code's process in the log, the crash cannot be told from one of the code before it.
-  const whose = judged.crashUncertain ? `; the log does not show this code's process starting before it, so it may be of the code before it` : ''
+  const whose = judged.crashUncertain
+    ? `. The log does not show this code's process running on that dyno before the crash, so it may be of the code the release replaced (a crash while it was stopping): read heroku-logs.log before rolling back`
+    : ''
   fail('server log', `the app crashed after the release: ${judged.crashed.slice(0, 200)}${whose}`)
 }
 if (judged.errors.length) {

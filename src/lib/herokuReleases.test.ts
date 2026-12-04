@@ -125,6 +125,19 @@ describe('production after the push', () => {
     )
   })
 
+  it('is refused when the read after the push marks an older release current than the read before it', () => {
+    // A rollback is a new release, so what Heroku serves never goes back in version: this read is out of date.
+    const after = [rel(724, 'c', 'Set FOO config vars'), rel(723, 'a', 'Rollback to v721'), rel(721, 'a', DEPLOY, 'succeeded', true)]
+    expect(commitRelease(after, SHA, { previousVersion: 724, pushedNothing: true, liveVersion: 723 }).problem).toBe(
+      "Heroku's releases read after the push mark v721 current, older than v723 marked current before it",
+    )
+  })
+
+  it('names a failed newer build of the commit before one not done', () => {
+    const list = [rel(724, 'd', DEPLOY, 'pending'), rel(723, 'c', DEPLOY, 'failed'), rel(721, 'a', DEPLOY, 'succeeded', true)]
+    expect(commitRelease(list, SHA, { previousVersion: 721, pushedNothing: true }).problem).toBe("v723, Heroku's build of 59d94cd6, is failed")
+  })
+
   it('is refused when a newer build of the commit is not what Heroku serves, the failed one named first', () => {
     const list = [rel(723, 'c', DEPLOY), rel(722, 'b', DEPLOY, 'failed'), rel(721, 'a', DEPLOY, 'succeeded', true)]
     expect(commitRelease(list, SHA, { previousVersion: 721, pushedNothing: true }).problem).toBe("v722, Heroku's build of 59d94cd6, is failed")

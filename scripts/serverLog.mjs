@@ -64,6 +64,9 @@ const CRASHED = /^heroku\[[\w.]+\]: State changed from \w+ to crashed/
 // Heroku's line as it starts a dyno's process. The released code runs on a dyno only from its first start after the
 // release: between the release and that start, the process the release replaced is still stopping (recorded
 // 2026-10-23, analysis/deploys/2026-10-23T17-03-57_9bfd1259: release, Restarting, Stopping, exited, Starting).
+// Every crash after the release fails the deploy. One before that start, or on a dyno whose start the log does not
+// show, is not excused as the replaced code's: a log cut off at Heroku's 1,500 lines can show a restart after the new
+// code's own crash as the first start, so the failure says only that it may be of the code before.
 const STARTED = /^heroku\[(?<dyno>[\w.]+)\]: Starting process with command /
 const OTHER_ERROR = /status=5\d\d|at=error|\[proxy\] (refused|error)|Error:|Error R\d\d/
 // Heroku's notices that it dropped log lines, from Logplex or the dyno's log shuttle, in the shapes its
@@ -131,21 +134,20 @@ export function readServerLog(text, { since }) {
     if (dyno && !started.has(dyno)) started.set(dyno, stampOf(l))
   }
   const firstStart = started.size ? Math.min(...started.values()) : null
-  // A crash before its dyno's first start (any dyno's, for a router line that names none) is of the code the release
-  // replaced. With no start seen for it, a crash counts: the safe direction when Heroku's start line is missing.
-  const beforeStart = (l) => {
+  // Whether the log shows the released code running on a crash's dyno before it (any dyno, for a router line that
+  // names none). When it does not, the crash may be of the code the release replaced.
+  const unattributed = (l) => {
     const f = routerFields(l)
     const dyno = f ? f.dyno || null : bodyOf(l).match(/^heroku\[([\w.]+)\]/)?.[1] ?? null
     const start = dyno ? started.get(dyno) : firstStart
-    return start !== undefined && start !== null && stampOf(l) < start
+    return start === undefined || start === null || stampOf(l) < start
   }
 
   return {
     stamped,
     lines,
-    crashed: lines.filter((l) => isCrash(l) && !beforeStart(l)),
-    crashedBeforeStart: lines.filter((l) => isCrash(l) && beforeStart(l)),
-    startSeen: started.size > 0,
+    crashed: lines.filter(isCrash),
+    unattributed,
     lost: lines.filter((l) => LOST.test(bodyOf(l))),
     rssWarmup,
     errors: lines.filter((l, i) => !warm.has(i) && isError(l)),
@@ -173,14 +175,6 @@ export function judgeServerLog({ status, text }, { since }) {
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)
 
-  // A crash before this code's first start is the replaced code's only in a log read in full from the release: in a
-  // partial one, the first start seen can be the restart after this code's own crash, its first start cut off.
-  const handover = incomplete.length ? [] : log.crashedBeforeStart
-  const crashes = incomplete.length ? [...log.crashed, ...log.crashedBeforeStart].sort((a, b) => stampOf(a) - stampOf(b)) : log.crashed
-  if (handover.length) {
-    const first = handover[0]
-    notes.push(`${plural(handover.length, 'crash')} before this code's first process started, so of the code the release replaced (first at ${utc(stampOf(first))} UTC: ${bodyOf(first).slice(0, 120)})`)
-  }
   if (log.rssWarmup.length) {
     const from = utc(stampOf(log.rssWarmup[0])).slice(11)
     const to = utc(stampOf(log.rssWarmup.at(-1))).slice(11)
@@ -191,13 +185,14 @@ export function judgeServerLog({ status, text }, { since }) {
     log,
     notes,
     incomplete,
-    crashed: crashes[0] ?? null,
-    // Whether that crash can be told from one of the code the release replaced: not without a start of this code's
-    // process in the log, nor when it came before the first start seen in a log not read in full.
-    crashUncertain: Boolean(crashes[0]) && (!log.startSeen || log.crashedBeforeStart.includes(crashes[0])),
+    // A crash the log shows on a dyno already running this code is named first: it is certainly this code's.
+    crashed: log.crashed.find((l) => !log.unattributed(l)) ?? log.crashed[0] ?? null,
+    // Whether every crash may be of the code the release replaced: the log does not show this code running on its dyno
+    // before any of them. It fails the deploy all the same; the reader decides with the log in front of them.
+    crashUncertain: log.crashed.length > 0 && log.crashed.every(log.unattributed),
     errors: log.errors,
     summary: {
-      lines: log.lines.length, crashed: crashes.length, crashedBeforeStart: handover.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
+      lines: log.lines.length, crashed: log.crashed.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
       ...(incomplete.length ? { incomplete } : {}),
     },
     // Appended to the final DEPLOYED line.

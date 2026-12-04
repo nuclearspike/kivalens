@@ -355,66 +355,47 @@ describe('what the deploy reports about the log', () => {
 })
 
 // v709's handover: the release at 23:23:17, then Restarting, and its new process started at 23:23:24.
-describe('a crash during the handover', () => {
+// Every crash after the release fails the deploy; the judge says when the log cannot pin it on the released code.
+// Codex, rounds 12-14: excusing a crash before the first start seen let a log cut off at 1,500 lines, its first
+// start clipped, pass a crash of the released code as the replaced code's.
+describe('a crash after the release', () => {
   const HANDOVER = '2026-11-11T23:23:20.000000+00:00'
-  const crashed = (stamp: string) => `${stamp} heroku[web.1]: State changed from up to crashed`
+  const crashed = (stamp: string, dyno = 'web.1') => `${stamp} heroku[${dyno}]: State changed from up to crashed`
 
-  it('is of the code the release replaced when it comes before the new process starts, and fails nothing', () => {
+  it('fails the deploy before the new process starts too, saying it may be of the code the release replaced', () => {
     const before = crashed(HANDOVER)
-    const h10 = router(HANDOVER, `at=error code=H10 desc="App crashed" method=GET path="/" host=www.kivalens.org request_id=b3 fwd="203.0.113.7" dyno= connect=0ms service=0ms status=503 bytes=0 protocol=http1.1`)
-    const log = read([...MARKED, before, h10])
-    expect(log.crashed).toEqual([])
-    expect(log.crashedBeforeStart).toEqual([before, h10])
     const j = judge([...MARKED, before])
-    expect(j.crashed).toBeNull()
-    expect(j.notes[0]).toBe("1 crash before this code's first process started, so of the code the release replaced (first at 2026-11-11T23:23:20 UTC: heroku[web.1]: State changed from up to crashed)")
+    expect(j.crashed).toBe(before)
+    expect(j.crashUncertain).toBe(true)
+    expect(j.notes.join(' ')).not.toMatch(/crash/)
   })
 
-  it('is of the released code once its process has started', () => {
-    expect(judge([...MARKED, crashed(DURING)]).crashed).toBe(crashed(DURING))
+  it('is certain once the log shows the released code running on its dyno, and that crash is the one named', () => {
+    const j = judge([...MARKED, crashed(HANDOVER), crashed(DURING)])
+    expect(j.crashed).toBe(crashed(DURING))
+    expect(j.crashUncertain).toBe(false)
   })
 
-  it('counts when no start of the new process appears in the log', () => {
+  it('is uncertain when the log shows no start of the new process, or none on the crash’s dyno', () => {
     const noStart = MARKED.filter((l) => !l.includes('Starting process with command'))
-    const log = read([...noStart, crashed(HANDOVER)])
-    expect(log.startSeen).toBe(false)
-    expect(log.crashed).toEqual([crashed(HANDOVER)])
+    expect(judge([...noStart, crashed(DURING)]).crashUncertain).toBe(true)
+    // web.1 started; web.2's start is not in the log.
+    expect(judge([...MARKED, crashed(DURING, 'web.2')]).crashUncertain).toBe(true)
   })
 
-  it('is judged by its own dyno’s start', () => {
-    // web.2 started later than web.1: its crash before its own start is the old code's, though web.1 had started.
-    const web2Start = '2026-11-11T23:23:40.000000+00:00 heroku[web.2]: Starting process with command `node server/prod.mjs`'
-    const web2Crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.2]: State changed from up to crashed'
-    const log = read([...MARKED, web2Start, web2Crash])
-    expect(log.crashedBeforeStart).toEqual([web2Crash])
-    expect(log.crashed).toEqual([])
-  })
-})
-
-// Codex, round 13: the first start a partial log shows can be the restart after this code's own crash.
-describe('a crash before the first start a partial log shows', () => {
-  const crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.1]: State changed from up to crashed'
-  const restart = '2026-11-11T23:23:40.000000+00:00 heroku[web.1]: Starting process with command `node server/prod.mjs`'
-
-  it('fails the deploy when the log starts after the release, and says whose it may be', () => {
-    // Heroku's last 1,500 lines start after the release: the code's own first start is cut off.
+  it('is uncertain when it comes before the first start a cut-off log shows, which can be a restart after it', () => {
+    const crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.1]: State changed from up to crashed'
+    const restart = '2026-11-11T23:23:40.000000+00:00 heroku[web.1]: Starting process with command `node server/prod.mjs`'
     const j = judge([crash, restart, '2026-11-11T23:24:00.000000+00:00 app[web.1]: [KL] Data ready! 7132 loans in 20.0s'])
     expect(j.incomplete[0]).toMatch(/after the release$/)
     expect(j.crashed).toBe(crash)
     expect(j.crashUncertain).toBe(true)
-    expect(j.notes).toEqual([])
   })
 
-  it('fails the deploy when Heroku says it dropped lines', () => {
-    const dropped = '2026-11-11T23:23:35.000000+00:00 heroku[logplex]: Error L10 (output buffer overflow): 500 messages dropped since 2026-11-11T23:23:20+00:00.'
-    const noStart = MARKED.filter((l) => !l.includes('Starting process with command'))
-    const j = judge([...noStart, crash, dropped, restart])
-    expect(j.crashed).toBe(crash)
+  it('is uncertain for a router H10 that names no dyno before any start', () => {
+    const h10 = router(HANDOVER, `at=error code=H10 desc="App crashed" method=GET path="/" host=www.kivalens.org request_id=b3 fwd="203.0.113.7" dyno= connect=0ms service=0ms status=503 bytes=0 protocol=http1.1`)
+    const j = judge([...MARKED, h10])
+    expect(j.crashed).toBe(h10)
     expect(j.crashUncertain).toBe(true)
-  })
-
-  it('is certain once this code had started before it', () => {
-    const j = judge([...MARKED, `${DURING} heroku[web.1]: State changed from up to crashed`])
-    expect(j.crashUncertain).toBe(false)
   })
 })

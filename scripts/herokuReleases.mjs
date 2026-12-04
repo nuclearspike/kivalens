@@ -63,10 +63,12 @@ export function codeSince(history, served) {
 // Whether production runs `sha`, from `after`, Heroku's releases read after the push: what Heroku serves is taken from
 // that read alone, never from an earlier one. `history` (that read merged with earlier ones) is where the commit's
 // builds and the start of the served code are looked up. `previousVersion` is the newest release before the deploy;
-// `pushedNothing` says Heroku already had the commit, so the build it serves may predate the deploy.
+// `pushedNothing` says Heroku already had the commit, so the build it serves may predate the deploy. `liveVersion` is
+// the release Heroku marked current before the push: what it serves after can only be that or newer, since a rollback
+// is itself a new release.
 // Returns { served, build, since }: the release production serves, the build of this commit whose slug it runs, and
 // the release that code started running at. Otherwise { problem, note }: the failure, and what it says of the release.
-export function commitRelease(after, sha, { previousVersion, pushedNothing, history = after }) {
+export function commitRelease(after, sha, { previousVersion, pushedNothing, liveVersion = null, history = after }) {
   const newest = after[0]
   if (!newest) return { problem: "Heroku's releases came back empty after the push", note: "Heroku's releases could not be read after it" }
   if (newest.version < previousVersion) {
@@ -78,12 +80,18 @@ export function commitRelease(after, sha, { previousVersion, pushedNothing, hist
   const short = sha.slice(0, 8)
   const isBuild = buildOf(sha)
   const served = servedRelease(after)
+  if (served && liveVersion !== null && served.version < liveVersion) {
+    return {
+      problem: `Heroku's releases read after the push mark v${served.version} current, older than v${liveVersion} marked current before it`,
+      note: "Heroku's releases read after it were out of date",
+    }
+  }
   const servedText = served ? `v${served.version}, "${served.description}"` : 'no release Heroku marks current'
   const ours = history.find(isBuild)
   // A build of the commit newer than what Heroku serves: this push's build, or one an earlier deploy left running, that
-  // failed, is not done, or is not what Heroku serves. One that did not succeed is named first.
+  // failed, is not done, or is not what Heroku serves: a failed one is named first, then one not done.
   const newer = history.filter((r) => isBuild(r) && (!served || r.version > served.version))
-  const unserved = newer.find((r) => r.status !== 'succeeded') ?? newer[0]
+  const unserved = newer.find((r) => r.status === 'failed') ?? newer.find((r) => r.status !== 'succeeded') ?? newer[0]
   if (unserved) {
     return unserved.status === 'succeeded'
       ? { problem: `v${unserved.version}, Heroku's build of ${short}, succeeded but Heroku serves ${servedText}`, note: `Heroku serves ${servedText}, not its build v${unserved.version}` }
