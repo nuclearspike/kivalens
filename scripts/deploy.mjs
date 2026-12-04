@@ -238,7 +238,8 @@ const before = await releases(10)
 if (!before?.length) fail('heroku', `the Heroku CLI could not read ${APP}'s releases${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''} (see heroku-releases.log; "heroku login" if it is signed out)`)
 previous = before[0]
 // What production serves is the newest release that succeeded: a failed one is never served, and is no rollback target.
-rollbackTo = before.find((r) => r.status === 'succeeded') ?? null
+// Never this commit's own release, which a retry checks again: the way back is the release before it.
+rollbackTo = before.find((r) => r.status === 'succeeded' && !String(r.description).includes(sha.slice(0, 7))) ?? null
 if (!rollbackTo) say(`NOTE  none of ${APP}'s last ${before.length} releases succeeded; a failure below can name no release to roll back to`)
 summary.previousRelease = { version: previous.version, description: previous.description, status: previous.status }
 summary.rollbackTo = rollbackTo && { version: rollbackTo.version, description: rollbackTo.description }
@@ -480,7 +481,9 @@ for (;;) {
   try {
     seen = await liveEntry()
     let want = expected.find((e) => e.entry.path === seen)
-    if (!want && !rebuilt && seen !== beforeEntry && plan.rebuild.length) {
+    // A new script means Heroku's build; when nothing was pushed (pushedNothing) the release is already live, and the
+    // script it serves is the one to judge, though it is the one served before.
+    if (!want && !rebuilt && (seen !== beforeEntry || pushedNothing) && plan.rebuild.length) {
       const started = Date.now()
       await buildAgain()
       deadline += Date.now() - started
