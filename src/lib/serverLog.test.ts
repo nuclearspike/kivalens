@@ -390,3 +390,31 @@ describe('a crash during the handover', () => {
     expect(log.crashed).toEqual([])
   })
 })
+
+// Codex, round 13: the first start a partial log shows can be the restart after this code's own crash.
+describe('a crash before the first start a partial log shows', () => {
+  const crash = '2026-11-11T23:23:30.000000+00:00 heroku[web.1]: State changed from up to crashed'
+  const restart = '2026-11-11T23:23:40.000000+00:00 heroku[web.1]: Starting process with command `node server/prod.mjs`'
+
+  it('fails the deploy when the log starts after the release, and says whose it may be', () => {
+    // Heroku's last 1,500 lines start after the release: the code's own first start is cut off.
+    const j = judge([crash, restart, '2026-11-11T23:24:00.000000+00:00 app[web.1]: [KL] Data ready! 7132 loans in 20.0s'])
+    expect(j.incomplete[0]).toMatch(/after the release$/)
+    expect(j.crashed).toBe(crash)
+    expect(j.crashUncertain).toBe(true)
+    expect(j.notes).toEqual([])
+  })
+
+  it('fails the deploy when Heroku says it dropped lines', () => {
+    const dropped = '2026-11-11T23:23:35.000000+00:00 heroku[logplex]: Error L10 (output buffer overflow): 500 messages dropped since 2026-11-11T23:23:20+00:00.'
+    const noStart = MARKED.filter((l) => !l.includes('Starting process with command'))
+    const j = judge([...noStart, crash, dropped, restart])
+    expect(j.crashed).toBe(crash)
+    expect(j.crashUncertain).toBe(true)
+  })
+
+  it('is certain once this code had started before it', () => {
+    const j = judge([...MARKED, `${DURING} heroku[web.1]: State changed from up to crashed`])
+    expect(j.crashUncertain).toBe(false)
+  })
+})

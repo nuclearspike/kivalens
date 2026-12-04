@@ -146,6 +146,8 @@ const RELEASES_READ = 1000
 let history = []
 let previous = null
 let live = null
+// The release Heroku marks current in the read after the push, once that read is made.
+let servedAfter = null
 const releaseText = (r) => `v${r.version} (${r.description})`
 let pushedOrigin = false
 let herokuPushUnsettled = false
@@ -158,6 +160,8 @@ function fail(name, reason) {
   summary.outcome = 'failed'
   save()
   const was = live ? releaseText(live) : 'not known: Heroku marked no release current'
+  // What Heroku marks current in the read after the push, when that read was made and differs.
+  const now = servedAfter && servedAfter.version !== live?.version ? `; Heroku now marks ${releaseText(servedAfter)} current` : ''
   say('')
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
@@ -178,12 +182,13 @@ function fail(name, reason) {
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
   } else if (herokuPushUnsettled) {
     say(`The push to Heroku was stopped before it finished, so whether Heroku released it is not known.`)
-    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}).`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}${now}).`)
   } else if (herokuPushed) {
     say(`The push to Heroku finished, but ${herokuReleaseNote}.`)
-    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}).`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}${now}).`)
   } else {
-    say(previous ? `Nothing was released. Production still runs ${was}.` : 'Nothing was released.')
+    const runs = servedAfter ? releaseText(servedAfter) : was
+    say(previous ? `Nothing was released. Production runs ${runs}.` : 'Nothing was released.')
     if (pushedOrigin) say(`GitHub's ${BRANCH} is at ${short}, ahead of production; the next deploy takes it from there.`)
   }
   say(`Record: ${rec}`)
@@ -260,7 +265,7 @@ summary.previousRelease = { version: previous.version, description: previous.des
 summary.liveRelease = live && { version: live.version, description: live.description, slug: slugOf(live) }
 done('production now', live
   ? `v${live.version}, ${live.description}${previous !== live ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`
-  : `Heroku marks none of the last ${before.length} releases current, and none succeeded (the newest, v${previous.version}, is ${previous.status})`)
+  : `Heroku marks none of the ${before.length} releases read current (the newest, v${previous.version}, is ${previous.status})`)
 
 // 3. The gate.
 let gate
@@ -422,6 +427,7 @@ stopReleasingOnSignals()
 // 6. The release this push made.
 const after = await releases(RELEASES_READ)
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
+servedAfter = after?.find((r) => r.current === true) ?? null
 // Both reads as one: the push makes new releases, and a shorter read after it must not drop the way back.
 history = mergeReleases(before, after)
 // Heroku already had the commit, so nothing was pushed to it (as when Heroku finished a push an earlier deploy lost
@@ -539,7 +545,7 @@ for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
 if (judged.crashed) {
   // Without a start of this code's process in the log, the crash cannot be told from one of the code before it.
-  const whose = judged.log.startSeen ? '' : `; no start of a process of this code appears in the log, so it may be of the code before it`
+  const whose = judged.crashUncertain ? `; the log does not show this code's process starting before it, so it may be of the code before it` : ''
   fail('server log', `the app crashed after the release: ${judged.crashed.slice(0, 200)}${whose}`)
 }
 if (judged.errors.length) {

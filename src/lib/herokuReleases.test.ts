@@ -28,9 +28,8 @@ describe('the release production serves', () => {
     expect(servedRelease(list)?.version).toBe(704)
   })
 
-  it('is the newest that succeeded when none is marked current', () => {
-    expect(servedRelease([rel(705, 's5', 'Deploy 0badc0de', 'failed'), rel(704, 's4', 'Deploy 4444aaaa')])?.version).toBe(704)
-    expect(servedRelease([rel(705, 's5', 'Deploy 0badc0de', 'failed')])).toBeNull()
+  it('is none when the read marks none current, never a guess from what came back', () => {
+    expect(servedRelease([rel(705, 's5', 'Deploy 0badc0de', 'failed'), rel(704, 's4', 'Deploy 4444aaaa')])).toBeNull()
   })
 })
 
@@ -117,7 +116,21 @@ describe('production after the push', () => {
     expect(commitRelease([], SHA, { previousVersion: 722, pushedNothing: true, history }).problem).toBe("Heroku's releases came back empty after the push")
     const partial = [rel(723, 'other', 'Deploy 9999aaaa', 'failed')]
     expect(commitRelease(partial, SHA, { previousVersion: 722, pushedNothing: true, history: [...partial, ...history] }).problem).toBe(
-      'Heroku serves no release Heroku marks current or that succeeded, not this commit\'s code (its newest build is v722, succeeded)',
+      "v722, Heroku's build of 59d94cd6, succeeded but Heroku serves no release Heroku marks current",
+    )
+    // A read that came back with only an older release, marked or not, is refused, never taken as what is served.
+    const stale = [rel(721, 'a', DEPLOY)]
+    expect(commitRelease(stale, SHA, { previousVersion: 723, pushedNothing: true, history: [...history, ...stale] }).problem).toBe(
+      "Heroku's releases read after the push end at v721, older than v723 read before it",
+    )
+  })
+
+  it('is refused when a newer build of the commit is not what Heroku serves, the failed one named first', () => {
+    const list = [rel(723, 'c', DEPLOY), rel(722, 'b', DEPLOY, 'failed'), rel(721, 'a', DEPLOY, 'succeeded', true)]
+    expect(commitRelease(list, SHA, { previousVersion: 721, pushedNothing: true }).problem).toBe("v722, Heroku's build of 59d94cd6, is failed")
+    const unserved = [rel(722, 'b', DEPLOY), rel(721, 'a', DEPLOY, 'succeeded', true)]
+    expect(commitRelease(unserved, SHA, { previousVersion: 721, pushedNothing: true }).problem).toBe(
+      'v722, Heroku\'s build of 59d94cd6, succeeded but Heroku serves v721, "Deploy 59d94cd6"',
     )
   })
 

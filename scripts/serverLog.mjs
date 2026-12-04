@@ -173,9 +173,13 @@ export function judgeServerLog({ status, text }, { since }) {
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)
 
-  if (log.crashedBeforeStart.length) {
-    const first = log.crashedBeforeStart[0]
-    notes.push(`${plural(log.crashedBeforeStart.length, 'crash')} before this code's first process started, so of the code the release replaced (first at ${utc(stampOf(first))} UTC: ${bodyOf(first).slice(0, 120)})`)
+  // A crash before this code's first start is the replaced code's only in a log read in full from the release: in a
+  // partial one, the first start seen can be the restart after this code's own crash, its first start cut off.
+  const handover = incomplete.length ? [] : log.crashedBeforeStart
+  const crashes = incomplete.length ? [...log.crashed, ...log.crashedBeforeStart].sort((a, b) => stampOf(a) - stampOf(b)) : log.crashed
+  if (handover.length) {
+    const first = handover[0]
+    notes.push(`${plural(handover.length, 'crash')} before this code's first process started, so of the code the release replaced (first at ${utc(stampOf(first))} UTC: ${bodyOf(first).slice(0, 120)})`)
   }
   if (log.rssWarmup.length) {
     const from = utc(stampOf(log.rssWarmup[0])).slice(11)
@@ -187,10 +191,13 @@ export function judgeServerLog({ status, text }, { since }) {
     log,
     notes,
     incomplete,
-    crashed: log.crashed[0] ?? null,
+    crashed: crashes[0] ?? null,
+    // Whether that crash can be told from one of the code the release replaced: not without a start of this code's
+    // process in the log, nor when it came before the first start seen in a log not read in full.
+    crashUncertain: Boolean(crashes[0]) && (!log.startSeen || log.crashedBeforeStart.includes(crashes[0])),
     errors: log.errors,
     summary: {
-      lines: log.lines.length, crashed: log.crashed.length, crashedBeforeStart: log.crashedBeforeStart.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
+      lines: log.lines.length, crashed: crashes.length, crashedBeforeStart: handover.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
       ...(incomplete.length ? { incomplete } : {}),
     },
     // Appended to the final DEPLOYED line.

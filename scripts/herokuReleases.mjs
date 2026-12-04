@@ -15,10 +15,10 @@ const buildOf = (sha) => (r) => {
   return c !== null && sha.startsWith(c)
 }
 
-// The release Heroku serves: the one it marks current, or, when none is marked, the newest that succeeded.
-// A failed release is never served.
+// The release Heroku serves: the one it marks current. None when a read marks none: a partial read, guessed from, could
+// name an older release (the newest that succeeded in what came back).
 export function servedRelease(list) {
-  return list.find((r) => r.current === true) ?? list.find((r) => r.status === 'succeeded') ?? null
+  return list.find((r) => r.current === true) ?? null
 }
 
 // Two reads of the release list as one, newest first: a later, shorter read must not drop what an earlier one saw.
@@ -69,21 +69,25 @@ export function codeSince(history, served) {
 export function commitRelease(after, sha, { previousVersion, pushedNothing, history = after }) {
   const newest = after[0]
   if (!newest) return { problem: "Heroku's releases came back empty after the push", note: "Heroku's releases could not be read after it" }
+  if (newest.version < previousVersion) {
+    return { problem: `Heroku's releases read after the push end at v${newest.version}, older than v${previousVersion} read before it`, note: "Heroku's releases could not be read in full after it" }
+  }
   if (newest.version === previousVersion && !pushedNothing) {
     return { problem: 'Heroku made no new release', note: 'Heroku shows no new release for it' }
   }
   const short = sha.slice(0, 8)
   const isBuild = buildOf(sha)
   const served = servedRelease(after)
-  const servedText = served ? `v${served.version}, "${served.description}"` : 'no release Heroku marks current or that succeeded'
-  // A build of the commit newer than what Heroku serves that did not succeed: this push's build, or one an earlier
-  // deploy left running, failed or is not done.
+  const servedText = served ? `v${served.version}, "${served.description}"` : 'no release Heroku marks current'
   const ours = history.find(isBuild)
-  if (ours && ours.status !== 'succeeded' && (!served || ours.version > served.version)) {
-    return {
-      problem: `v${ours.version}, Heroku's build of ${short}, is ${ours.status}`,
-      note: `its release v${ours.version} is ${ours.status}, so Heroku serves ${servedText}`,
-    }
+  // A build of the commit newer than what Heroku serves: this push's build, or one an earlier deploy left running, that
+  // failed, is not done, or is not what Heroku serves. One that did not succeed is named first.
+  const newer = history.filter((r) => isBuild(r) && (!served || r.version > served.version))
+  const unserved = newer.find((r) => r.status !== 'succeeded') ?? newer[0]
+  if (unserved) {
+    return unserved.status === 'succeeded'
+      ? { problem: `v${unserved.version}, Heroku's build of ${short}, succeeded but Heroku serves ${servedText}`, note: `Heroku serves ${servedText}, not its build v${unserved.version}` }
+      : { problem: `v${unserved.version}, Heroku's build of ${short}, is ${unserved.status}`, note: `its release v${unserved.version} is ${unserved.status}, so Heroku serves ${servedText}` }
   }
   const build = served && (isBuild(served) ? served : slugOf(served) === null ? null : history.find((r) => isBuild(r) && slugOf(r) === slugOf(served)))
   if (!build) {
