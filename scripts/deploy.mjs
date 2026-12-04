@@ -28,6 +28,7 @@ import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
 import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals, stopGroup } from './deployPush.mjs'
+import { commitRelease, rollbackTarget, servedRelease, slugOf } from './herokuReleases.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -137,8 +138,14 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
   })
 }
 
+// How many of Heroku's releases are read: enough to reach past a run of failed or config-only releases.
+const RELEASES_READ = 50
+// Heroku's releases, newest first, as last read; the newest release before the deploy, whatever its status;
+// and the release production served then.
+let history = []
 let previous = null
-let rollbackTo = null
+let live = null
+const releaseText = (r) => `v${r.version} (${r.description})`
 let pushedOrigin = false
 let herokuPushUnsettled = false
 // After a Heroku push that ran to a clean exit, what is known of the release it made (set by the release step).
@@ -149,25 +156,32 @@ function fail(name, reason) {
   summary.steps.push({ name, ok: false, detail: reason })
   summary.outcome = 'failed'
   save()
-  const good = rollbackTo
-  const prev = good ? `v${good.version} (${good.description})` : 'a release that succeeded (none among the last ten)'
+  const was = live ? releaseText(live) : 'not known: Heroku marked no release current'
   say('')
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
   if (released) {
-    say(`Production is running v${released.version}, this commit, and it failed the step above.`)
-    say(`The release before it is ${prev}. To go back to it:`)
-    say(good ? `    heroku rollback v${good.version} -a ${APP}` : `    heroku releases -a ${APP}   (no release among the last ten succeeded: choose one there)`)
+    const good = rollbackTarget(history, released)
+    summary.rollbackTo = good && { version: good.version, description: good.description }
+    save()
+    say(`Production is running v${released.version}, this commit's code, and it failed the step above.`)
+    if (good) {
+      say(`The newest release before it that succeeded with other code is ${releaseText(good)}. To go back to it:`)
+      say(`    heroku rollback v${good.version} -a ${APP}`)
+    } else {
+      say(`None of ${APP}'s last ${history.length} releases before it succeeded with other code. Choose one in:`)
+      say(`    heroku releases -a ${APP} -n 200`)
+    }
     say('Decide with the failure in front of you: if the step that failed was already failing before')
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
   } else if (herokuPushUnsettled) {
     say(`The push to Heroku was stopped before it finished, so whether Heroku released it is not known.`)
-    say(`Before deploying again, look: heroku releases -a ${APP} (before this deploy: ${prev}).`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}).`)
   } else if (herokuPushed) {
     say(`The push to Heroku finished, but ${herokuReleaseNote}.`)
-    say(`Before deploying again, look: heroku releases -a ${APP} (before this deploy: ${prev}).`)
+    say(`Before deploying again, look: heroku releases -a ${APP} (production before this deploy: ${was}).`)
   } else {
-    say(previous ? `Nothing was released. Production still runs ${prev}.` : 'Nothing was released.')
+    say(previous ? `Nothing was released. Production still runs ${was}.` : 'Nothing was released.')
     if (pushedOrigin) say(`GitHub's ${BRANCH} is at ${short}, ahead of production; the next deploy takes it from there.`)
   }
   say(`Record: ${rec}`)
@@ -234,18 +248,17 @@ for (const remote of ['origin', 'heroku']) {
 }
 
 // 2. What production runs now, for the rollback command.
-const before = await releases(10)
+const before = await releases(RELEASES_READ)
 if (!before?.length) fail('heroku', `the Heroku CLI could not read ${APP}'s releases${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''} (see heroku-releases.log; "heroku login" if it is signed out)`)
+history = before
 previous = before[0]
-// What production serves is the newest release that succeeded: a failed one is never served, and is no rollback target.
-// Never this commit's own release, which a retry checks again: the way back is the release before it.
-rollbackTo = before.find((r) => r.status === 'succeeded' && !String(r.description).includes(sha.slice(0, 7))) ?? null
-if (!rollbackTo) say(`NOTE  none of ${APP}'s last ${before.length} releases succeeded; a failure below can name no release to roll back to`)
+// A failed release is never served: production runs the release Heroku marks current.
+live = servedRelease(before)
 summary.previousRelease = { version: previous.version, description: previous.description, status: previous.status }
-summary.rollbackTo = rollbackTo && { version: rollbackTo.version, description: rollbackTo.description }
-done('production now', rollbackTo
-  ? `v${rollbackTo.version}, ${rollbackTo.description}${previous !== rollbackTo ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`
-  : `no release among the last ${before.length} succeeded (the newest, v${previous.version}, is ${previous.status})`)
+summary.liveRelease = live && { version: live.version, description: live.description, slug: slugOf(live) }
+done('production now', live
+  ? `v${live.version}, ${live.description}${previous !== live ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`
+  : `Heroku marks none of the last ${before.length} releases current, and none succeeded (the newest, v${previous.version}, is ${previous.status})`)
 
 // 3. The gate.
 let gate
@@ -405,20 +418,20 @@ releaseUnlessSurvivor()
 stopReleasingOnSignals()
 
 // 6. The release this push made.
-const after = await releases(1)
+const after = await releases(RELEASES_READ)
 const newest = after?.[0]
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-// Nothing pushed (both remotes already had the commit, as when Heroku finished a push an earlier deploy lost track of):
-// its release is the newest one, made before this deploy, and the checks go on from there.
-const pushedNothing = summary.originBefore === sha && summary.herokuBefore === sha
-if (!newest || (newest.version === previous.version && !pushedNothing)) {
-  herokuReleaseNote = 'Heroku shows no new release for it'
-  fail('release', 'Heroku made no new release')
+if (after.length) history = after
+// Heroku already had the commit, so nothing was pushed to it (as when Heroku finished a push an earlier deploy lost
+// track of): its release was made before this deploy, and the checks go on from there.
+const herokuPushedNothing = summary.herokuBefore === sha
+// A config-only release made after this commit's build runs its code, and is checked like it (scripts/herokuReleases.mjs).
+const found = commitRelease(after, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing })
+if (found.problem) {
+  herokuReleaseNote = found.note
+  fail('release', found.problem)
 }
-if (!String(newest.description).includes(sha.slice(0, 7))) {
-  herokuReleaseNote = `the newest release, v${newest.version}, is not this commit`
-  fail('release', `the newest release is v${newest.version}, "${newest.description}", not this commit`)
-}
+const { build } = found
 summary.release = { version: newest.version, description: newest.description, status: newest.status }
 if (newest.status !== 'succeeded') {
   // A release that did not succeed is not what production runs: Heroku keeps serving the one before.
@@ -426,7 +439,7 @@ if (newest.status !== 'succeeded') {
   fail('release', `v${newest.version} is ${newest.status}`)
 }
 released = newest
-done('release', `v${newest.version}`)
+done('release', `v${newest.version}${newest !== build ? `, which runs v${build.version}'s build of ${short}` : ''}`)
 
 // 7. The live site serves this build. The build stamps its UTC day into the app, so Heroku's build matches
 // the gate's only when both were made for the same day. The gate's build counts when it was made for a day
@@ -437,8 +450,8 @@ done('release', `v${newest.version}`)
 // live. A gate counts for no day when the day it built for is not known exactly (an old gate that did not
 // record its day and whose run crossed midnight) or is a day Heroku cannot have built on: its build is
 // never accepted, and every day Heroku can have built on is a candidate. The time spent building is not
-// taken from the wait.
-const releasedAt = Date.parse(newest.created_at)
+// taken from the wait. The day comes from the build's own release, not a config-only release made after it.
+const releasedAt = Date.parse(build.created_at)
 let herokuDays
 try {
   herokuDays = herokuBuildDays(herokuPushStartedAt ?? releasedAt, releasedAt)
@@ -481,17 +494,17 @@ for (;;) {
   try {
     seen = await liveEntry()
     let want = expected.find((e) => e.entry.path === seen)
-    // A new script means Heroku's build; when nothing was pushed (pushedNothing) the release is already live, and the
+    // A new script means Heroku's build; when nothing was pushed to Heroku the release is already live, and the
     // script it serves is the one to judge, though it is the one served before.
-    if (!want && !rebuilt && (seen !== beforeEntry || pushedNothing) && plan.rebuild.length) {
+    if (!want && !rebuilt && (seen !== beforeEntry || herokuPushedNothing) && plan.rebuild.length) {
       const started = Date.now()
       await buildAgain()
       deadline += Date.now() - started
       want = expected.find((e) => e.entry.path === seen)
     }
     if (want) {
-      const live = await sha256Of(`${SITE}${seen}`)
-      if (live !== want.entry.sha256) fail('live build', `${seen} on ${SITE} has sha256 ${live.slice(0, 16)}…, ${want.what} ${want.entry.sha256.slice(0, 16)}…`)
+      const served = await sha256Of(`${SITE}${seen}`)
+      if (served !== want.entry.sha256) fail('live build', `${seen} on ${SITE} has sha256 ${served.slice(0, 16)}…, ${want.what} ${want.entry.sha256.slice(0, 16)}…`)
       summary.liveBuild = { day: want.day, ...want.entry }
       done('live build', `${seen}, ${want.what} byte for byte${want.what === 'the gated build' ? '' : ` (the gate built for ${gateDays.join(' or ')}; the build stamps its day)`}`)
       break
