@@ -77,8 +77,8 @@ function save() {
 // still running then is stopped and reported as timedOut. It is done when it exits: a helper it started can keep its
 // output open after that, so the output is read for 2 s more at most.
 let activeChild = null
-// A push group that could not be stopped: while it may still run, master stays held (releaseUnlessSurvivor).
-let survivor = null
+// Push groups that could not be stopped: while any may still run, master stays held (releaseUnlessSurvivor).
+const survivors = new Set()
 // Set by a stop signal while master is held (releaseOnSignals): from then on no push is started.
 let stopRequested = false
 function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeoutMs = 0 } = {}) {
@@ -112,7 +112,7 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
       // A command in its own group is finished only when nothing it started is left, so nothing that follows (a
       // failure's exit, the release of master) runs while one of its helpers still does.
       // A push is done only when nothing it started is left; one that outlives even SIGKILL keeps master held.
-      if (group && !(await stopGroup(child.pid))) survivor = child.pid
+      if (group && !(await stopGroup(child.pid))) survivors.add(child.pid)
       if (activeChild === child) activeChild = null
       child.stdout.destroy()
       child.stderr.destroy()
@@ -144,15 +144,15 @@ function fail(name, reason) {
   summary.steps.push({ name, ok: false, detail: reason })
   summary.outcome = 'failed'
   save()
-  const good = rollbackTo ?? previous
-  const prev = good ? `v${good.version} (${good.description})` : 'the release before'
+  const good = rollbackTo
+  const prev = good ? `v${good.version} (${good.description})` : 'a release that succeeded (none among the last ten)'
   say('')
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
   if (released) {
     say(`Production is running v${released.version}, this commit, and it failed the step above.`)
     say(`The release before it is ${prev}. To go back to it:`)
-    say(`    heroku rollback v${good?.version ?? '<version>'} -a ${APP}`)
+    say(good ? `    heroku rollback v${good.version} -a ${APP}` : `    heroku releases -a ${APP}   (no release among the last ten succeeded: choose one there)`)
     say('Decide with the failure in front of you: if the step that failed was already failing before')
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
   } else if (herokuPushUnsettled) {
@@ -234,9 +234,12 @@ if (!before?.length) fail('heroku', `the Heroku CLI could not read ${APP}'s rele
 previous = before[0]
 // What production serves is the newest release that succeeded: a failed one is never served, and is no rollback target.
 rollbackTo = before.find((r) => r.status === 'succeeded') ?? null
+if (!rollbackTo) say(`NOTE  none of ${APP}'s last ${before.length} releases succeeded; a failure below can name no release to roll back to`)
 summary.previousRelease = { version: previous.version, description: previous.description, status: previous.status }
 summary.rollbackTo = rollbackTo && { version: rollbackTo.version, description: rollbackTo.description }
-done('production now', `v${(rollbackTo ?? previous).version}, ${(rollbackTo ?? previous).description}${previous !== rollbackTo ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`)
+done('production now', rollbackTo
+  ? `v${rollbackTo.version}, ${rollbackTo.description}${previous !== rollbackTo ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`
+  : `no release among the last ${before.length} succeeded (the newest, v${previous.version}, is ${previous.status})`)
 
 // 3. The gate.
 let gate
@@ -320,8 +323,9 @@ const groupAlive = (pid) => {
   }
 }
 const releaseUnlessSurvivor = () => {
-  if (survivor && groupAlive(survivor)) {
-    console.error(`local ${BRANCH} stays held (refs/heads/${BRANCH}.lock): process group ${survivor} of a push could not be stopped. Stop it, then delete the lock.`)
+  const alive = [...survivors].filter(groupAlive)
+  if (alive.length) {
+    console.error(`local ${BRANCH} stays held (refs/heads/${BRANCH}.lock): process group ${alive.join(', ')} of a push could not be stopped. Stop it, then delete the lock.`)
     return
   }
   releaseBranch()
@@ -335,7 +339,7 @@ process.on('exit', () => {
     }
     const nap = new Int32Array(new SharedArrayBuffer(4))
     for (let i = 0; i < 40 && groupAlive(activeChild.pid); i++) Atomics.wait(nap, 0, 0, 50)
-    if (groupAlive(activeChild.pid)) survivor = activeChild.pid
+    if (groupAlive(activeChild.pid)) survivors.add(activeChild.pid)
   }
   releaseUnlessSurvivor()
 })
@@ -363,6 +367,7 @@ for (const remote of ['origin', 'heroku']) {
   }
   const p = await run(`${remote}-push`, 'git', pushArgs(remote, BRANCH), { group: true, timeoutMs: PUSH_TIMEOUT_MS })
   if (stopRequested) await untilStopped()
+  if (survivors.size) fail(`push to ${remote}`, `git push exited ${p.status}, and something it started could not be stopped; no further push is made`)
   // A push that ran to its own exit, success or refusal, settles what Heroku did; one stopped by the timeout does
   // not, and its failure below says so.
   if (remote === 'heroku' && !p.timedOut && p.status !== null) herokuPushUnsettled = false
@@ -377,7 +382,8 @@ for (const remote of ['origin', 'heroku']) {
       done(`push to ${remote}`, 'taken')
       continue
     }
-    if (head !== summary.herokuBefore) herokuPushUnsettled = true
+    // Heroku can go on building after git has gone (a lost connection), so anything but the commit is not known.
+    herokuPushUnsettled = true
   }
   if (p.timedOut) {
     fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
