@@ -28,7 +28,7 @@ import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
 import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals, stopGroup } from './deployPush.mjs'
-import { commitRelease, rollbackTarget, servedRelease, slugOf } from './herokuReleases.mjs'
+import { commitRelease, mergeReleases, rollbackTarget, servedRelease, slugOf, slugsOfCommit } from './herokuReleases.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -138,8 +138,9 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
   })
 }
 
-// How many of Heroku's releases are read: enough to reach past a run of failed or config-only releases.
-const RELEASES_READ = 50
+// How many of Heroku's releases are read: all of them for this app (717 on 2026-12-04, when -n 1000 returned every
+// one), so a run of failed or config-only releases never hides the way back or this commit's build.
+const RELEASES_READ = 1000
 // Heroku's releases, newest first, as last read; the newest release before the deploy, whatever its status;
 // and the release production served then.
 let history = []
@@ -161,7 +162,8 @@ function fail(name, reason) {
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
   if (released) {
-    const good = rollbackTarget(history, released)
+    // Never back to another build of this same commit: its code is what failed.
+    const good = rollbackTarget(history, released, slugsOfCommit(history, sha))
     summary.rollbackTo = good && { version: good.version, description: good.description }
     save()
     say(`Production is running v${released.version}, this commit's code, and it failed the step above.`)
@@ -169,8 +171,8 @@ function fail(name, reason) {
       say(`The newest release before it that succeeded with other code is ${releaseText(good)}. To go back to it:`)
       say(`    heroku rollback v${good.version} -a ${APP}`)
     } else {
-      say(`None of ${APP}'s last ${history.length} releases before it succeeded with other code. Choose one in:`)
-      say(`    heroku releases -a ${APP} -n 200`)
+      say(`None of the ${history.length} releases of ${APP} read before it succeeded with other code. Choose one in:`)
+      say(`    heroku releases -a ${APP} -n ${RELEASES_READ}`)
     }
     say('Decide with the failure in front of you: if the step that failed was already failing before')
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
@@ -419,27 +421,23 @@ stopReleasingOnSignals()
 
 // 6. The release this push made.
 const after = await releases(RELEASES_READ)
-const newest = after?.[0]
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-if (after.length) history = after
+// Both reads as one: the push makes new releases, and a shorter read after it must not drop the way back.
+history = mergeReleases(before, after)
 // Heroku already had the commit, so nothing was pushed to it (as when Heroku finished a push an earlier deploy lost
 // track of): its release was made before this deploy, and the checks go on from there.
 const herokuPushedNothing = summary.herokuBefore === sha
-// A config-only release made after this commit's build runs its code, and is checked like it (scripts/herokuReleases.mjs).
-const found = commitRelease(after, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing })
+// The release Heroku serves must run a build of this commit; a config-only release or a rollback after that build
+// runs its code and is checked like it (scripts/herokuReleases.mjs).
+const found = commitRelease(history, sha, { previousVersion: previous.version, pushedNothing: herokuPushedNothing })
 if (found.problem) {
   herokuReleaseNote = found.note
   fail('release', found.problem)
 }
-const { build } = found
-summary.release = { version: newest.version, description: newest.description, status: newest.status }
-if (newest.status !== 'succeeded') {
-  // A release that did not succeed is not what production runs: Heroku keeps serving the one before.
-  herokuReleaseNote = `its release v${newest.version} is ${newest.status}, so Heroku should still be serving the release before it`
-  fail('release', `v${newest.version} is ${newest.status}`)
-}
-released = newest
-done('release', `v${newest.version}${newest !== build ? `, which runs v${build.version}'s build of ${short}` : ''}`)
+const { served, build, since } = found
+summary.release = { version: served.version, description: served.description, status: served.status, build: build.version, since: since.version }
+released = served
+done('release', `v${served.version}${served !== build ? `, which runs v${build.version}'s build of ${short}` : ''}`)
 
 // 7. The live site serves this build. The build stamps its UTC day into the app, so Heroku's build matches
 // the gate's only when both were made for the same day. The gate's build counts when it was made for a day
@@ -534,7 +532,8 @@ done('live checks', 'every live check passes')
 
 // 9. The server's own log since the release, judged by scripts/serverLog.mjs.
 const logs = await run('heroku-logs', 'heroku', ['logs', '-a', APP, '-n', '1500'], { quiet: true })
-const judged = judgeServerLog(logs, { since: Date.parse(newest.created_at) })
+// From when this code started running: a config-only release restarts it, and a crash before that restart counts.
+const judged = judgeServerLog(logs, { since: Date.parse(since.created_at) })
 summary.logs = judged.summary
 for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
@@ -548,4 +547,4 @@ if (judged.errors.length) {
 
 summary.outcome = judged.tail ? `deployed, ${judged.tail}` : 'deployed'
 save()
-say(`\nDEPLOYED ${short} as v${newest.version} on ${SITE}${judged.tail ? `, ${judged.tail}` : ''}. Record: ${rec}`)
+say(`\nDEPLOYED ${short} as v${served.version} on ${SITE}${judged.tail ? `, ${judged.tail}` : ''}. Record: ${rec}`)
