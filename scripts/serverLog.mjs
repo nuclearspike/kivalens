@@ -209,6 +209,9 @@ export function judgeServerLog({ status, text }, { since, release, served = rele
       const lead = at < 0 ? 0 : log.stamped.slice(0, at).filter((l) => stampOf(l) <= since * 1000 - LEAD_US).length
       if (at < 0) incomplete.push(`Heroku's line for the release, "Release v${release} created", is not among the ${log.stamped.length} lines it returned`)
       else if (lead < LEAD_LINES) incomplete.push(`only ${lead} of the lines before Heroku's line for the release are from a minute or more before it, so the log may not reach back to the release (${LEAD_LINES} needed)`)
+      // The release served, when it is a later one (a config-only release on this code): a log that reaches back to the
+      // code's release holds its line too, and changes after it are counted from it.
+      else if (served !== release && !log.stamped.some((l) => Number(bodyOf(l).match(RELEASED)?.[1]) === served)) incomplete.push(`Heroku's line for the release served, "Release v${served} created", is not among the ${log.stamped.length} lines it returned`)
     }
   }
   if (log.lost.length) incomplete.push(`Heroku dropped log lines: ${bodyOf(log.lost[0]).slice(0, 160)}`)

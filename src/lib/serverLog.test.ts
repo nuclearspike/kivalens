@@ -497,3 +497,16 @@ describe('a change to production after the release checked', () => {
     expect(judgeNoOwn(api('2026-11-11T23:23:18.000000+00:00', 'Set FOO config vars')).laterChange).toBe('Set FOO config vars')
   })
 })
+
+// Codex, round 20: with a config-only release served on this code, a change within its own second was counted from a
+// second after its time when its own line was missing; a log that reaches back to the code's release holds it.
+describe('a config-only release served on the released code', () => {
+  const config = '2026-11-11T23:25:10.530741+00:00 app[api]: Release v710 created by user owner@example.invalid'
+  const opts = { since: SINCE, release: 709, served: 710, servedAt: Date.parse('2026-11-11T23:25:10Z') }
+  it('needs its own release line in the log, from which changes are counted', () => {
+    expect(judgeServerLog({ status: 0, text: MARKED.join('\n') }, opts).incomplete).toEqual([`Heroku's line for the release served, "Release v710 created", is not among the ${MARKED.length} lines it returned`])
+    const j = judgeServerLog({ status: 0, text: [...MARKED, config, '2026-11-11T23:25:10.950000+00:00 app[api]: Rollback to v708 by user owner@example.invalid'].join('\n') }, opts)
+    expect(j.incomplete).toEqual([])
+    expect(j.laterChange).toBe('Rollback to v708')
+  })
+})
