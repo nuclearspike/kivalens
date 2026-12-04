@@ -226,6 +226,9 @@ async function liveEntry() {
 async function sha256Of(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
   if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  // A browser loads the entry as a module script only with a JavaScript type (production: text/javascript; charset=utf-8).
+  const type = res.headers.get('content-type') ?? ''
+  if (!/^(text|application)\/javascript\b/i.test(type)) throw new Error(`${url} answered with content-type "${type}", which a browser will not run as a module script`)
   return crypto.createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex')
 }
 
@@ -575,8 +578,13 @@ done('final check', `v${finalServed.version} still serves ${summary.liveBuild.pa
 // 10. The server's own log since the release, judged by scripts/serverLog.mjs, read last so that it covers the checks.
 const logs = await run('heroku-logs', 'heroku', ['logs', '-a', APP, '-n', '1500'], { quiet: true })
 // From when this code started running: a config-only release restarts it, and a crash before that restart counts.
-const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version })
+const judged = judgeServerLog(logs, { since: Date.parse(since.created_at), release: since.version, served: served.version })
 summary.logs = judged.summary
+// A release Heroku made after the checked one, between the final check and this read (a config var set, a rollback).
+if (judged.newerRelease) {
+  changedUnder = `Production changed during the checks: Heroku made v${judged.newerRelease} after v${served.version}`
+  fail('server log', `the log shows Heroku made v${judged.newerRelease} after v${served.version}, the release checked: production changed during the checks`)
+}
 for (const n of judged.notes) say(`NOTE  server log — ${n}`)
 for (const why of judged.incomplete) say(`WARN  server log — not read in full: ${why}`)
 if (judged.crashed) {

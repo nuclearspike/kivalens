@@ -448,3 +448,14 @@ describe('lines ahead of the release line', () => {
     expect(judge([...PRELUDE.slice(0, 20), ...window]).incomplete).toEqual([])
   })
 })
+
+// Codex, round 17: a config var set between the final check and the log read makes a release the checks never saw.
+describe('a release after the one checked', () => {
+  it('is named when the log shows it', () => {
+    const later = '2026-11-11T23:28:30.000000+00:00 app[api]: Release v710 created by user owner@example.invalid'
+    expect(judgeServerLog({ status: 0, text: [...MARKED, later].join('\n') }, { since: SINCE, release: 709, served: 709 }).newerRelease).toBe(710)
+    expect(judge(MARKED).newerRelease).toBeNull()
+    // A config-only release already checked as the served one is not newer.
+    expect(judgeServerLog({ status: 0, text: [...MARKED, later].join('\n') }, { since: SINCE, release: 709, served: 710 }).newerRelease).toBeNull()
+  })
+})

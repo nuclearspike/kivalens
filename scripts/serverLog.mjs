@@ -173,7 +173,7 @@ const RELEASED = /^app\[api\]: Release v(\d+) created\b/
 const LEAD_LINES = 20
 const LEAD_US = 60_000_000
 
-export function judgeServerLog({ status, text }, { since, release }) {
+export function judgeServerLog({ status, text }, { since, release, served = release }) {
   const log = readServerLog(text, { since })
   const notes = []
   const incomplete = []
@@ -212,6 +212,8 @@ export function judgeServerLog({ status, text }, { since, release }) {
     // Whether every crash may be of the code the release replaced: the log does not show this code running on its dyno
     // before any of them. It fails the deploy all the same; the reader decides with the log in front of them.
     crashUncertain: log.crashed.length > 0 && log.crashed.every(log.unattributed),
+    // The first release Heroku made after `served`, the release that was checked, if the log shows one.
+    newerRelease: log.stamped.map((l) => Number(bodyOf(l).match(RELEASED)?.[1])).filter((n) => n > served).sort((a, b) => a - b)[0] ?? null,
     errors: log.errors,
     summary: {
       lines: log.lines.length, crashed: log.crashed.length, errors: log.errors.length, rssWarmup: log.rssWarmup.length,
