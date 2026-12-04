@@ -459,3 +459,27 @@ describe('a release after the one checked', () => {
     expect(judgeServerLog({ status: 0, text: [...MARKED, later].join('\n') }, { since: SINCE, release: 709, served: 710 }).newerRelease).toBeNull()
   })
 })
+
+// Codex, round 18: Heroku logs "Deploy <commit>" (or "Set FOO config vars") ahead of the new release's own line, so a
+// change can be in the final log before its "Release vN created".
+describe('a change to production after the release checked', () => {
+  const RELEASED_AT = Date.parse('2026-11-11T23:23:17Z')
+  const opts = { since: SINCE, release: 709, served: 709, servedAt: RELEASED_AT, sha: '448b95d8'.padEnd(40, '0') }
+  const withLines = (...lines: string[]) => judgeServerLog({ status: 0, text: [...MARKED, ...lines].join('\n') }, opts)
+  const api = (stamp: string, what: string) => `${stamp} app[api]: ${what} by user owner@example.invalid`
+
+  it('is named from Heroku’s first line for it', () => {
+    expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Deploy 0badc0de')).laterChange).toBe('Deploy 0badc0de')
+    expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Set FOO config vars')).laterChange).toBe('Set FOO config vars')
+    expect(withLines(api('2026-11-11T23:28:30.000000+00:00', 'Rollback to v708')).laterChange).toBe('Rollback to v708')
+  })
+
+  it('is not the checked release’s own lines, a build, or the deploy’s own log session', () => {
+    expect(withLines(
+      api('2026-11-11T23:23:17.707900+00:00', 'Deploy 448b95d8'),
+      api('2026-11-11T23:23:22.000000+00:00', 'Build succeeded'),
+      api('2026-11-11T23:29:00.000000+00:00', 'Log session created'),
+      api('2026-11-11T23:29:30.000000+00:00', 'Build started'),
+    ).laterChange).toBeNull()
+  })
+})
