@@ -92,10 +92,15 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
     activeChild = child
     let timedOut = false
     let settled = false
+    // At the limit the group is stopped; one that will not stop is kept as a survivor (master stays held) and the run
+    // ends there, without waiting for an exit that may never come.
     const timer = group && timeoutMs
-      ? setTimeout(() => {
+      ? setTimeout(async () => {
           timedOut = true
-          void stopGroup(child.pid)
+          if (!(await stopGroup(child.pid))) {
+            survivors.add(child.pid)
+            void settle(null)
+          }
         }, timeoutMs)
       : null
     let text = ''
@@ -112,7 +117,7 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
       // A command in its own group is finished only when nothing it started is left, so nothing that follows (a
       // failure's exit, the release of master) runs while one of its helpers still does.
       // A push is done only when nothing it started is left; one that outlives even SIGKILL keeps master held.
-      if (group && !(await stopGroup(child.pid))) survivors.add(child.pid)
+      if (group && !survivors.has(child.pid) && !(await stopGroup(child.pid))) survivors.add(child.pid)
       if (activeChild === child) activeChild = null
       child.stdout.destroy()
       child.stderr.destroy()
@@ -402,7 +407,10 @@ stopReleasingOnSignals()
 const after = await releases(1)
 const newest = after?.[0]
 if (!after) fail('release', `could not read Heroku's releases after the push${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''}`)
-if (!newest || newest.version === previous.version) {
+// Nothing pushed (both remotes already had the commit, as when Heroku finished a push an earlier deploy lost track of):
+// its release is the newest one, made before this deploy, and the checks go on from there.
+const pushedNothing = summary.originBefore === sha && summary.herokuBefore === sha
+if (!newest || (newest.version === previous.version && !pushedNothing)) {
   herokuReleaseNote = 'Heroku shows no new release for it'
   fail('release', 'Heroku made no new release')
 }
