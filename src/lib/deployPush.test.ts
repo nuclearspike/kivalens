@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { holdBranch, localBranchProblem, pushArgs, stopGroup } from '../../scripts/deployPush.mjs'
+import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals, stopGroup } from '../../scripts/deployPush.mjs'
 
 // Paul, 2026-11-20: work reaches master on GitHub and Heroku only from local master. The pre-push hook
 // judges a push by its source ref, and scripts/deploy.mjs once pushed `<sha>:refs/heads/master`, which
@@ -153,6 +153,28 @@ describe('a deploy pushes', () => {
     expect(await stopGroup(leader.pid!, 500)).toBe(true)
     expect(() => process.kill(-leader.pid!, 0)).toThrow()
     expect(await stopGroup(leader.pid!, 500)).toBe(true)
+  })
+
+  // Codex, 2026-12-01 (round 6): git's HTTPS helper can read master again later, so a push group that could not be
+  // stopped must keep master held; the signal path released it anyway.
+  it('keeping master held when a push could not be stopped, and saying so', async () => {
+    let released = 0
+    let stopped: [string, boolean] | null = null
+    const remove = releaseOnSignals({
+      release: () => { released++ },
+      activeChild: () => ({ pid: 999_999 }) as never,
+      onStopped: (signal: string, gone: boolean) => { stopped = [signal, gone] },
+      stop: async () => false,
+      signals: ['SIGUSR2'],
+    })
+    try {
+      process.emit('SIGUSR2' as never, 'SIGUSR2' as never)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(released).toBe(0)
+      expect(stopped).toEqual(['SIGUSR2', false])
+    } finally {
+      remove()
+    }
   })
 })
 

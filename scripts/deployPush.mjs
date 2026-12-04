@@ -80,7 +80,7 @@ export async function stopGroup(pid, graceMs = 10_000) {
  * and exits. onSignal runs at once, so the caller can stop starting work. Returns the function that removes the
  * handlers once the branch is released normally. A SIGKILL of the deploy itself cannot be caught: the lock then stays, and git names it in the next refusal.
  */
-export function releaseOnSignals({ release, activeChild, onStopped, onSignal = () => {}, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] }) {
+export function releaseOnSignals({ release, activeChild, onStopped, onSignal = () => {}, graceMs = 10_000, signals = ['SIGINT', 'SIGTERM', 'SIGHUP'], stop = stopGroup }) {
   let stopping = false
   const handler = (signal) => {
     if (stopping) return
@@ -89,9 +89,10 @@ export function releaseOnSignals({ release, activeChild, onStopped, onSignal = (
     onSignal(signal)
     const child = activeChild()
     // The push leads its own process group (deploy.mjs run with group), so the group is stopped, helpers included.
-    void (child?.pid ? stopGroup(child.pid, graceMs) : Promise.resolve(true)).then(() => {
-      release()
-      onStopped(signal)
+    void (child?.pid ? stop(child.pid, graceMs) : Promise.resolve(true)).then((gone) => {
+      // A group that outlived SIGKILL may still read master, so it stays held; onStopped says which.
+      if (gone) release()
+      onStopped(signal, gone)
     })
   }
   for (const signal of signals) process.on(signal, handler)

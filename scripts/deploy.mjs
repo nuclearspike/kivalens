@@ -77,6 +77,8 @@ function save() {
 // still running then is stopped and reported as timedOut. It is done when it exits: a helper it started can keep its
 // output open after that, so the output is read for 2 s more at most.
 let activeChild = null
+// A push group that could not be stopped: while it may still run, master stays held (releaseUnlessSurvivor).
+let survivor = null
 // Set by a stop signal while master is held (releaseOnSignals): from then on no push is started.
 let stopRequested = false
 function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeoutMs = 0 } = {}) {
@@ -109,7 +111,8 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
       clearTimeout(timer)
       // A command in its own group is finished only when nothing it started is left, so nothing that follows (a
       // failure's exit, the release of master) runs while one of its helpers still does.
-      if (group) await stopGroup(child.pid)
+      // A push is done only when nothing it started is left; one that outlives even SIGKILL keeps master held.
+      if (group && !(await stopGroup(child.pid))) survivor = child.pid
       if (activeChild === child) activeChild = null
       child.stdout.destroy()
       child.stderr.destroy()
@@ -130,6 +133,7 @@ function run(name, cmd, cmdArgs, { quiet = false, env = {}, group = false, timeo
 }
 
 let previous = null
+let rollbackTo = null
 let pushedOrigin = false
 let herokuPushUnsettled = false
 // After a Heroku push that ran to a clean exit, what is known of the release it made (set by the release step).
@@ -140,14 +144,15 @@ function fail(name, reason) {
   summary.steps.push({ name, ok: false, detail: reason })
   summary.outcome = 'failed'
   save()
-  const prev = previous ? `v${previous.version} (${previous.description})` : 'the release before'
+  const good = rollbackTo ?? previous
+  const prev = good ? `v${good.version} (${good.description})` : 'the release before'
   say('')
   say('!'.repeat(78))
   say(`DEPLOY FAILED at "${name}": ${reason}`)
   if (released) {
     say(`Production is running v${released.version}, this commit, and it failed the step above.`)
     say(`The release before it is ${prev}. To go back to it:`)
-    say(`    heroku rollback v${previous?.version ?? '<version>'} -a ${APP}`)
+    say(`    heroku rollback v${good?.version ?? '<version>'} -a ${APP}`)
     say('Decide with the failure in front of you: if the step that failed was already failing before')
     say('the deploy (see smoke-before.json), rolling back does not fix it.')
   } else if (herokuPushUnsettled) {
@@ -224,11 +229,14 @@ for (const remote of ['origin', 'heroku']) {
 }
 
 // 2. What production runs now, for the rollback command.
-const before = await releases(1)
+const before = await releases(10)
 if (!before?.length) fail('heroku', `the Heroku CLI could not read ${APP}'s releases${releasesProblem ? `: ${releasesProblem.slice(0, 160)}` : ''} (see heroku-releases.log; "heroku login" if it is signed out)`)
 previous = before[0]
-summary.previousRelease = { version: previous.version, description: previous.description }
-done('production now', `v${previous.version}, ${previous.description}`)
+// What production serves is the newest release that succeeded: a failed one is never served, and is no rollback target.
+rollbackTo = before.find((r) => r.status === 'succeeded') ?? null
+summary.previousRelease = { version: previous.version, description: previous.description, status: previous.status }
+summary.rollbackTo = rollbackTo && { version: rollbackTo.version, description: rollbackTo.description }
+done('production now', `v${(rollbackTo ?? previous).version}, ${(rollbackTo ?? previous).description}${previous !== rollbackTo ? ` (the newest release, v${previous.version}, is ${previous.status})` : ''}`)
 
 // 3. The gate.
 let gate
@@ -299,27 +307,46 @@ try {
 } catch (e) {
   fail(`hold local ${BRANCH}`, e?.code === 'EEXIST' ? `another git command is changing local ${BRANCH} (refs/heads/${BRANCH}.lock exists); deploy again once it is done` : String(e?.message ?? e))
 }
-// A push reads master once, when it starts, and none starts after a stop; so releasing master can never change what a
-// push sends. A push still running when the deploy ends (an error the deploy did not catch) is killed with everything
-// it started, though: left running, it could make a Heroku release that nothing then checks.
+// A push may read master more than once (git's HTTPS helper hands the ref to a send-pack of its own), so master stays
+// held until no process of any push is left. A push still running when the deploy ends (an error it did not catch) is
+// killed with everything it started, and waited for, at most 2 s: left running, it could make a Heroku release that
+// nothing then checks. Whatever cannot be stopped keeps master held, and the deploy says so.
+const groupAlive = (pid) => {
+  try {
+    process.kill(-pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+const releaseUnlessSurvivor = () => {
+  if (survivor && groupAlive(survivor)) {
+    console.error(`local ${BRANCH} stays held (refs/heads/${BRANCH}.lock): process group ${survivor} of a push could not be stopped. Stop it, then delete the lock.`)
+    return
+  }
+  releaseBranch()
+}
 process.on('exit', () => {
-  if (activeChild?.pid) {
+  if (activeChild?.pid && groupAlive(activeChild.pid)) {
     try {
       process.kill(-activeChild.pid, 'SIGKILL')
     } catch {
       // already gone
     }
+    const nap = new Int32Array(new SharedArrayBuffer(4))
+    for (let i = 0; i < 40 && groupAlive(activeChild.pid); i++) Atomics.wait(nap, 0, 0, 50)
+    if (groupAlive(activeChild.pid)) survivor = activeChild.pid
   }
-  releaseBranch()
+  releaseUnlessSurvivor()
 })
 const stopReleasingOnSignals = releaseOnSignals({
-  release: () => releaseBranch(),
+  release: () => releaseUnlessSurvivor(),
   activeChild: () => activeChild,
   onSignal: () => {
     stopRequested = true
   },
-  onStopped: (signal) =>
-    fail('stopped', `${signal} during the pushes; local ${BRANCH} is released. Before deploying again, see where GitHub's and Heroku's ${BRANCH} are (git ls-remote origin ${BRANCH}; heroku releases -a ${APP})`),
+  onStopped: (signal, gone) =>
+    fail('stopped', `${signal} during the pushes; ${gone ? `local ${BRANCH} is released` : `a process of the push could not be stopped, so local ${BRANCH} stays held (refs/heads/${BRANCH}.lock): stop it, then delete the lock`}. Before deploying again, see where GitHub's and Heroku's ${BRANCH} are (git ls-remote origin ${BRANCH}; heroku releases -a ${APP})`),
 })
 const moved = localBranchProblem(localHead(), sha, BRANCH)
 if (moved) fail(`local ${BRANCH}`, moved)
@@ -340,6 +367,18 @@ for (const remote of ['origin', 'heroku']) {
   // not, and its failure below says so.
   if (remote === 'heroku' && !p.timedOut && p.status !== null) herokuPushUnsettled = false
   if (remote === 'heroku' && p.status === 0) herokuPushed = true
+  if (remote === 'heroku' && p.status !== 0 && !p.timedOut) {
+    // git can exit with an error after Heroku took the push (a connection lost at the end); Heroku's master says which.
+    const seen = await run('heroku-ls-remote', 'git', ['ls-remote', 'heroku', `refs/heads/${BRANCH}`], { quiet: true })
+    const head = seen.status === 0 ? seen.stdout.split(/\s/)[0] : null
+    if (head === sha) {
+      herokuPushed = true
+      say(`NOTE  git push to heroku exited ${p.status}, but Heroku's ${BRANCH} is ${short}: it took the push`)
+      done(`push to ${remote}`, 'taken')
+      continue
+    }
+    if (head !== summary.herokuBefore) herokuPushUnsettled = true
+  }
   if (p.timedOut) {
     fail(`push to ${remote}`, `git push was still running after ${PUSH_TIMEOUT_MS / 60_000} minutes and was stopped. Before deploying again, see where ${remote}'s ${BRANCH} is${remote === 'heroku' ? ` and whether Heroku released it (heroku releases -a ${APP})` : ''}`)
   }
@@ -350,7 +389,7 @@ for (const remote of ['origin', 'heroku']) {
   if (remote === 'origin') pushedOrigin = true
   done(`push to ${remote}`, 'done')
 }
-releaseBranch()
+releaseUnlessSurvivor()
 stopReleasingOnSignals()
 
 // 6. The release this push made.
