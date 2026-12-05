@@ -1628,29 +1628,35 @@ export function CriteriaTabs() {
   // switch to MFI Only, and says what switching does to the results: how many Direct
   // loans it removes, and what that search would return (the full search with MFI Only
   // chosen, kept partner filters included, since switching applies them, and anything
-  // the yes also turns on, passed as alsoPortfolio). Counts that wait for data (the
-  // catalog, a balancer list, the lender's own loans) fill in when it arrives.
+  // the yes also turns on, passed as alsoPortfolio).
+  // While it is open the message follows whatever can change those counts: data the
+  // counts wait for (the catalog, a balancer list, the lender's own loans), a catalog
+  // update, and a change to the search itself (an assistant's search, say), since yes
+  // applies to the search as it stands when it is clicked.
   // One question at a time: a fast double-click must not queue a second dialog.
   const askingMfiOnlyRef = useRef(false)
+  const i18nRef = useLatestRef({ t, locale, number })
+  const refreshMfiOnlyDialogRef = useRef<(() => void) | null>(null)
   const handleRequestMfiOnly = useCallback(async (alsoPortfolio?: Criteria['portfolio']): Promise<boolean> => {
-    const current = criteriaRef.current
-    const mode = resolvePartnerMode(current)
+    const opened = criteriaRef.current
+    const mode = resolvePartnerMode(opened)
     if (mode === 'mfi') return true
     if (askingMfiOnlyRef.current) return false
     // The dialog counts the results of the search the lender set. A change still waiting
     // for the debounce goes to the list now, so the list behind the dialog is that search.
-    if (lastPushedRef.current !== current) {
-      lastPushedRef.current = current
-      setCriteria(current)
+    if (lastPushedRef.current !== opened) {
+      lastPushedRef.current = opened
+      setCriteria(opened)
     }
-    const promptNow = () => {
+    const promptFor = (current: Criteria) => {
       const kl = getKivaLoans()
       const counts = kl?.isReady()
         ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
         : null
-      return mfiOnlyPrompt(mode, counts, t, locale, number)
+      const { t: tr, locale: lang, number: num } = i18nRef.current
+      return mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num)
     }
-    const prompt = promptNow()
+    const prompt = promptFor(opened)
     askingMfiOnlyRef.current = true
     try {
       const ok = await showConfirm(prompt.message, {
@@ -1658,24 +1664,44 @@ export function CriteriaTabs() {
         confirmLabel: prompt.confirmLabel,
         cancelLabel: prompt.cancelLabel,
         focusConfirm: true,
-        live: (setMessage) =>
-          useLoanStore.subscribe((s, prev) => {
+        live: (setMessage) => {
+          // A search changed to MFI Only meanwhile has nothing left to count: the message stays.
+          const refresh = () => {
+            const current = criteriaRef.current
+            if (resolvePartnerMode(current) !== 'mfi') setMessage(promptFor(current).message)
+          }
+          refreshMfiOnlyDialogRef.current = refresh
+          const stopStore = useLoanStore.subscribe((s, prev) => {
             if (
-              s.filteredLoans === prev.filteredLoans &&
-              s.balancerDataVersion === prev.balancerDataVersion &&
-              s.pendingFilterDependencies === prev.pendingFilterDependencies &&
-              s.lenderLoansLoading === prev.lenderLoansLoading
+              s.filteredLoans !== prev.filteredLoans ||
+              s.balancerDataVersion !== prev.balancerDataVersion ||
+              s.pendingFilterDependencies !== prev.pendingFilterDependencies ||
+              s.lenderLoansLoading !== prev.lenderLoansLoading
             )
-              return
-            setMessage(promptNow().message)
-          }),
+              refresh()
+          })
+          // Download progress changes nothing a count can use until the catalog is ready
+          // (the message that says it is ready carries progress too).
+          const stopCatalog = getKivaLoans()?.onNotify?.((msg) => {
+            if (msg.loans_loaded || !msg.loan_load_progress) refresh()
+          })
+          return () => {
+            refreshMfiOnlyDialogRef.current = null
+            stopStore()
+            stopCatalog?.()
+          }
+        },
       })
       if (ok) handleUpdate('partner', 'direct', 'mfi')
       return ok
     } finally {
       askingMfiOnlyRef.current = false
     }
-  }, [criteriaRef, handleUpdate, locale, number, setCriteria, t])
+  }, [criteriaRef, handleUpdate, i18nRef, setCriteria])
+  // The search or the language changed while the dialog is open: say it again for them.
+  useEffect(() => {
+    refreshMfiOnlyDialogRef.current?.()
+  }, [criteria, locale])
 
   const handleInspectSelect = useCallback(
     (group: 'loan' | 'partner', key: string, canAll = false) => {

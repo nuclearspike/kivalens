@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { reasonOf, reportProblem } from './reportProblem'
 
 // ---------------------------------------------------------------------------
 // Reusable imperative dialogs — styled-modal replacements for the browser's
@@ -45,16 +46,21 @@ export const useDialogStore = create<DialogStore>((set, get) => ({
       s.current ? { queue: [...s.queue, req] } : { current: req },
     ),
   resolveCurrent: (value) => {
-    const { current, queue } = get()
-    current?.resolve(value)
-    const [next, ...rest] = queue
+    get().current?.resolve(value)
+    // Read the queue after resolving: what resolving runs (a live message stopping)
+    // can update a queued dialog, and an earlier read would put back the old copy.
+    const [next, ...rest] = get().queue
     set({ current: next ?? null, queue: rest })
   },
   setMessage: (id, message) =>
-    set((s) => ({
-      current: s.current?.id === id ? { ...s.current, message } : s.current,
-      queue: s.queue.map((req) => (req.id === id ? { ...req, message } : req)),
-    })),
+    set((s) => {
+      const changed = (req: DialogRequest) => req.id === id && req.message !== message
+      if (!(s.current && changed(s.current)) && !s.queue.some(changed)) return s
+      return {
+        current: s.current && changed(s.current) ? { ...s.current, message } : s.current,
+        queue: s.queue.map((req) => (changed(req) ? { ...req, message } : req)),
+      }
+    }),
 }))
 
 /**
@@ -72,19 +78,32 @@ function request(
     const id = nextId++
     let closed = false
     let stop: (() => void) | void
+    // A live message is a convenience: if it fails to start or to stop, the dialog
+    // still opens, answers and closes, and the failure is reported.
+    const stopLive = (unsubscribe: (() => void) | void) => {
+      try {
+        unsubscribe?.()
+      } catch (error) {
+        reportProblem(`dialog live message did not stop: ${reasonOf(error)}`)
+      }
+    }
     useDialogStore.getState().enqueue({
       ...partial,
       id,
       resolve: (value) => {
         closed = true
-        stop?.()
+        stopLive(stop)
         resolve(value)
       },
     })
     if (live) {
-      const unsubscribe = live((message) => useDialogStore.getState().setMessage(id, message))
-      if (closed) unsubscribe?.()
-      else stop = unsubscribe
+      try {
+        const unsubscribe = live((message) => useDialogStore.getState().setMessage(id, message))
+        if (closed) stopLive(unsubscribe)
+        else stop = unsubscribe
+      } catch (error) {
+        reportProblem(`dialog live message did not start: ${reasonOf(error)}`)
+      }
     }
   })
 }

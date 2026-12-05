@@ -18,6 +18,19 @@ import { applyBalancerData } from './balancerEvents'
  * but the notification subscription runs on every mount.  This is critical
  * for React strict mode where the effect mounts → unmounts → remounts.
  */
+/**
+ * The catalog has arrived: the list shows the search as it stands now. It is not the
+ * search read when the app started: the lender may have changed it while the catalog
+ * loaded, and filtering with the startup copy would show results for a search no
+ * longer in force (the panel and the MFI Only dialog would describe another one).
+ */
+export function showLoadedCatalog(kl: Pick<Loans, 'loansFromKiva'>) {
+  const store = useLoanStore.getState()
+  store.setLoans(kl.loansFromKiva)
+  store.setDownloading(false)
+  store.filterLoans()
+}
+
 export function useKivaLensInit() {
   const initialized = useRef(false)
 
@@ -80,12 +93,7 @@ export function useKivaLensInit() {
       }
 
       // Loans finished loading
-      if (msg.loans_loaded) {
-        store.setLoans(kl.loansFromKiva)
-        store.setDownloading(false)
-        // Trigger initial filter
-        store.filterLoans(criteria)
-      }
+      if (msg.loans_loaded) showLoadedCatalog(kl)
 
       // All descriptions loaded (secondary pass)
       if (msg.all_descriptions_loaded) {
@@ -172,12 +180,7 @@ export function useKivaLensInit() {
     })
 
     // If the singleton already has data (strict-mode re-mount race), sync now
-    if (kl.isReady()) {
-      const store = useLoanStore.getState()
-      store.setLoans(kl.loansFromKiva)
-      store.setDownloading(false)
-      store.filterLoans(criteria)
-    }
+    if (kl.isReady()) showLoadedCatalog(kl)
 
     return () => {
       unsubscribe()

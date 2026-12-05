@@ -43,7 +43,10 @@ export default function DialogHost() {
         </Modal.Header>
       ) : null}
       <Modal.Body>
-        <div style={{ whiteSpace: 'pre-wrap' }}>{current.message}</div>
+        {/* Polite live region: a message that fills in while open (showConfirm's live) is read out. */}
+        <div style={{ whiteSpace: 'pre-wrap' }} aria-live="polite">
+          {current.message}
+        </div>
         {current.kind === 'prompt' ? (
           current.multiline ? (
             <textarea

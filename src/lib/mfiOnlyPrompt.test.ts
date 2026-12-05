@@ -110,7 +110,7 @@ describe('countMfiOnlySwitch on the real search engine', () => {
     }
     return {
       filter: (c: Partial<Criteria>) => filterLoans(c, ctx) as { id: number; partner_id?: number | null }[],
-      balancerPending: () => !!opts.pending,
+      balancerSettled: () => !opts.pending,
     }
   }
   const crit = (partner: Record<string, unknown>, loan: Record<string, unknown> = {}, portfolio: Record<string, unknown> = {}): Criteria =>

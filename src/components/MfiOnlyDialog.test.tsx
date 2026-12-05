@@ -23,6 +23,7 @@ import { CriteriaTabs, PortfolioCriteriaPanel } from './CriteriaTabs'
 import DialogHost from './DialogHost'
 import { useCriteriaStore, useLoanStore } from '../stores'
 import { useDialogStore } from '../lib/dialog'
+import { showLoadedCatalog } from '../lib/useKivaLensInit'
 
 const mkLoan = (o: Record<string, unknown>) => ({
   status: 'fundraising', funded_amount: 0, loan_amount: 1000,
@@ -42,16 +43,28 @@ const loans = [
   mkLoan({ id: 4, partner_id: null }),
   mkLoan({ id: 5, partner_id: null, kl_name_arr: ['BOB'] }),
 ]
-const ctx = { loans, activePartners: partners, atheistListProcessed: false, balancerSlices: () => null }
+const ctx = { loans: [...loans], activePartners: partners, atheistListProcessed: false, balancerSlices: () => null }
 let ready = true
+// The catalog's own announcements (Loans.onNotify), which the open dialog listens to.
+let listeners: Array<(msg: Record<string, unknown>) => void> = []
+const announce = (msg: Record<string, unknown>) => listeners.forEach((l) => l(msg))
 kiva.kl = {
   isReady: () => ready,
   filter: (c: Partial<Criteria>) => (ready ? filterLoans(c, ctx) : []),
   filterContext: () => ctx,
   balancerPending: () => false,
+  balancerSettled: () => true,
+  onNotify: (cb: (msg: Record<string, unknown>) => void) => {
+    listeners.push(cb)
+    return () => {
+      listeners = listeners.filter((l) => l !== cb)
+    }
+  },
   activePartners: partners,
   atheistListProcessed: false,
-  loansFromKiva: loans,
+  get loansFromKiva() {
+    return ctx.loans
+  },
 }
 
 const both = { loan: {}, partner: { direct: 'both' }, portfolio: {} } as Criteria
@@ -73,12 +86,15 @@ function Search() {
 beforeEach(() => {
   vi.useFakeTimers()
   ready = true
+  ctx.loans = [...loans]
+  listeners = []
   useCriteriaStore.getState().setCriteria(both)
 })
 afterEach(() => {
   cleanup()
   // A dialog left open by a test would be the next test's open dialog.
   useDialogStore.setState({ current: null, queue: [] })
+  useLoanStore.setState({ pendingFilterDependencies: [] })
   vi.useRealTimers()
 })
 
@@ -105,9 +121,12 @@ describe('the MFI Only dialog in the search panel', () => {
     fireEvent.click(greyedPartnerSection())
     await settle()
     expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
+    // Read out when it fills in.
+    expect(screen.getByText(/Counting what switching/).closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
 
+    // The catalog says it is ready the way Loans does: with a last progress report.
     ready = true
-    act(() => useLoanStore.setState((s) => ({ balancerDataVersion: s.balancerDataVersion + 1 })))
+    act(() => announce({ loans_loaded: true, loan_load_progress: { complete: true } }))
     expect(
       screen.getByText(/Switching to MFI Only would remove 2 Direct loans from your results\. That would leave 3 MFI loans\./),
     ).toBeInTheDocument()
@@ -121,6 +140,61 @@ describe('the MFI Only dialog in the search panel', () => {
     // Closed: later data changes reach no dialog.
     act(() => useLoanStore.setState((s) => ({ balancerDataVersion: s.balancerDataVersion + 1 })))
     expect(screen.queryByText(/Switching to MFI Only/)).not.toBeInTheDocument()
+  })
+})
+
+describe('while the MFI Only dialog is open', () => {
+  it('follows a change to the search from elsewhere, and yes applies to that search', async () => {
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/would remove 2 Direct loans from your results\. That would leave 3 MFI loans\./)).toBeInTheDocument()
+    // An assistant's search arrives through the store, as Ask KivaLens applies one.
+    act(() => useCriteriaStore.getState().setCriteria({ loan: { name: 'Bob' }, partner: { direct: 'both' }, portfolio: {} } as Criteria))
+    await settle()
+    expect(screen.getByText(/would remove 1 Direct loan from your results\. That would leave 0 MFI loans\./)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Only Search MFIs' }))
+    await settle()
+    act(() => vi.advanceTimersByTime(300))
+    expect(useCriteriaStore.getState().lastKnown).toMatchObject({ loan: { name: 'Bob' }, partner: { direct: 'mfi' } })
+  })
+
+  it('fills in when the lender\'s own loans arrive for "exclude my loans"', async () => {
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'both' }, portfolio: { exclude_portfolio_loans: 'true' } } as Criteria)
+    useLoanStore.setState({ pendingFilterDependencies: ['lender-loans'] })
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
+    act(() => useLoanStore.setState({ pendingFilterDependencies: [] }))
+    expect(screen.getByText(/would remove 2 Direct loans from your results/)).toBeInTheDocument()
+  })
+
+  it('follows a catalog update: a new MFI loan is counted before the lender answers', async () => {
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(screen.getByRole('button', { name: /Direct loans have no field partner/ }))
+    await settle()
+    expect(screen.getByText(/MFI Only would show 3 MFI loans instead\./)).toBeInTheDocument()
+    const fresh = mkLoan({ id: 6, partner_id: 10 })
+    ctx.loans = [...ctx.loans, fresh]
+    act(() => announce({ new_loans: [fresh] }))
+    expect(screen.getByText(/MFI Only would show 4 MFI loans instead\./)).toBeInTheDocument()
+  })
+})
+
+describe('the catalog arriving', () => {
+  it('shows the search as it stands then, not the one read when the app started', () => {
+    ready = false
+    useCriteriaStore.getState().setCriteria(both)
+    // The lender narrows the search while the catalog loads.
+    useCriteriaStore.getState().setCriteria({ loan: { name: 'Bob' }, partner: { direct: 'both' }, portfolio: {} } as Criteria)
+    ready = true
+    act(() => showLoadedCatalog(kiva.kl as Parameters<typeof showLoadedCatalog>[0]))
+    expect(shownIds()).toEqual([5])
   })
 })
 

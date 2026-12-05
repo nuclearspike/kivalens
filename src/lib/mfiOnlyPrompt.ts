@@ -63,17 +63,19 @@ export function mfiOnlySwitch(current: readonly Loan[], mfi: readonly Loan[], pa
 
 interface LoanSource {
   filter: (criteria: Partial<Criteria>, cacheResults?: boolean) => Loan[]
-  balancerPending?: (sliceBy: string, include: string) => boolean
+  /** Loans.balancerSettled: a stale list being read again is not settled. */
+  balancerSettled?: (sliceBy: string, include: string) => boolean
 }
 
 /**
  * The counts for the dialog: the search as it runs, and the same search in MFI Only
  * with `alsoPortfolio` applied (what a yes also turns on, such as balance by partner
  * from Direct Only). Null while either search still waits for data that can change
- * it (a balancer list either search applies, the lender's own loans for "exclude",
- * loan descriptions for a text search): a count made then is not what the search
- * gives. Filtering first asks for a balancer list not yet read, as countSavedSearch
- * does. Balancers are judged by the ones these searches apply (balancersInUse), not
+ * it (a balancer list either search applies, never read or stale and being read
+ * again; the lender's own loans for "exclude"; loan descriptions for a text search):
+ * a count made then is not what the search gives once the lender says yes. Filtering
+ * first asks for a balancer list not yet read or stale, as countSavedSearch does.
+ * Balancers are judged by the ones these searches apply (balancersInUse), not
  * by getPendingFilterReasons, whose portfolio-balancing reason counts any read of the
  * lender's portfolio, wanted by these searches or not.
  */
@@ -96,7 +98,8 @@ export function countMfiOnlySwitch(
       ? kl.filter({ ...mfiCriteria, loan: { ...mfiCriteria.loan, limit_results: null, limit_to: undefined } }, false)
       : mfi
   const searches = [current, mfiCriteria]
-  if (searches.some((c) => balancersInUse(c).some(([slice, include]: [string, string]) => kl.balancerPending?.(slice, include)))) return null
+  const settled = (slice: string, include: string) => kl.balancerSettled?.(slice, include) ?? true
+  if (searches.some((c) => balancersInUse(c).some(([slice, include]: [string, string]) => !settled(slice, include)))) return null
   if (searches.some((c) => getPendingFilterReasons(c, pendingDependencies).some((reason) => reason !== 'portfolio-balancing'))) return null
   return mfiOnlySwitch(shown, mfi, passing)
 }

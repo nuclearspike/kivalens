@@ -26,3 +26,44 @@ describe('a confirm whose message follows data still arriving (live)', () => {
     expect(useDialogStore.getState().queue[0].message).toBe('Second, counted.')
   })
 })
+
+describe('a live message that fails', () => {
+  it('still opens, answers and closes when it throws as it starts', async () => {
+    const answer = showConfirm('Counting…', {
+      live: () => {
+        throw new Error('no store')
+      },
+    })
+    expect(useDialogStore.getState().current?.message).toBe('Counting…')
+    useDialogStore.getState().resolveCurrent(false)
+    await expect(answer).resolves.toBe(false)
+  })
+
+  it('still answers, and shows the next dialog, when it throws as it stops', async () => {
+    const answer = showConfirm('First', {
+      live: () => () => {
+        throw new Error('already gone')
+      },
+    })
+    void showConfirm('Second')
+    useDialogStore.getState().resolveCurrent(true)
+    await expect(answer).resolves.toBe(true)
+    expect(useDialogStore.getState().current?.message).toBe('Second')
+  })
+
+  it('keeps an update to the next dialog made while the open one closes', () => {
+    let pushSecond: ((message: string) => void) | undefined
+    void showConfirm('First', { live: () => () => pushSecond?.('Second, counted.') })
+    void showConfirm('Second, counting…', { live: (setMessage) => void (pushSecond = setMessage) })
+    useDialogStore.getState().resolveCurrent(true)
+    expect(useDialogStore.getState().current?.message).toBe('Second, counted.')
+  })
+
+  it('changes nothing when the message is the same', () => {
+    let push: ((message: string) => void) | undefined
+    void showConfirm('Same', { live: (setMessage) => void (push = setMessage) })
+    const before = useDialogStore.getState()
+    push!('Same')
+    expect(useDialogStore.getState()).toBe(before)
+  })
+})

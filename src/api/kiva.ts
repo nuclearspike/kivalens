@@ -1000,6 +1000,21 @@ export class Loans {
     return !this.balancerData.has(key) && !this.balancerFailed.has(key)
   }
 
+  /**
+   * A slice this lender's filter has as Kiva has it now: read within the hour, one
+   * Kiva would not return, or no lender ID. Stricter than !balancerPending: a stale
+   * copy standing in while it is read again is not settled, because a count made with
+   * it can change when the new copy arrives. For a count the lender acts on at once
+   * (the MFI Only dialog); lists that count again on arrival use balancerPending.
+   */
+  balancerSettled = (sliceBy: string, include: string): boolean => {
+    if (!this.lenderId) return true
+    const key = this.balancerKey(sliceBy, include)
+    if (this.balancerFailed.has(key)) return true
+    const held = this.balancerData.get(key)
+    return !!held && Date.now() - held.at < BALANCER_TTL_MS
+  }
+
   /** The lender's distribution by one slice, read from Kiva once an hour at most, one request at a time. */
   loadBalancerData(sliceBy: string, include: string): Promise<BalancerResult> {
     const lenderId = this.lenderId
