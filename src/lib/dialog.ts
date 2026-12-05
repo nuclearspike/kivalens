@@ -58,8 +58,9 @@ export const useDialogStore = create<DialogStore>((set, get) => ({
     answered.resolve(value)
     // What resolving runs (a live message stopping) may already have moved the queue
     // on (an answer from inside it) or updated a queued dialog: read it afterwards, and
-    // promote only if the answered dialog is still the one shown.
-    if (get().current !== answered) return
+    // promote only if the answered dialog is still the one shown (by id: rewriting its
+    // text makes a new object for the same dialog).
+    if (get().current?.id !== answered.id) return
     const [next, ...rest] = get().queue
     set({ current: next ?? null, queue: rest })
   },

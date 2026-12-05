@@ -105,3 +105,21 @@ describe('a live dialog the page answers or rewrites', () => {
     await expect(b).resolves.toBe(true)
   })
 })
+
+describe('a dialog that rewrites itself as it closes', () => {
+  it('still moves the queue on, and an answered dialog is not rewritten', async () => {
+    let push: ((message: string) => void) | undefined
+    // The stop rewrites the dialog still shown, through the store (a new object, the same dialog).
+    const rewriteShown = () => {
+      const shown = useDialogStore.getState().current!
+      useDialogStore.getState().setMessage(shown.id, `${shown.message}, closing`)
+    }
+    const a = showConfirm('A', { live: (setMessage) => ((push = setMessage), rewriteShown) })
+    void showConfirm('B')
+    useDialogStore.getState().resolveCurrent(true)
+    await expect(a).resolves.toBe(true)
+    expect(useDialogStore.getState().current?.message).toBe('B')
+    push!('A again')
+    expect(useDialogStore.getState().current?.message).toBe('B')
+  })
+})

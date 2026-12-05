@@ -217,6 +217,21 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
     expect(useCriteriaStore.getState().lastKnown).toMatchObject({ partner: { direct: 'mfi' }, portfolio: { pb_partner: { percent: 25 } } })
   })
 
+  it('applies nothing when it closes for a search that reached MFI Only another way', async () => {
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Your Portfolio' }))
+    fireEvent.click(screen.getByRole('button', { name: /Direct loans have no field partner/ }))
+    await settle()
+    // An assistant chooses MFI Only without balancing: the dialog's own balancing stays off.
+    act(() => useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'mfi' }, portfolio: {} } as Criteria))
+    await settle()
+    expect(screen.queryByText(/Switching to MFI Only/)).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(300))
+    expect((useCriteriaStore.getState().lastKnown.portfolio as Record<string, unknown>).pb_partner).toBeUndefined()
+    expect(shownIds().sort()).toEqual([1, 2, 3])
+  })
+
   it('rewrites its title, text and buttons for the search as it stands', async () => {
     useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
     render(<Search />)
@@ -243,6 +258,11 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
     await settle()
     expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
     expect(screen.queryByText(/would remove 2 Direct loans/)).not.toBeInTheDocument()
+    // Stale and waiting for the new copy: it does not count over and over meanwhile.
+    const passes = filterPasses
+    act(() => vi.advanceTimersByTime(5_000))
+    await settle()
+    expect(filterPasses).toBe(passes)
   })
 
   it('counts once for a burst of announcements', async () => {

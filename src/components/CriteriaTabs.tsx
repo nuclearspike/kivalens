@@ -1657,6 +1657,9 @@ export function CriteriaTabs() {
       return mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num)
     }
     const prompt = promptFor(opened)
+    // Set when the search reached MFI Only another way while the dialog was open: the
+    // dialog then closes as a yes, but nothing was confirmed, so nothing is applied.
+    let settledElsewhere = false
     askingMfiOnlyRef.current = true
     try {
       const ok = await showConfirm(prompt.message, {
@@ -1673,13 +1676,18 @@ export function CriteriaTabs() {
             clearTimeout(staleTimer)
             const kl = getKivaLoans()
             const staleAt = kl ? nextBalancerExpiry(kl, current, alsoPortfolio) : null
-            if (staleAt != null) staleTimer = setTimeout(refresh, Math.max(0, staleAt - Date.now()) + 1)
+            // Only ahead of time: once stale the dialog says it is counting, and the new
+            // copy arriving (or failing) counts again through the catalog and the store.
+            if (staleAt != null && staleAt > Date.now()) staleTimer = setTimeout(refresh, staleAt - Date.now() + 1)
           }
           const write = () => {
             scheduled = false
             if (stopped) return
             const current = criteriaRef.current
-            if (resolvePartnerMode(current) === 'mfi') return close(true)
+            if (resolvePartnerMode(current) === 'mfi') {
+              settledElsewhere = true
+              return close(true)
+            }
             const { title, message, confirmLabel, cancelLabel } = promptFor(current)
             setText({ title, message, confirmLabel, cancelLabel })
             recountWhenStale(current)
@@ -1715,7 +1723,7 @@ export function CriteriaTabs() {
           }
         },
       })
-      if (ok) setCriteriaLocal((prev) => (resolvePartnerMode(prev) === 'mfi' && !alsoPortfolio ? prev : applyMfiOnly(prev, alsoPortfolio)))
+      if (ok && !settledElsewhere) setCriteriaLocal((prev) => applyMfiOnly(prev, alsoPortfolio))
       return ok
     } finally {
       askingMfiOnlyRef.current = false
