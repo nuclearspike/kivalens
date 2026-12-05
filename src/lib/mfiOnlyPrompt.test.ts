@@ -10,7 +10,9 @@ import nl from '../i18n/locales/nl'
 import ptBR from '../i18n/locales/pt-BR'
 import zhHans from '../i18n/locales/zh-Hans'
 import { filterLoans } from '../../server/loanFilter.mjs'
-import { mfiOnlyPrompt, mfiOnlySwitch, type MfiOnlySwitch } from './mfiOnlyPrompt'
+import { LENDER_LOANS_FILTER_DEPENDENCY } from './filterReadiness'
+import type { Criteria } from '../types'
+import { countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, type MfiOnlySwitch } from './mfiOnlyPrompt'
 
 const CATALOGS: Record<Locale, Record<string, string>> = {
   en, de, es, fr, it: it_, ja, nl, 'pt-BR': ptBR, 'zh-Hans': zhHans,
@@ -29,8 +31,12 @@ const prompt = (mode: 'both' | 'direct', counts: MfiOnlySwitch | null, locale: L
 const counted = (mode: 'both' | 'direct', counts: MfiOnlySwitch | null, locale: Locale = 'en') =>
   prompt(mode, counts, locale).message.split('\n\n')[1]
 
-const sw = (shown: number, direct: number, mfi: number, partnerFiltered = 0): MfiOnlySwitch => ({
+/** Counts as a search with no result limit gives them; `over` sets what a limit changes. */
+const sw = (shown: number, direct: number, mfi: number, partnerFiltered = 0, over: Partial<MfiOnlySwitch> = {}): MfiOnlySwitch => ({
   shown, direct, partnerFiltered, mfi,
+  unchanged: direct + partnerFiltered === 0 && shown === mfi,
+  leaves: mfi === shown - direct - partnerFiltered,
+  ...over,
 })
 
 describe('mfiOnlySwitch: what switching to MFI Only removes from the current results', () => {
@@ -38,23 +44,40 @@ describe('mfiOnlySwitch: what switching to MFI Only removes from the current res
 
   it('counts every Direct loan in the current results as removed', () => {
     const current = [loan(1, 10), loan(2, null), loan(3, 10), loan(4, null), loan(5, undefined as never)]
-    expect(mfiOnlySwitch(current, [loan(1, 10), loan(3, 10)])).toEqual({ shown: 5, direct: 3, partnerFiltered: 0, mfi: 2 })
-  })
-
-  it('counts the MFI loans that kept partner filters drop, separately from the Direct ones', () => {
-    const current = [loan(1, 10), loan(2, 20), loan(3, null)]
-    expect(mfiOnlySwitch(current, [loan(1, 10)])).toEqual({ shown: 3, direct: 1, partnerFiltered: 1, mfi: 1 })
-  })
-
-  it('judges loan by loan, so loans MFI Only brings in under a result limit are not miscounted as removals', () => {
-    // Limit results to 2: Both shows one MFI and one Direct loan; MFI Only fills the Direct loan's place.
-    expect(mfiOnlySwitch([loan(1, 10), loan(2, null)], [loan(1, 10), loan(7, 10)])).toEqual({
-      shown: 2, direct: 1, partnerFiltered: 0, mfi: 2,
+    expect(mfiOnlySwitch(current, [loan(1, 10), loan(3, 10)])).toEqual({
+      shown: 5, direct: 3, partnerFiltered: 0, mfi: 2, unchanged: false, leaves: true,
     })
+  })
+
+  it('counts the MFI loans the partner tests reject, separately from the Direct ones', () => {
+    const current = [loan(1, 10), loan(2, 20), loan(3, null)]
+    expect(mfiOnlySwitch(current, [loan(1, 10)])).toEqual({
+      shown: 3, direct: 1, partnerFiltered: 1, mfi: 1, unchanged: false, leaves: true,
+    })
+  })
+
+  it('does not blame partner filters for an MFI loan a result limit drops: only the tests (passing) decide', () => {
+    // Limit results to 2: Both shows MFI loan 1 and Direct loan 2; MFI Only shows 7 and 1.
+    // Loan 1 passes every MFI Only test, so nothing but the Direct loan is removed.
+    expect(mfiOnlySwitch([loan(1, 10), loan(2, null)], [loan(7, 10), loan(1, 10)], [loan(1, 10), loan(7, 10)])).toEqual({
+      shown: 2, direct: 1, partnerFiltered: 0, mfi: 2, unchanged: false, leaves: false,
+    })
+  })
+
+  it('leaves the rest only when no loan from outside the current results takes a removed one\'s place', () => {
+    // Limit results to 3: Direct loan 2 goes, and MFI Only brings in loan 7. 3 − 1 = 2 loans either way.
+    const counts = mfiOnlySwitch([loan(1, 10), loan(2, null), loan(3, 10)], [loan(1, 10), loan(7, 10)], [loan(1, 10), loan(3, 10), loan(7, 10)])
+    expect(counts).toMatchObject({ shown: 3, direct: 1, partnerFiltered: 0, mfi: 2, leaves: false })
+  })
+
+  it('is unchanged only when MFI Only shows the very same loans in the same order', () => {
+    expect(mfiOnlySwitch([loan(3, 10), loan(2, 10)], [loan(3, 10), loan(2, 10)]).unchanged).toBe(true)
+    expect(mfiOnlySwitch([loan(3, 10), loan(2, 10)], [loan(2, 10), loan(3, 10)]).unchanged).toBe(false)
+    expect(mfiOnlySwitch([loan(3, 10)], [loan(2, 10)], [loan(2, 10), loan(3, 10)]).unchanged).toBe(false)
   })
 })
 
-describe('mfiOnlySwitch on the real search engine', () => {
+describe('countMfiOnlySwitch on the real search engine', () => {
   const mkLoan = (o: Record<string, unknown>) => ({
     status: 'fundraising', funded_amount: 0, loan_amount: 1000,
     location: { country_code: 'KE', country: 'Kenya' }, terms: { repayment_interval: 'Monthly' },
@@ -66,56 +89,110 @@ describe('mfiOnlySwitch on the real search engine', () => {
     { id: 10, status: 'active', rating: 5, default_rate: 1, kl_regions: ['af'], kl_sp: [1], countries: [{ iso_code: 'KE' }] },
     { id: 20, status: 'active', rating: 2, default_rate: 9, kl_regions: ['as'], kl_sp: [], countries: [{ iso_code: 'PH' }] },
   ]
-  const ctx = {
-    loans: [
-      mkLoan({ id: 1, partner_id: 10 }),
-      mkLoan({ id: 2, partner_id: 10 }),
-      mkLoan({ id: 3, partner_id: 20 }),
-      mkLoan({ id: 4, partner_id: null }),
-      mkLoan({ id: 5, partner_id: null }),
-    ],
-    activePartners: partners,
-    atheistListProcessed: false,
+  const loans = [
+    mkLoan({ id: 1, partner_id: 10 }),
+    mkLoan({ id: 2, partner_id: 10 }),
+    mkLoan({ id: 3, partner_id: 20 }),
+    mkLoan({ id: 4, partner_id: null }),
+    mkLoan({ id: 5, partner_id: null }),
+  ]
+  // The lender's portfolio by partner: 95% with partner 10, 5% with partner 20.
+  const partnerSlices = [
+    { id: '10', name: 'Ten', value: 19, percent: 95 },
+    { id: '20', name: 'Twenty', value: 1, percent: 5 },
+  ]
+  const source = (opts: { pending?: boolean; ctxLoans?: Record<string, unknown>[] } = {}) => {
+    const ctx = {
+      loans: opts.ctxLoans ?? loans,
+      activePartners: partners,
+      atheistListProcessed: false,
+      balancerSlices: (sliceBy: string) => (opts.pending ? null : sliceBy === 'partner' ? partnerSlices : []),
+    }
+    return {
+      filter: (c: Partial<Criteria>) => filterLoans(c, ctx) as { id: number; partner_id?: number | null }[],
+      balancerPending: () => !!opts.pending,
+    }
   }
-  // The handler's two searches: the search as it runs, and the same search in MFI Only.
-  const switchFrom = (criteria: { loan?: Record<string, unknown>; partner: Record<string, unknown> }) =>
-    mfiOnlySwitch(
-      filterLoans(criteria, ctx),
-      filterLoans({ ...criteria, partner: { ...criteria.partner, direct: 'mfi' } }, ctx),
-    )
+  const crit = (partner: Record<string, unknown>, loan: Record<string, unknown> = {}, portfolio: Record<string, unknown> = {}): Criteria =>
+    ({ loan, partner, portfolio }) as Criteria
+  const count = (c: Criteria, opts?: Parameters<typeof source>[0], pending: string[] = [], also?: Criteria['portfolio']) =>
+    countMfiOnlySwitch(source(opts), c, pending, also)
+  const partnerBalancer = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
 
   it('Both with no partner filter: removes the Direct loans and leaves the rest', () => {
-    const counts = switchFrom({ partner: { direct: 'both' } })
-    expect(counts).toEqual({ shown: 5, direct: 2, partnerFiltered: 0, mfi: 3 })
+    const counts = count(crit({ direct: 'both' }))
+    expect(counts).toEqual({ shown: 5, direct: 2, partnerFiltered: 0, mfi: 3, unchanged: false, leaves: true })
     expect(counted('both', counts)).toBe(
       'Switching to MFI Only would remove 2 Direct loans from your results. That would leave 3 MFI loans. Would you like to switch to MFI Only?',
     )
   })
 
   it('Both with a kept partner filter: names the MFI loans that filter removes too', () => {
-    const counts = switchFrom({ partner: { direct: 'both', partner_risk_rating_min: 4 } })
-    expect(counts).toEqual({ shown: 5, direct: 2, partnerFiltered: 1, mfi: 2 })
+    const counts = count(crit({ direct: 'both', partner_risk_rating_min: 4 }))
+    expect(counts).toEqual({ shown: 5, direct: 2, partnerFiltered: 1, mfi: 2, unchanged: false, leaves: true })
     expect(counted('both', counts)).toBe(
       'Switching to MFI Only would remove 2 Direct loans from your results. ' +
-        'The partner filters already in your search take effect in MFI Only and would remove 1 MFI loan. ' +
+        'The partner filters already in your search take effect in MFI Only and would also remove 1 MFI loan. ' +
         'That would leave 2 MFI loans. Would you like to switch to MFI Only?',
     )
   })
 
   it('Both with "Limit results": MFI Only refills the list, so it says what MFI Only shows, not what is left', () => {
-    const counts = switchFrom({ loan: { sort: 'newest', limit_results: 3 }, partner: { direct: 'both' } })
-    expect(counts).toEqual({ shown: 3, direct: 2, partnerFiltered: 0, mfi: 3 })
+    const counts = count(crit({ direct: 'both' }, { sort: 'newest', limit_results: 3 }))
+    expect(counts).toEqual({ shown: 3, direct: 2, partnerFiltered: 0, mfi: 3, unchanged: false, leaves: false })
     expect(counted('both', counts)).toBe(
       'Switching to MFI Only would remove 2 Direct loans from your results. MFI Only would show 3 loans. Would you like to switch to MFI Only?',
     )
   })
 
+  it('a limit that reshuffles tied loans never blames partner filters nor claims nothing changes', () => {
+    // One loan per country, sorted by amount still needed, two MFI loans tied on it. The Direct
+    // loan comes first in the catalog, so it puts the Philippines group first in Both; without it
+    // Kenya comes first. Both shows [2, 3], MFI Only [3, 2], and "Limit results: 1" shows 2 against 3
+    // (Codex, 2026-12-05). Loan 2 passes every MFI Only test: no partner filter removed it.
+    const tied = [
+      mkLoan({ id: 9, partner_id: null, kl_still_needed: 200, location: { country_code: 'PH', country: 'Philippines' } }),
+      mkLoan({ id: 3, partner_id: 10, kl_still_needed: 100 }),
+      mkLoan({ id: 2, partner_id: 20, kl_still_needed: 100, location: { country_code: 'PH', country: 'Philippines' } }),
+    ]
+    const perCountry = { sort: 'still_needed', limit_to: { enabled: true, count: 1, limit_by: 'Country' } }
+    expect(count(crit({ direct: 'both' }, perCountry), { ctxLoans: tied })).toEqual({
+      shown: 2, direct: 0, partnerFiltered: 0, mfi: 2, unchanged: false, leaves: true,
+    })
+    const counts = count(crit({ direct: 'both' }, { ...perCountry, limit_results: 1 }), { ctxLoans: tied })
+    expect(counts).toEqual({ shown: 1, direct: 0, partnerFiltered: 0, mfi: 1, unchanged: false, leaves: false })
+    expect(counted('both', counts)).toBe(
+      'Your current results include no Direct loans to remove. MFI Only would show 1 loan. Would you like to switch to MFI Only?',
+    )
+  })
+
   it('Direct Only: every loan shown is removed, and MFI Only shows other loans', () => {
-    const counts = switchFrom({ partner: { direct: 'direct' } })
-    expect(counts).toEqual({ shown: 2, direct: 2, partnerFiltered: 0, mfi: 3 })
+    const counts = count(crit({ direct: 'direct' }))
+    expect(counts).toEqual({ shown: 2, direct: 2, partnerFiltered: 0, mfi: 3, unchanged: false, leaves: false })
     expect(counted('direct', counts)).toBe(
       'Switching to MFI Only would remove 2 Direct loans from your results. MFI Only would show 3 loans. Would you like to switch to MFI Only?',
     )
+  })
+
+  it('counts what a yes also turns on: Balance by Partner from Direct Only previews the balanced search', () => {
+    // Balancing hides partner 20 (under 10% of the portfolio): MFI Only would show loans 1 and 2.
+    expect(count(crit({ direct: 'direct' }))!.mfi).toBe(3)
+    expect(count(crit({ direct: 'direct' }), {}, [], { pb_partner: partnerBalancer })!.mfi).toBe(2)
+  })
+
+  it('states no number while a balancer list either search needs is still being read', () => {
+    expect(count(crit({ direct: 'direct' }), { pending: true }, [], { pb_partner: partnerBalancer })).toBeNull()
+    // Balancing by partner kept in Both applies only once MFI Only is chosen: the MFI Only search waits for it.
+    expect(count(crit({ direct: 'both' }, {}, { pb_partner: partnerBalancer }), { pending: true })).toBeNull()
+    expect(count(crit({ direct: 'both' }, {}, { pb_sector: { ...partnerBalancer } }), { pending: true })).toBeNull()
+    expect(count(crit({ direct: 'both' }), { pending: true })).not.toBeNull()
+  })
+
+  it('states no number while the lender\'s own loans are still loading for "exclude my loans"', () => {
+    const excluding = crit({ direct: 'both' }, {}, { exclude_portfolio_loans: 'true' })
+    expect(count(excluding, {}, [LENDER_LOANS_FILTER_DEPENDENCY])).toBeNull()
+    expect(count(excluding)).not.toBeNull()
+    expect(count(crit({ direct: 'both' }), {}, [LENDER_LOANS_FILTER_DEPENDENCY])).not.toBeNull()
   })
 })
 
@@ -145,22 +222,31 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
     expect(counted('both', sw(2, 1, 1))).toBe(
       'Switching to MFI Only would remove 1 Direct loan from your results. That would leave 1 MFI loan. Would you like to switch to MFI Only?',
     )
-    expect(counted('both', sw(5, 3, 1, 1))).toContain('would remove 1 MFI loan.')
+    expect(counted('both', sw(5, 3, 1, 1))).toContain('would also remove 1 MFI loan.')
     expect(counted('direct', sw(1, 1, 1))).toBe(
       'Switching to MFI Only would remove 1 Direct loan from your results. MFI Only would show 1 loan. Would you like to switch to MFI Only?',
     )
   })
 
-  it('with no Direct loans in the results and nothing else removed: says switching changes nothing', () => {
+  it('with no Direct loans in the results and nothing else removed: says MFI Only shows the same loans, and how many', () => {
     expect(counted('both', sw(5991, 0, 5991))).toBe(
-      'Your current results include no Direct loans, so switching to MFI Only would not change them. Would you like to switch to MFI Only?',
+      'Your current results include no Direct loans, so MFI Only would show the same 5,991 loans. Would you like to switch to MFI Only?',
+    )
+    expect(counted('both', sw(1, 0, 1))).toBe(
+      'Your current results include no Direct loans, so MFI Only would show the same loan. Would you like to switch to MFI Only?',
+    )
+  })
+
+  it('with no Direct loans but a limit that reorders or refills the list: never claims the same loans', () => {
+    expect(counted('both', sw(9, 0, 9, 0, { unchanged: false }))).toBe(
+      'Your current results include no Direct loans to remove. MFI Only would show 9 loans. Would you like to switch to MFI Only?',
     )
   })
 
   it('with no Direct loans but kept partner filters: says no Direct loans go, and how many MFI loans do', () => {
     expect(counted('both', sw(5991, 0, 5000, 991))).toBe(
       'Your current results include no Direct loans to remove. ' +
-        'The partner filters already in your search take effect in MFI Only and would remove 991 MFI loans. ' +
+        'The partner filters already in your search take effect in MFI Only and would also remove 991 MFI loans. ' +
         'That would leave 5,000 MFI loans. Would you like to switch to MFI Only?',
     )
   })
@@ -193,6 +279,15 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
     expect(counted('both', sw(5, 3, 2), 'fr')).toContain('retirerait 3 prêts directs de vos résultats. Il resterait 2 prêts d’IMF.')
   })
 
+  it('picks the singular and the plural in languages that mark them on the noun', () => {
+    expect(counted('both', sw(2, 1, 1), 'es')).toContain('quitaría 1 préstamo directo de tus resultados. Quedaría 1 préstamo de IMF.')
+    expect(counted('both', sw(5, 3, 2), 'es')).toContain('quitaría 3 préstamos directos de tus resultados. Quedarían 2 préstamos de IMF.')
+    expect(counted('both', sw(2, 1, 1), 'de')).toContain('würde 1 Direktkredit aus Ihren Ergebnissen entfernen. Es bliebe 1 MFI-Kredit.')
+    expect(counted('both', sw(5, 3, 2), 'de')).toContain('würde 3 Direktkredite aus Ihren Ergebnissen entfernen. Es blieben 2 MFI-Kredite.')
+    expect(counted('both', sw(2, 1, 1), 'it')).toContain('toglierebbe 1 prestito diretto dai tuoi risultati. Resterebbe 1 prestito di IFM.')
+    expect(counted('both', sw(5, 3, 2), 'it')).toContain('toglierebbe 3 prestiti diretti dai tuoi risultati. Resterebbero 2 prestiti di IFM.')
+  })
+
   it('is fully translated in every language and every case: no key name ever reaches the lender', () => {
     const cases: Array<['both' | 'direct', MfiOnlySwitch | null]> = [
       ['both', sw(7225, 1234, 5991)],
@@ -201,7 +296,9 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
       ['both', sw(7, 2, 3, 2)],
       ['both', sw(5991, 0, 5991)],
       ['both', sw(5991, 0, 5000, 991)],
-      ['both', sw(3, 2, 3)],
+      ['both', sw(3, 2, 3, 0, { leaves: false })],
+      ['both', sw(9, 0, 9, 0, { unchanged: false })],
+      ['both', sw(1, 0, 1)],
       ['both', sw(0, 0, 0)],
       ['both', null],
       ['direct', sw(12, 12, 5991)],

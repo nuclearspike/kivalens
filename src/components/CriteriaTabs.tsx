@@ -27,7 +27,7 @@ import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
-import { mfiOnlyPrompt, mfiOnlySwitch } from '../lib/mfiOnlyPrompt'
+import { countMfiOnlySwitch, mfiOnlyPrompt } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
@@ -1145,7 +1145,7 @@ export function PartnerCriteriaPanel({
         </p>
       )}
 
-      <UnavailableSection reason={unavailable} describedBy={noteId} onActivate={onRequestMfiOnly}>
+      <UnavailableSection reason={unavailable} describedBy={noteId} onActivate={() => onRequestMfiOnly()}>
       {partnerSelects.filter((sel) => sel.key !== 'direct').map(renderSelect)}
 
       {partnerSliders
@@ -1188,8 +1188,8 @@ export function PortfolioCriteriaPanel({
 }: {
   criteria: Criteria
   onUpdate: (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
-  /** Asks whether to switch to MFI Only, where balance by partner applies; true once it is. */
-  onRequestMfiOnly: () => Promise<boolean>
+  /** Asks whether to switch to MFI Only, where balance by partner applies; true once it is. alsoPortfolio is what a yes also turns on, counted in the dialog. */
+  onRequestMfiOnly: (alsoPortfolio?: Criteria['portfolio']) => Promise<boolean>
 }) {
   const { t, tx } = useI18n()
   const portfolio = criteria.portfolio as Record<string, unknown>
@@ -1213,9 +1213,10 @@ export function PortfolioCriteriaPanel({
   const partnerHint = mode === 'both' && !pbPartner?.enabled ? t('balance_partner_switches_mfi') : undefined
   // A click on the greyed row while balancing is off asks to turn it on: yes to MFI
   // Only turns it on too, so the one answer does what the click was for.
+  // The dialog's counts include the balancing that yes turns on.
   const askForPartnerBalancing = async () => {
-    if ((await onRequestMfiOnly()) && !pbPartner?.enabled)
-      onUpdate('portfolio', 'pb_partner', { ...BALANCER_DEFAULTS, ...pbPartner, enabled: true })
+    const turnOn = pbPartner?.enabled ? undefined : { ...BALANCER_DEFAULTS, ...pbPartner, enabled: true }
+    if ((await onRequestMfiOnly(turnOn && { pb_partner: turnOn })) && turnOn) onUpdate('portfolio', 'pb_partner', turnOn)
   }
 
   return (
@@ -1626,20 +1627,18 @@ export function CriteriaTabs() {
   // Reaching for a partner filter that cannot apply (Both, Direct Only) asks whether to
   // switch to MFI Only, and says what switching does to the results: how many Direct
   // loans it removes, and what that search would return (the full search with MFI Only
-  // chosen, kept partner filters included, since switching applies them).
+  // chosen, kept partner filters included, since switching applies them, and anything
+  // the yes also turns on, passed as alsoPortfolio).
   // One question at a time: a fast double-click must not queue a second dialog.
   const askingMfiOnlyRef = useRef(false)
-  const handleRequestMfiOnly = useCallback(async (): Promise<boolean> => {
+  const handleRequestMfiOnly = useCallback(async (alsoPortfolio?: Criteria['portfolio']): Promise<boolean> => {
     const current = criteriaRef.current
     const mode = resolvePartnerMode(current)
     if (mode === 'mfi') return true
     if (askingMfiOnlyRef.current) return false
     const kl = getKivaLoans()
     const counts = kl?.isReady()
-      ? mfiOnlySwitch(
-          kl.filter(current, false),
-          kl.filter({ loan: { ...current.loan }, partner: { ...current.partner, direct: 'mfi' }, portfolio: { ...current.portfolio } }, false),
-        )
+      ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
       : null
     const prompt = mfiOnlyPrompt(mode, counts, t, locale, number)
     askingMfiOnlyRef.current = true
