@@ -20,15 +20,15 @@ interface Env {
   STATS_KEY?: string
 }
 
-const PRIVATE_HEADERS = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
-/** Every HTTPS answer: browsers that have seen it never try plain HTTP on this host again. */
-const HSTS = 'max-age=31536000; includeSubDomains'
-const DASHBOARD_HEADERS = {
-  ...PRIVATE_HEADERS,
-  'Content-Security-Policy': DASHBOARD_CSP,
+const CONTENT_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }
+const PRIVATE_HEADERS = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' }
+const HTTPS_SECURITY_HEADERS = {
+  ...CONTENT_HEADERS,
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Frame-Options': 'DENY',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 }
+const API_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 /** The certificate authority reads these over plain HTTP when the hostname's certificate is issued or renewed. */
 const VALIDATION_PATHS = ['/.well-known/acme-challenge/', '/.well-known/pki-validation/']
 
@@ -47,7 +47,7 @@ function plainHttp(request: Request, url: URL): Response | null {
   secure.port = ''
   if (request.headers.has('Authorization') || url.pathname === '/v1/stats' || url.pathname.startsWith('/v1/stats/')) {
     const body = JSON.stringify({ error: `Plain HTTP is refused. Use ${secure.origin}.` })
-    return new Response(body, { status: 403, headers: { ...PRIVATE_HEADERS, 'Content-Type': 'application/json; charset=utf-8' } })
+    return new Response(body, { status: 403, headers: { ...PRIVATE_HEADERS, ...CONTENT_HEADERS, 'Content-Type': 'application/json; charset=utf-8' } })
   }
   const status = request.method === 'GET' || request.method === 'HEAD' ? 301 : 308
   return new Response(null, { status, headers: { Location: secure.href } })
@@ -56,7 +56,7 @@ function plainHttp(request: Request, url: URL): Response | null {
 /** The dashboard's three files: public code, no data. The data needs the key (/v1/stats). */
 function dashboardFile(pathname: string): Response | null {
   const page = (body: string, type: string) =>
-    new Response(body, { headers: { ...DASHBOARD_HEADERS, 'Content-Type': `${type}; charset=utf-8` } })
+    new Response(body, { headers: { ...PRIVATE_HEADERS, 'Content-Security-Policy': DASHBOARD_CSP, 'Content-Type': `${type}; charset=utf-8` } })
   if (pathname === '/dashboard' || pathname === '/dashboard/') return page(dashboardHtml, 'text/html')
   if (pathname === '/dashboard.css') return page(dashboardCss, 'text/css')
   if (pathname === '/dashboard.js') return page(dashboardJs(), 'text/javascript')
@@ -188,8 +188,11 @@ export default {
     const insecure = plainHttp(request, url)
     if (insecure) return insecure
     const response = await answer(request, env, ctx, url)
-    // Every answer above is built here, so its headers can be added to.
-    if (url.protocol === 'https:') response.headers.set('Strict-Transport-Security', HSTS)
+    // Apply the policy to every HTTPS response, including the root 404 and bodyless beacons.
+    if (url.protocol === 'https:') {
+      for (const [name, value] of Object.entries(HTTPS_SECURITY_HEADERS)) response.headers.set(name, value)
+      if (!response.headers.has('Content-Security-Policy')) response.headers.set('Content-Security-Policy', API_CSP)
+    }
     return response
   },
 

@@ -470,21 +470,43 @@ describe('usage statistics', () => {
     }
   })
 
-  it('tells browsers to use HTTPS on every answer, and keeps the dashboard out of frames', async () => {
+  it.each([
+    ['GET', '/', 404],
+    ['HEAD', '/', 404],
+    ['GET', '/no-such-path', 404],
+    ['GET', '/dashboard', 200],
+    ['GET', '/dashboard/', 200],
+    ['GET', '/dashboard.css', 200],
+    ['GET', '/dashboard.js', 200],
+    ['GET', '/v1/health', 200],
+    ['GET', '/v1/stats', 401],
+    ['OPTIONS', '/v1/beacon', 204],
+    ['GET', '/v1/beacon', 405],
+  ])('sets all security headers on HTTPS %s %s', async (method, path, status) => {
     const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext
-    const env = { DB: db as unknown as D1Database, ALLOWED_ORIGINS: 'https://www.kivalens.org', STATS_KEY: 'k' }
-    const send = (path: string, init: RequestInit = {}) => worker.fetch(new Request(`https://rum.kivalens.org${path}`, init) as never, env as never, ctx)
-    const answers = [
-      await send('/dashboard'), await send('/dashboard.css'), await send('/dashboard.js'), await send('/v1/health'),
-      await send('/v1/stats'), await send('/no-such-path'),
-      await send('/v1/beacon', { method: 'OPTIONS', headers: { Origin: 'https://www.kivalens.org' } }),
-    ]
-    expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 401, 404, 204])
-    for (const response of answers) expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
-    for (const response of answers.slice(0, 3)) {
-      expect(response.headers.get('X-Frame-Options')).toBe('DENY')
-      expect(response.headers.get('Permissions-Policy')).toContain('camera=()')
-      expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
+    const origin = 'https://www.kivalens.org'
+    const env = { DB: db as unknown as D1Database, ALLOWED_ORIGINS: origin, STATS_KEY: 'k' }
+    const request = new Request(`https://rum.kivalens.org${path}`, { method, headers: { Origin: origin } })
+    const response = await worker.fetch(request as never, env as never, ctx)
+
+    expect(response.status).toBe(status)
+    expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains')
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY')
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer')
+    expect(response.headers.get('Permissions-Policy')).toContain('camera=()')
+    const csp = response.headers.get('Content-Security-Policy')
+    if (path.startsWith('/dashboard')) {
+      expect(csp).toContain("script-src 'self'")
+      expect(csp).toContain("connect-src 'self'")
+      expect(csp).toContain("frame-ancestors 'none'")
+    } else {
+      expect(csp).toBe("default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    }
+    if (method === 'OPTIONS') {
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+      expect(response.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS')
+      expect(response.headers.get('Vary')).toBe('Origin')
     }
   })
 
