@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'Il bilanciamento del portafoglio per {which} è applicato dal tuo portafoglio Kiva.',
   'balancing_reading': 'Bilanciamento del portafoglio per {which}: lettura del tuo portafoglio da Kiva…',
   'balancing_not_read': 'Il bilanciamento del portafoglio è attivo ma non applicato: Kiva non ha restituito il tuo portafoglio. {retry}',
+  'portfolio_not_returned': 'Kiva non ha restituito il tuo portafoglio. {retry}',
   'lender_notice_balancing': 'Il bilanciamento del portafoglio per {which} richiede il tuo ID prestatore Kiva, quindi non è ancora applicato a questa ricerca.',
   'lender_notice_balancing_and_exclude': 'Il bilanciamento del portafoglio per {which} e «{exclude}» richiedono il tuo ID prestatore Kiva, quindi nessuno dei due è ancora applicato a questa ricerca.',
   'exclude_needs_lender_id': 'I tuoi prestiti non sono ancora esclusi. {set}',

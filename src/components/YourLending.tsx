@@ -112,6 +112,11 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
           try {
             const shown = lendingBreakdown(sliceBy, r.slices, { data, direct: t('direct_loans_no_partner') })
             setBreakdown(shown)
+            // What it drew is room it now holds: a reload this visit never gives it back.
+            setReserved((held) => {
+              const drawn = shapeOf(shown)
+              return { rows: Math.max(held.rows, drawn.rows), cut: held.cut || drawn.cut }
+            })
             rememberShape(sliceBy, shapeOf(shown))
           } catch (e) {
             reportProblem(`Showing a Your Lending chart failed: ${reasonOf(e)}`)

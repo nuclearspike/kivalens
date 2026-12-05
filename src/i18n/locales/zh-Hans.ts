@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': '已根据您的 Kiva 投资组合按{which}应用投资组合平衡。',
   'balancing_reading': '按{which}的投资组合平衡：正在从 Kiva 读取您的投资组合…',
   'balancing_not_read': '投资组合平衡已开启但未生效：Kiva 未返回您的投资组合。{retry}',
+  'portfolio_not_returned': 'Kiva 未返回您的投资组合。{retry}',
   'lender_notice_balancing': '按{which}的投资组合平衡需要您的 Kiva 出借人 ID，因此尚未应用到此搜索。',
   'lender_notice_balancing_and_exclude': '按{which}的投资组合平衡和“{exclude}”都需要您的 Kiva 出借人 ID，因此两者都尚未应用到此搜索。',
   'exclude_needs_lender_id': '您自己的贷款尚未被排除。{set}',

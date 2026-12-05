@@ -46,23 +46,9 @@ const CASE_LOANS = [
 // The Stats tab's breakdowns recorded whole (see below).
 const BREAKDOWN_SLICES = ['sector', 'country', 'activity', 'region', 'gender']
 
-// Every file a full run writes, so --only refuses a name it would never record rather than
-// reporting success with nothing refreshed.
-const KNOWN = [
-  'kiva-supergraph-partner-all.json',
-  'kiva-supergraph-country-active-empty.json',
-  ...BREAKDOWN_SLICES.map((sliceBy) => `kiva-supergraph-${sliceBy}-all.json`),
-  'kiva-graphdata-team.json',
-  'kiva-search-page.json',
-  'kiva-loan-details.json',
-  ...CASE_LOANS.map((id) => `kiva-loan-${id}.json`),
-  'google-sheet-export.json',
-]
-if (process.argv.includes('--only')) {
-  if (!ONLY.length) throw new Error('--only needs the names of the files to record, separated by commas')
-  const unknown = ONLY.filter((name) => !KNOWN.includes(name))
-  if (unknown.length) throw new Error(`--only names files this script does not record: ${unknown.join(', ')} (it records ${KNOWN.join(', ')})`)
-}
+// --only with no names is refused before anything is asked of Kiva or Google; a name this
+// script never records is refused when the run ends, having asked nothing for it.
+if (process.argv.includes('--only') && !ONLY.length) throw new Error('--only needs the names of the files to record, separated by commas')
 
 async function recordLoan(id) {
   const [loan] = await fetchDetailBatch([id])
@@ -183,4 +169,6 @@ if (wanted('google-sheet-export.json')) {
   })
 }
 
+const missed = ONLY.filter((name) => !written.includes(name))
+if (missed.length) throw new Error(`--only names files this script does not record: ${missed.join(', ')}`)
 console.log(`recorded ${written.length} files in ${path.relative(process.cwd(), OUT)}: ${written.join(', ')}`)

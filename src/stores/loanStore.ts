@@ -110,6 +110,8 @@ export interface LoanState {
   pendingFilterDependencies: string[]
   /** Slices of the lender's portfolio Kiva would not return, so a balancer on them is not applied. */
   balancerFailures: Array<{ sliceBy: string; include: string }>
+  /** Moves on each Try again of the lender's portfolio, so what shows it reads again. */
+  balancerRetries: number
   /** Goes up each time part of the lender's portfolio arrives or fails, so counts that waited for it count again. */
   balancerDataVersion: number
   /** Snapshot of loan ids sent to Kiva at checkout, awaiting outcome confirmation (T1.1) */
@@ -147,6 +149,8 @@ export interface LoanActions {
   setBasketNotice: (msg: BasketNotice | null) => void
   setLenderLoansLoading: (loading: boolean) => void
   setFilterDependencyLoading: (key: string, loading: boolean) => void
+  /** Try again for every slice of the lender's portfolio Kiva would not return. */
+  retryPortfolioReads: () => void
   /** Record the loan ids sent to Kiva so the outcome can be reconciled on return */
   beginCheckout: (ids: number[]) => void
   clearPendingCheckout: () => void
@@ -226,6 +230,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       lenderLoansLoading: false,
       pendingFilterDependencies: [],
       balancerFailures: [],
+      balancerRetries: 0,
       balancerDataVersion: 0,
       pendingCheckout: null,
 
@@ -526,6 +531,15 @@ export const useLoanStore = create<LoanState & LoanActions>()(
             )
           }
         })
+      },
+
+      retryPortfolioReads: () => {
+        getKivaLoans()?.retryBalancerData()
+        set((state) => {
+          state.balancerFailures = []
+          state.balancerRetries += 1
+        })
+        get().filterLoans()
       },
 
       setFilterDependencyLoading: (key: string, loading: boolean) => {

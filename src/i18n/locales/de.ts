@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'Der Portfolioausgleich nach {which} wird mit Ihrem Kiva-Portfolio angewendet.',
   'balancing_reading': 'Portfolioausgleich nach {which}: Ihr Portfolio wird von Kiva gelesen …',
   'balancing_not_read': 'Der Portfolioausgleich ist an, wird aber nicht angewendet: Kiva hat Ihr Portfolio nicht geliefert. {retry}',
+  'portfolio_not_returned': 'Kiva hat Ihr Portfolio nicht geliefert. {retry}',
   'lender_notice_balancing': 'Der Portfolioausgleich nach {which} braucht Ihre Kiva-Kreditgeber-ID und wird auf diese Suche deshalb noch nicht angewendet.',
   'lender_notice_balancing_and_exclude': 'Der Portfolioausgleich nach {which} und „{exclude}“ brauchen Ihre Kiva-Kreditgeber-ID; deshalb wird auf diese Suche noch keins von beiden angewendet.',
   'exclude_needs_lender_id': 'Ihre eigenen Kredite werden noch nicht ausgeblendet. {set}',

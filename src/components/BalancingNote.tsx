@@ -18,11 +18,7 @@ export default function BalancingNote() {
   const criteria = useCriteriaStore((s) => s.lastKnown)
   // Replaced on every read that finishes, so this line re-renders when one does.
   const failures = useLoanStore((s) => s.balancerFailures)
-  const retry = useCallback(() => {
-    getKivaLoans()?.retryBalancerData()
-    useLoanStore.setState({ balancerFailures: [] })
-    useLoanStore.getState().filterLoans()
-  }, [])
+  const retry = useCallback(() => useLoanStore.getState().retryPortfolioReads(), [])
 
   const state = balancingState(criteria, lenderId, failures, (sliceBy, include) => getKivaLoans()?.hasBalancerData(sliceBy, include) ?? false)
   // Without a lender ID the notice above the results says it, loudly (LenderIdNotice).

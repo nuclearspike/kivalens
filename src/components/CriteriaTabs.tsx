@@ -648,12 +648,15 @@ function BalancingRow({
   hint?: string
   hintId?: string
 }) {
-  const { t, sector, date, percent } = useI18n()
+  const { t, tx, sector, date, percent } = useI18n()
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const setFilterDependencyLoading = useLoanStore((s) => s.setFilterDependencyLoading)
   // Its list is one lender's: another lender set reads again, and the previous lender's
   // answer landing late is dropped rather than written into the search.
   const lenderId = useUtilsStore((s) => s.lenderId)
+  // A Try again here or under the count reads the row again (retryPortfolioReads).
+  const retries = useLoanStore((s) => s.balancerRetries)
+  const retryPortfolioReads = useLoanStore((s) => s.retryPortfolioReads)
   const dependencyKey = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}${name}`
 
   const v: BalancerConfig = { ...BALANCER_DEFAULTS, ...value }
@@ -664,6 +667,8 @@ function BalancingRow({
   // first render, not lag a render behind it.
   const [loading, setLoading] = useState(() => v.enabled && !!lenderId)
   const [lastUpdated, setLastUpdated] = useState<string | undefined>()
+  // Kiva would not return this slice: the row says so rather than counting none.
+  const [refused, setRefused] = useState(false)
 
   // Tracks every value the effect below re-runs for — not just the config
   // values a refetch cares about — so `generation` bumps for EVERY trigger
@@ -672,7 +677,7 @@ function BalancingRow({
   // StrictMode replay), not only a genuine config change. That makes
   // `generation` an exact proxy for "the effect is about to re-run": there is
   // no path that reruns the effect without also bumping it.
-  const effectDeps = [v.enabled, v.hideshow, v.ltgt, v.percent, v.allactive, meta.sliceBy, lenderId, fetchBalancerData, dependencyKey, setFilterDependencyLoading] as const
+  const effectDeps = [v.enabled, v.hideshow, v.ltgt, v.percent, v.allactive, meta.sliceBy, lenderId, retries, fetchBalancerData, dependencyKey, setFilterDependencyLoading] as const
   const [prevEffectDeps, setPrevEffectDeps] = useState<readonly unknown[]>(effectDeps)
   // Object.is, not !==, to mirror what React itself uses to decide whether a
   // dependency changed (React docs: Object.is comparison) — !== would treat
@@ -695,6 +700,7 @@ function BalancingRow({
   if (effectDepsChanged) {
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
+    setRefused(false)
     // Without a lender ID there is no portfolio to read: nothing is read or written,
     // because an empty answer saved as the list would make a "show only" balancer hide
     // every loan.
@@ -748,6 +754,7 @@ function BalancingRow({
         // store's loading flag could mask a NEWER request that's already
         // back to true.
         if (!cancelled && activeGenerationRef.current === myGeneration) {
+          setRefused(true)
           setLoading(false)
           setFilterDependencyLoading(dependencyKey, false)
         }
@@ -820,7 +827,18 @@ function BalancingRow({
 
             <div className="mt-2">
               {loading ? <Alert variant="info" className="py-1">{t('loading_data_kiva_ellipsis')}</Alert> : null}
-              {!loading && lenderId ? (
+              {!loading && lenderId && refused ? (
+                <div className="text-muted" style={{ fontSize: 13 }}>
+                  {tx('portfolio_not_returned', {
+                    retry: (
+                      <button type="button" className="kl-link-button" onClick={retryPortfolioReads}>
+                        {t('try_again')}
+                      </button>
+                    ),
+                  })}
+                </div>
+              ) : null}
+              {!loading && lenderId && !refused ? (
                 <div>
                   <span style={{ fontSize: 13 }}>
                     {t('matching_count_loans_these_category', {

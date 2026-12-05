@@ -407,6 +407,21 @@ describe('a chart on its way', () => {
     expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('268px')
   })
 
+  it('holds at least the room it drew, whatever another tab remembers meanwhile', async () => {
+    localStorage.setItem('kl_your_lending_shapes', JSON.stringify({ region: { rows: 3, cut: false } }))
+    const result = await recordedResult('region')
+    let answer: (r: unknown) => void = () => {}
+    useCriteriaStore.setState({ fetchBalancerData: vi.fn(() => new Promise((resolve) => (answer = resolve))) } as never)
+    const { container } = render(<SliceChart sliceBy="region" label="region" />)
+    await act(async () => answer(result))
+    await settle()
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('216px')
+    // Another tab saves a smaller shape; this chart reloads and keeps the 8 rows it drew.
+    localStorage.setItem('kl_your_lending_shapes', JSON.stringify({ region: { rows: 3, cut: false } }))
+    act(() => useUtilsStore.setState({ lenderId: 'otherlender' }))
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('216px')
+  })
+
   it('keeps the room it held when the figures fail or are empty', async () => {
     for (const answer of [Promise.reject(new Error('HTTP 502')), Promise.resolve({ slices: [], total_sum: 0 })]) {
       answer.catch(() => {})

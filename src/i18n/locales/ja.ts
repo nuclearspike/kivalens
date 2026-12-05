@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': '{which}によるポートフォリオの均等化を、Kivaのポートフォリオから適用しています。',
   'balancing_reading': '{which}によるポートフォリオの均等化：Kivaからポートフォリオを読み込んでいます…',
   'balancing_not_read': 'ポートフォリオの均等化はオンですが適用されていません：Kivaからポートフォリオが返されませんでした。{retry}',
+  'portfolio_not_returned': 'Kivaからポートフォリオが返されませんでした。{retry}',
   'lender_notice_balancing': '{which}によるポートフォリオの均等化にはKivaの貸し手IDが必要です。設定されるまで、この検索には適用されません。',
   'lender_notice_balancing_and_exclude': '{which}によるポートフォリオの均等化と「{exclude}」にはKivaの貸し手IDが必要です。設定されるまで、どちらもこの検索には適用されません。',
   'exclude_needs_lender_id': 'ご自身のローンはまだ除外されていません。{set}',

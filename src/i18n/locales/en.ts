@@ -928,6 +928,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'Portfolio balancing by {which} is applied from your Kiva portfolio.',
   'balancing_reading': 'Portfolio balancing by {which}: reading your portfolio from Kiva…',
   'balancing_not_read': 'Portfolio balancing is on but not applied: Kiva didn’t return your portfolio. {retry}',
+  'portfolio_not_returned': 'Kiva didn’t return your portfolio. {retry}',
   'lender_notice_balancing': 'Portfolio balancing by {which} needs your Kiva lender ID, so it isn\'t applied to this search yet.',
   'lender_notice_balancing_and_exclude': 'Portfolio balancing by {which} and “{exclude}” need your Kiva lender ID, so neither is applied to this search yet.',
   'exclude_needs_lender_id': 'Your own loans aren\'t left out yet. {set}',

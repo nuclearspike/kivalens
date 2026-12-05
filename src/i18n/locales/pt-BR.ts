@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'O balanceamento de carteira por {which} está aplicado a partir da sua carteira na Kiva.',
   'balancing_reading': 'Balanceamento de carteira por {which}: lendo sua carteira na Kiva…',
   'balancing_not_read': 'O balanceamento de carteira está ativado, mas não aplicado: a Kiva não retornou sua carteira. {retry}',
+  'portfolio_not_returned': 'A Kiva não retornou sua carteira. {retry}',
   'lender_notice_balancing': 'O balanceamento de carteira por {which} precisa do seu ID de credor na Kiva, por isso ainda não é aplicado a esta busca.',
   'lender_notice_balancing_and_exclude': 'O balanceamento de carteira por {which} e “{exclude}” precisam do seu ID de credor na Kiva, por isso nenhum dos dois é aplicado ainda a esta busca.',
   'exclude_needs_lender_id': 'Seus próprios empréstimos ainda não são excluídos. {set}',

@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'Portefeuilleverdeling op {which} wordt toegepast vanuit uw Kiva-portefeuille.',
   'balancing_reading': 'Portefeuilleverdeling op {which}: uw portefeuille wordt bij Kiva gelezen…',
   'balancing_not_read': 'Portefeuilleverdeling staat aan maar wordt niet toegepast: Kiva gaf uw portefeuille niet terug. {retry}',
+  'portfolio_not_returned': 'Kiva gaf uw portefeuille niet terug. {retry}',
   'lender_notice_balancing': 'Portefeuilleverdeling op {which} heeft uw Kiva-uitlener-ID nodig en wordt daarom nog niet op deze zoekopdracht toegepast.',
   'lender_notice_balancing_and_exclude': 'Portefeuilleverdeling op {which} en ‘{exclude}’ hebben uw Kiva-uitlener-ID nodig; daarom wordt geen van beide al op deze zoekopdracht toegepast.',
   'exclude_needs_lender_id': 'Uw eigen leningen worden nog niet weggelaten. {set}',

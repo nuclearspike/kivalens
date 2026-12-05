@@ -5,7 +5,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import { PortfolioCriteriaPanel } from './CriteriaTabs'
-import { useCriteriaStore, useUtilsStore } from '../stores'
+import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import type { Criteria } from '../types'
 
 // A Portfolio-tab balancer row works its list out from the lender's portfolio. The
@@ -104,6 +104,30 @@ describe('a Portfolio-tab balancer row', () => {
     await settle()
     expect(container.textContent).not.toMatch(/Kenya/)
     expect(container.textContent).not.toMatch(/Last updated/)
+  })
+
+  it('says when Kiva would not return the portfolio, and reads it again on Try again, here or under the count', async () => {
+    let refuse = true
+    const fetchBalancerData = vi.fn(async () => {
+      if (refuse) throw new Error('HTTP 502')
+      return { slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2 }
+    })
+    useCriteriaStore.setState({ fetchBalancerData } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const { container, getByRole } = renderRow(vi.fn())
+    await settle()
+    expect(container.textContent).toMatch(/Kiva didn’t return your portfolio/)
+    expect(container.textContent).not.toMatch(/Matching/)
+    refuse = false
+    await act(async () => getByRole('button', { name: 'Try again' }).click())
+    await settle()
+    expect(fetchBalancerData).toHaveBeenCalledTimes(2)
+    expect(container.textContent).toMatch(/Kenya/)
+    expect(container.textContent).not.toMatch(/didn’t return/)
+    // The Try again under the result count (the same store action) reads the row again too.
+    await act(async () => useLoanStore.getState().retryPortfolioReads())
+    await settle()
+    expect(fetchBalancerData).toHaveBeenCalledTimes(3)
   })
 
   it('says nothing about matching loans without a lender ID, since no portfolio was read', async () => {

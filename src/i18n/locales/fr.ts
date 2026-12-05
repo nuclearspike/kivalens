@@ -925,6 +925,7 @@ const catalog: Record<string, string> = {
   'balancing_applied': 'L’équilibrage du portefeuille par {which} est appliqué à partir de votre portefeuille Kiva.',
   'balancing_reading': 'Équilibrage du portefeuille par {which} : lecture de votre portefeuille sur Kiva…',
   'balancing_not_read': 'L’équilibrage du portefeuille est activé mais pas appliqué : Kiva n’a pas renvoyé votre portefeuille. {retry}',
+  'portfolio_not_returned': 'Kiva n’a pas renvoyé votre portefeuille. {retry}',
   'lender_notice_balancing': 'L’équilibrage du portefeuille par {which} a besoin de votre identifiant de prêteur Kiva : il n’est donc pas encore appliqué à cette recherche.',
   'lender_notice_balancing_and_exclude': 'L’équilibrage du portefeuille par {which} et « {exclude} » ont besoin de votre identifiant de prêteur Kiva : ni l’un ni l’autre n’est encore appliqué à cette recherche.',
   'exclude_needs_lender_id': 'Vos propres prêts ne sont pas encore exclus. {set}',
