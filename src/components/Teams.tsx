@@ -18,7 +18,7 @@ import { useI18n, type Locale } from '../i18n'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { useMountedRef } from '../lib/useMountedRef'
 import { listNames } from '../lib/listNames'
-import { teamGraphSeries, UnreadableTeamGraph, type TeamGraphAnswer } from '../lib/teamGraphSeries'
+import { teamGraphSeries, UnreadableTeamGraph, type TeamGraphAnswer, type TeamGraphSeries } from '../lib/teamGraphSeries'
 
 interface Team {
   id: number
@@ -26,7 +26,7 @@ interface Team {
 }
 
 type GraphType = 'team_new_users' | 'team_loan_count'
-type TeamSeriesMap = Record<number, Array<[number, number]>>
+type TeamSeriesMap = Record<number, TeamGraphSeries>
 
 const SERIES_COLORS = [
   '#2c8c5e',
@@ -66,6 +66,8 @@ export default function Teams() {
     if (reloadAfterLenderSet.current && lenderId) location.reload()
   }, [lenderId])
   const lenderDataVersion = useUtilsStore((s) => s.lenderDataVersion)
+  const showRaw = useUtilsStore((s) => s.teamGraphsRaw)
+  const setShowRaw = useUtilsStore((s) => s.setTeamGraphsRaw)
   const [teams, setTeams] = useState<Team[]>([])
   const [error, setError] = useState('')
   const [loadingTeams, setLoadingTeams] = useState(false)
@@ -140,15 +142,15 @@ export default function Teams() {
         .get('getGraphData', { graphName: graphType, id: teamId })
         .then((answer) => teamGraphSeries(answer as TeamGraphAnswer))
         .then(
-          ({ points: sorted, unreadable }) => {
-            if (unreadable) reportProblem('A team graph from Kiva had points whose date or total could not be read; they are left off the graph')
+          (series) => {
+            if (series.unreadable) reportProblem('A team graph from Kiva had points whose date or total could not be read; they are left off the graph')
             if (!mounted.current) return
             setGraphErrors((errors) => ({ ...errors, [graphType]: null }))
             setTeamData((prev) => ({
               ...prev,
               [graphType]: {
                 ...prev[graphType],
-                [teamId]: sorted,
+                [teamId]: series,
               },
             }))
           },
@@ -181,14 +183,14 @@ export default function Teams() {
   const chartData = useMemo(() => {
     const ids = Array.from(checkedTeamIds)
     if (!ids.length) return []
+    const line = (teamId: number) => {
+      const series = teamData[graphType][teamId]
+      return (showRaw ? series?.raw : series?.points) ?? []
+    }
 
-    const xValues = Array.from(
-      new Set(
-        ids.flatMap((teamId) => (teamData[graphType][teamId] ?? []).map(([x]) => x)),
-      ),
-    ).sort((a, b) => a - b)
+    const xValues = Array.from(new Set(ids.flatMap((teamId) => line(teamId).map(([x]) => x)))).sort((a, b) => a - b)
 
-    const totals = new Map(ids.map((teamId) => [teamId, new Map(teamData[graphType][teamId] ?? [])]))
+    const totals = new Map(ids.map((teamId) => [teamId, new Map(line(teamId))]))
     return xValues.map((x) => {
       const row: Record<string, number | string> = {
         x,
@@ -203,14 +205,27 @@ export default function Teams() {
       })
       return row
     })
-  }, [checkedTeamIds, graphType, teamData, teams, locale])
+  }, [checkedTeamIds, graphType, teamData, teams, locale, showRaw])
+
+  // How many of the drawn teams' readings Kiva totalled out of date order, of how many it sent.
+  const readings = useMemo(() => {
+    let recounted = 0
+    let total = 0
+    checkedTeamIds.forEach((teamId) => {
+      const series = teamData[graphType][teamId]
+      if (!series) return
+      recounted += series.recounted
+      total += series.raw.length
+    })
+    return { recounted, total }
+  }, [checkedTeamIds, graphType, teamData])
 
   // Checked teams whose graph Kiva answered with no points: named, so their missing line is not taken for
   // a graph still loading.
   const teamsWithoutFigures = useMemo(
     () =>
       Array.from(checkedTeamIds)
-        .filter((teamId) => teamData[graphType][teamId]?.length === 0)
+        .filter((teamId) => teamData[graphType][teamId]?.points.length === 0)
         .map((teamId) => teams.find((t) => t.id === teamId)?.name)
         .filter((name): name is string => !!name),
     [checkedTeamIds, graphType, teamData, teams],
@@ -339,6 +354,25 @@ export default function Teams() {
           ) : null}
           {teamsWithoutFigures.length > 0 ? (
             <p className="text-muted">{t('team_graph_no_figures', { teams: listNames(locale, teamsWithoutFigures) })}</p>
+          ) : null}
+          {chartData.length > 0 ? (
+            <div className="d-flex flex-wrap align-items-center gap-2 small">
+              <span className="text-muted">
+                {readings.recounted === 0
+                  ? t('team_graph_totals_in_order')
+                  : showRaw
+                    ? t('team_graph_showing_raw', { count: number(readings.recounted), total: number(readings.total) })
+                    : t('team_graph_recounted', { count: number(readings.recounted), total: number(readings.total) })}
+              </span>
+              <Form.Check
+                type="switch"
+                className="mb-0"
+                label={t('team_graph_show_raw')}
+                checked={showRaw}
+                disabled={readings.recounted === 0}
+                onChange={(e) => setShowRaw(e.currentTarget.checked)}
+              />
+            </div>
           ) : null}
           {graphType === 'team_new_users' && chartData.length > 0 ? (
             <p className="text-muted small mb-0">{t('team_graph_membership_note')}</p>

@@ -43,6 +43,8 @@ export interface UtilsState {
   aiWidgetDisabled: boolean
   /** Sticky sort for criteria multi-select dropdowns: alphabetical or by count. */
   criteriaSortMode: 'abc' | 'count'
+  /** Sticky: the Teams graphs draw Kiva's totals as sent instead of totalled in date order. */
+  teamGraphsRaw: boolean
   /** Server global switch (ASK_KIVALENS_ENABLED + key present); null until checked. */
   aiServerEnabled: boolean | null
   /** AI spotlight: point a bouncing arrow + callout at a UI element (by data-aikl). */
@@ -64,6 +66,7 @@ export interface UtilsActions {
   consumeAskKlSeed: () => string | null
   setAiWidgetDisabled: (disabled: boolean) => void
   setCriteriaSortMode: (mode: 'abc' | 'count') => void
+  setTeamGraphsRaw: (raw: boolean) => void
   setAiServerEnabled: (enabled: boolean) => void
   showCallout: (target: string, message: string) => void
   clearCallout: () => void
@@ -97,6 +100,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       askKlSeed: null,
       aiWidgetDisabled: false,
       criteriaSortMode: 'abc',
+      teamGraphsRaw: false,
       aiServerEnabled: null,
       aiCallout: null,
       aiCriteriaTab: null,
@@ -189,6 +193,12 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         })
       },
 
+      setTeamGraphsRaw: (raw: boolean) => {
+        set((state) => {
+          state.teamGraphsRaw = raw
+        })
+      },
+
       setAiServerEnabled: (enabled: boolean) => {
         set((state) => {
           state.aiServerEnabled = enabled
@@ -266,6 +276,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         lenderId: state.lenderId,
         aiWidgetDisabled: state.aiWidgetDisabled,
         criteriaSortMode: state.criteriaSortMode,
+        teamGraphsRaw: state.teamGraphsRaw,
       }),
       merge: (persisted, current) => ({
         ...current,

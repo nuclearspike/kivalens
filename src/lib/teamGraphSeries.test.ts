@@ -30,6 +30,13 @@ describe('a Membership graph from Kiva, whose points come out of date order', ()
     expect(new Date(points[0][0]).toISOString().slice(0, 10)).toBe('2008-08-30')
   })
 
+  it("keeps Kiva's totals as sent for the raw line, and counts every one the date order changes", () => {
+    const { raw, recounted } = teamGraphSeries(fsm)
+    expect(raw).toEqual(fsm.graphData.map(([x, y]) => [Number(x), y]).sort((a, b) => a[0] - b[0]))
+    expect(falls(raw)).toBe(397)
+    expect(recounted).toBe(792)
+  })
+
   // Kiva's teams API, read the same day, dates 84 of the team's members by the end of 2008, about 1,100 by the end of
   // 2012 and 2,379 in all, and leaves 225 undated: scaled up for those, about 92, 1,205 and 2,604. Plotting
   // Kiva's totals by date said 723 at the end of 2008; their running maximum said 1,383.
@@ -77,15 +84,18 @@ describe('a real change in what Kiva counts is kept as Kiva counts it', () => {
 })
 
 describe('a Loan Count graph, whose points Kiva sends in date order', () => {
-  it('is drawn exactly as Kiva sent it', () => {
+  it('is drawn exactly as Kiva sent it, and nothing is recounted', () => {
     const loans = answer('kiva-graphdata-team.json')
-    expect(teamGraphSeries(loans).points).toEqual(loans.graphData.map(([x, y]) => [Number(x), y]))
+    const series = teamGraphSeries(loans)
+    expect(series.points).toEqual(loans.graphData.map(([x, y]) => [Number(x), y]))
+    expect(series.raw).toEqual(series.points)
+    expect(series.recounted).toBe(0)
   })
 })
 
 describe('what Kiva sends that is not a list of readable points', () => {
   it('a team Kiva has no figures for: no points, and nothing unreadable', () => {
-    expect(teamGraphSeries(answer('kiva-graphdata-team-empty.json'))).toEqual({ points: [], unreadable: 0 })
+    expect(teamGraphSeries(answer('kiva-graphdata-team-empty.json'))).toEqual({ points: [], raw: [], recounted: 0, unreadable: 0 })
   })
 
   // Not an answer Kiva has been seen to send for a team graph: any answer without the list is a failed read.
@@ -97,12 +107,12 @@ describe('what Kiva sends that is not a list of readable points', () => {
 
   it('a point without a readable total: its members are counted on the next point Kiva sent', () => {
     const series = teamGraphSeries({ graphData: [['1000', 2], ['3000', 'n/a'], ['2000', 5]] })
-    expect(series).toEqual({ points: [[1000, 2], [2000, 5]], unreadable: 1 })
+    expect(series).toEqual({ points: [[1000, 2], [2000, 5]], raw: [[1000, 2], [2000, 5]], recounted: 0, unreadable: 1 })
   })
 
   it('a point without a readable date: left off, and no other point takes its members', () => {
     const series = teamGraphSeries({ graphData: [['1000', 2], ['soon', 4], ['2000', 5]] })
-    expect(series).toEqual({ points: [[1000, 2], [2000, 3]], unreadable: 1 })
+    expect(series).toEqual({ points: [[1000, 2], [2000, 3]], raw: [[1000, 2], [2000, 5]], recounted: 1, unreadable: 1 })
   })
 
   it('two points on the same moment are one point with both points’ members', () => {

@@ -13,7 +13,7 @@ import { recorded } from '../test/upstream'
 
 afterEach(() => {
   cleanup()
-  useUtilsStore.setState({ lenderModalOpen: false })
+  useUtilsStore.setState({ lenderModalOpen: false, teamGraphsRaw: false })
   vi.restoreAllMocks()
   delete (globalThis as { reportError?: unknown }).reportError
 })
@@ -227,6 +227,30 @@ describe('Teams graphs drawn from what Kiva sends', () => {
     fireEvent.click(screen.getByLabelText(en.loan_count))
     await waitFor(() => expect(req.kiva.ajax.get).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByText(en.team_graph_membership_note)).toBeNull())
+  })
+
+  it("draws the line totalled in date order, says how many of Kiva's totals that changes, and offers Kiva's raw totals, remembered", async () => {
+    collect()
+    vi.spyOn(LenderTeams.prototype, 'start').mockResolvedValue([{ id: 191, name: 'Church of the Flying Spaghetti Monster' }] as never)
+    vi.spyOn(req.kiva.ajax, 'get')
+      .mockResolvedValueOnce(answerOf('kiva-graphdata-team-members-191.json'))
+      .mockResolvedValueOnce(answerOf('kiva-graphdata-team.json'))
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    render(<Teams />)
+    fireEvent.click(await screen.findByLabelText('Church of the Flying Spaghetti Monster'))
+    const counts = { count: '792', total: '792' }
+    const fill = (text: string) => text.replace('{count}', counts.count).replace('{total}', counts.total)
+    expect(await screen.findByText(fill(en.team_graph_recounted))).toBeInTheDocument()
+    const raw = screen.getByLabelText(en.team_graph_show_raw)
+    expect(raw).not.toBeChecked()
+    fireEvent.click(raw)
+    expect(screen.getByText(fill(en.team_graph_showing_raw))).toBeInTheDocument()
+    expect(useUtilsStore.getState().teamGraphsRaw).toBe(true)
+    expect(JSON.parse(localStorage.getItem('kivalens-utils') ?? '{}').state?.teamGraphsRaw).toBe(true)
+    // Loan Count arrives in date order: nothing to recount, so the switch says so and cannot change the line.
+    fireEvent.click(screen.getByLabelText(en.loan_count))
+    expect(await screen.findByText(en.team_graph_totals_in_order)).toBeInTheDocument()
+    expect(screen.getByLabelText(en.team_graph_show_raw)).toBeDisabled()
   })
 
   it('a team Kiva has no figures for is named, not left loading', async () => {

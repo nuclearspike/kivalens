@@ -12,8 +12,12 @@ export class UnreadableTeamGraph extends Error {
 }
 
 export interface TeamGraphSeries {
-  /** [date, total] in date order, one point per date. */
+  /** [date, total] in date order, one point per date, totalled in date order. */
   points: Array<[number, number]>
+  /** Kiva's readable points as sent, totals unchanged, in date order: the raw line. */
+  raw: Array<[number, number]>
+  /** Readings whose total, as Kiva sent it, differs from the total at its date in `points`. */
+  recounted: number
   /** Points Kiva sent whose date or total could not be read; none of them is in `points`. */
   unreadable: number
 }
@@ -39,17 +43,20 @@ const readTotal = (value: unknown): number | null => {
  * order. Points already in date order come out as Kiva sent them, and a fall in Kiva's own order stays a fall
  * on its date.
  *
+ * Kiva's totals as sent are kept too (`raw`), for a lender who wants to see what Kiva sends.
+ *
  * This does not keep a running maximum or drop the low points. Either way, Kiva's totals stay on the wrong
  * dates: a running maximum puts members on the team years before they joined, and dropping points loses
  * their members.
  */
 export function teamGraphSeries(answer: TeamGraphAnswer | null | undefined): TeamGraphSeries {
   if (!Array.isArray(answer?.graphData)) throw new UnreadableTeamGraph()
-  const raw = answer.graphData as unknown[]
+  const listed = answer.graphData as unknown[]
   const additions: Array<[number, number]> = []
+  const sent: Array<[number, number]> = []
   let unreadable = 0
   let before = 0
-  for (const point of raw) {
+  for (const point of listed) {
     const date = Array.isArray(point) ? readDate(point[0]) : null
     const total = Array.isArray(point) ? readTotal(point[1]) : null
     if (total === null) {
@@ -66,6 +73,7 @@ export function teamGraphSeries(answer: TeamGraphAnswer | null | undefined): Tea
       continue
     }
     additions.push([date, total - before])
+    sent.push([date, total])
     before = total
   }
   additions.sort((a, b) => a[0] - b[0])
@@ -76,5 +84,8 @@ export function teamGraphSeries(answer: TeamGraphAnswer | null | undefined): Tea
     if (points.length && points[points.length - 1][0] === date) points[points.length - 1][1] = total
     else points.push([date, total])
   }
-  return { points, unreadable }
+  const totalAt = new Map(points)
+  const recounted = sent.filter(([date, total]) => totalAt.get(date) !== total).length
+  const raw = sent.map(([date, total]) => [date, total] as [number, number]).sort((a, b) => a[0] - b[0])
+  return { points, raw, recounted, unreadable }
 }
