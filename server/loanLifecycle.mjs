@@ -1,3 +1,5 @@
+import { closedAtKiva, forgetLoans } from './translations.mjs'
+
 // Fundraising is a cache membership rule, not the complete lifecycle of a loan.
 // Closed borrower content is returned from Kiva per request, never archived here.
 export const RECENTLY_FUNDED_TTL_MS = 3 * 60 * 60_000
@@ -58,7 +60,7 @@ async function lookupBatch(state, ids, processLoan, deadline) {
   if (state.loanDetailRequests.size >= MAX_IN_FLIGHT_BATCHES || Date.now() >= deadline)
     throw new Error('lookup_busy')
 
-  const request = (async () => {
+  async function askKiva() {
     const response = await fetch(`https://api.kivaws.org/v1/loans/${key}.json?app_id=org.kiva.kivalens`, {
       headers: KIVA_HEADERS,
       signal: AbortSignal.timeout(Math.max(1, Math.min(8000, deadline - Date.now()))),
@@ -85,6 +87,13 @@ async function lookupBatch(state, ids, processLoan, deadline) {
       return shape(processLoan(raw), 'kiva', checkedAt,
         ['fundraising', 'funded', 'expired'].includes(raw.status) ? undefined : 'unknown_status')
     })
+  }
+  const request = (async () => {
+    const loans = await askKiva()
+    // A loan Kiva reports closed keeps no translations (translations.mjs).
+    const closed = loans.filter(closedAtKiva).map(loan => loan.id)
+    if (closed.length) void forgetLoans(closed, { closed: true })
+    return loans
   })()
   state.loanDetailRequests.set(key, request)
   try { return await request }

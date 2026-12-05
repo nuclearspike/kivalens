@@ -28,6 +28,7 @@ import { appliedPortfolio, filterLoans, needsAplusData } from './loanFilter.mjs'
 import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
 import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLifecycle.mjs'
+import { sweepOnTimer, sweepTranslations } from './translations.mjs'
 import { criteriaFromParams } from './criteriaUrl.mjs'
 import { DEFAULT_FEED_NAME, RSS_RESULT_CAP } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
@@ -42,6 +43,12 @@ const KL_PAGE_SPLITS = 4
 // Re-download + re-batch like the original master (which re-searched Kiva
 // every 5 min and re-packaged every 60s). One combined cycle is plenty.
 export const REFRESH_INTERVAL_MS = 10 * 60_000
+/**
+ * How recent the last published batch must be for the translation sweep to trust
+ * it rather than ask Kiva: three refreshes, so one slow or failed refresh does not
+ * send the sweep to Kiva, and a run of them does.
+ */
+const TRANSLATION_SWEEP_FRESH_MS = 3 * REFRESH_INTERVAL_MS
 const RETAINED_BATCHES = 2
 const RSS_READY_TIMEOUT_MS = 25_000
 const KIVA_API = 'https://api.kivaws.org/v1'
@@ -209,7 +216,8 @@ export function carryOver(previous, listed) {
  * A detail that cannot be processed costs only its own loan, and is believed
  * where it says the loan has closed.
  * Returns the kept { loan, keywords }, how many were processed at all, how many
- * of those were carried over, and how many were left out for want of details.
+ * of those were carried over, and how many were left out for want of details
+ * (withheld, and their ids: Kiva lists them as raising money all the same).
  */
 export function processListed(searchLoans, details, previous = () => undefined) {
   const byId = new Map(details.map((d) => [d.id, d]))
@@ -217,6 +225,7 @@ export function processListed(searchLoans, details, previous = () => undefined) 
   let processed = 0
   let carried = 0
   let withheld = 0
+  const withheldIds = []
   const standIn = (searchLoan) => {
     try {
       return carryOver(previous(searchLoan.id), searchLoan)
@@ -255,13 +264,14 @@ export function processListed(searchLoans, details, previous = () => undefined) 
     }
     if (!p) {
       withheld++
+      withheldIds.push(searchLoan.id)
       continue
     }
     processed++
     if (stoodIn) carried++
     if (p.loan.status === 'fundraising' && p.loan.funded_amount < p.loan.loan_amount) kept.push(p)
   }
-  return { kept, processed, carried, withheld }
+  return { kept, processed, carried, withheld, withheldIds }
 }
 
 async function fetchAllSearchLoans(state, log) {
@@ -367,6 +377,7 @@ async function fetchAndProcess(state, listing, missingIds, log) {
   let detailed = 0
   let carried = 0
   let withheld = 0
+  const withheldIds = []
   let retriesLeft = DETAIL_RETRIES_PER_REFRESH
 
   // The previous batch's loans by id, read only when a loan's details have not
@@ -422,6 +433,7 @@ async function fetchAndProcess(state, listing, missingIds, log) {
           processed += r.processed
           carried += r.carried
           withheld += r.withheld
+          withheldIds.push(...r.withheldIds)
         }
         completed++
         if (completed % 10 === 0 || completed === batches.length) {
@@ -438,7 +450,7 @@ async function fetchAndProcess(state, listing, missingIds, log) {
   await Promise.all(workers)
   if (failed) throw failure
   checkStopped(state)
-  return { kept: results.filter(Boolean).flat(), processed, detailed, carried, withheld }
+  return { kept: results.filter(Boolean).flat(), processed, detailed, carried, withheld, withheldIds }
 }
 
 async function fetchAllPartners(state, log) {
@@ -999,13 +1011,14 @@ export async function prepareData(state, log = console.log) {
 
     log(`[mem] refresh start rss=${memMB()}MB heapUsed=${heapMB()}MB`)
     log('Fetching loans from search...')
+    const listedAt = Date.now()
     let searchLoans = await fetchAllSearchLoans(state, log)
     log(`Found ${searchLoans.length} fundraising loans`)
 
     log('Fetching and processing full loan details...')
     const listedIds = new Set(searchLoans.map((loan) => loan.id))
     const missingIds = state.allLoans.filter((loan) => !listedIds.has(loan.id)).map((loan) => loan.id)
-    let { kept: fundable, processed, detailed, carried, withheld } = await fetchAndProcess(state, searchLoans, missingIds, log)
+    let { kept: fundable, processed, detailed, carried, withheld, withheldIds } = await fetchAndProcess(state, searchLoans, missingIds, log)
     searchLoans = null
     log(`Fetched details for ${detailed} loans`)
     if (carried || withheld) {
@@ -1088,6 +1101,13 @@ export async function prepareData(state, log = console.log) {
     state.filterableLoans = true
     state.warmDetails = null
     state.liveStaged = false
+    // The loans raising money as of this batch, those whose details did not arrive
+    // included (Kiva lists them all the same): any other loan's translations go now
+    // (translations.mjs). Not awaited, and it never throws.
+    state.fundraisingIds = new Set([...state.allLoans.map((l) => l.id), ...withheldIds])
+    state.fundraisingAt = Date.now()
+    state.fundraisingListedAt = listedAt
+    void sweepTranslations(state.fundraisingIds, log, listedAt)
     if (!state.rssReady) {
       state.rssReady = true
       state.resolveRssReady()
@@ -1247,6 +1267,17 @@ export function startRefresh(state, log = console.log) {
   const cleanup = upkeep('Lender cache cleanup', () => cleanupLenderCache(log))
   cleanup()
   every(LENDER_CLEANUP_INTERVAL_MS, cleanup)
+  // Translations of loans no longer raising money, in case a publish's sweep was
+  // missed or no batch has been published lately (translations.mjs sweepOnTimer).
+  every(
+    REFRESH_INTERVAL_MS,
+    upkeep('Translation sweep', () =>
+      sweepOnTimer(state, (ids) => resolveLoanDetails(state, ids, (raw) => processLoan(raw).loan, true), {
+        freshMs: TRANSLATION_SWEEP_FRESH_MS,
+        log,
+      }),
+    ),
+  )
   // Periodic memory breakdown so we can see WHAT holds RSS (heapTotal over-commit
   // that --max-old-space-size can bind, vs. external/buffer memory it can't).
   every(60_000, () => {

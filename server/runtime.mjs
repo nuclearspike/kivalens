@@ -10,6 +10,9 @@
  *              refresh finishes. Node: Redis (klCache.mjs). Cloudflare: R2.
  *   usage      the Ask KivaLens spend counter and conversation log. Node: Redis
  *              (redisUsage.mjs). Cloudflare: SQLite.
+ *   translations  loan stories translated for readers, shared by every process
+ *              that serves them (translations.mjs says how they are kept and
+ *              when they go). Node: Redis (redisTranslations.mjs).
  *
  * Every part defaults to memory, so tests and a bare import work without setup,
  * and the server modules never import a host's storage themselves: the Worker
@@ -99,7 +102,90 @@ export function memoryUsage() {
   }
 }
 
-let parts = { cache: memoryCache(), snapshots: noSnapshots, usage: memoryUsage() }
+/**
+ * Translations in memory for the life of the process: one process's own store,
+ * and what the Node server falls back to while Redis is unreachable. The rules
+ * are the shared store's (redisTranslations.mjs), so either behaves the same:
+ *   - an entry is { hash, text, sourceAt }: sourceAt is when the English it was
+ *     made from was read, and an entry made from an older reading never replaces
+ *     one made from a newer (put answers false);
+ *   - forget(ids, closedForMs) deletes every language of those loans and, given a
+ *     time, refuses new entries for them that long: a translation that was under
+ *     way when Kiva reported the loan closed is not kept;
+ *   - an entry goes at its keepUntil; past maxEntries the oldest written go first.
+ * A claim is one process's right to make a translation that others wait for.
+ */
+export function memoryTranslations() {
+  const loans = new Map() // loanId -> Map(lang -> { hash, text, sourceAt, keepUntil, at, seq })
+  const closed = new Map() // loanId -> until
+  const claims = new Map() // slot -> { token, until }
+  const counts = new Map() // bucket -> { n, until }
+  let seq = 0 // orders writes made in the same millisecond, oldest first
+  const live = (until) => until > Date.now()
+  const entries = () => [...loans].flatMap(([loanId, langs]) => [...langs].map(([lang, e]) => ({ loanId, lang, e })))
+  const drop = (loanId, lang) => {
+    loans.get(loanId)?.delete(lang)
+    if (!loans.get(loanId)?.size) loans.delete(loanId)
+  }
+  const prune = () => {
+    for (const { loanId, lang, e } of entries()) if (!live(e.keepUntil)) drop(loanId, lang)
+  }
+  return {
+    async get(loanId, lang) {
+      const e = loans.get(loanId)?.get(lang)
+      if (!e || !live(e.keepUntil)) return null
+      return { hash: e.hash, text: e.text, sourceAt: e.sourceAt }
+    },
+    async put(loanId, lang, { hash, text, sourceAt = 0 }, keepUntil, maxEntries) {
+      if (live(closed.get(loanId) ?? 0)) return false
+      const held = loans.get(loanId)?.get(lang)
+      if (held && live(held.keepUntil) && held.sourceAt > sourceAt) return false
+      if (!loans.has(loanId)) loans.set(loanId, new Map())
+      loans.get(loanId).set(lang, { hash, text, sourceAt, keepUntil, at: Date.now(), seq: ++seq })
+      prune()
+      const all = entries().sort((a, b) => a.e.seq - b.e.seq)
+      for (const { loanId: id, lang: l } of all.slice(0, Math.max(0, all.length - maxEntries))) drop(id, l)
+      return true
+    },
+    async forget(loanIds, closedForMs = 0) {
+      let n = 0
+      for (const id of loanIds) {
+        if (loans.delete(id)) n++
+        if (closedForMs > 0) closed.set(id, Date.now() + closedForMs)
+      }
+      return n
+    },
+    async loanIds(writtenBefore = Infinity) {
+      prune()
+      return [...loans].filter(([, langs]) => [...langs.values()].some((e) => e.at < writtenBefore)).map(([id]) => id)
+    },
+    async claim(slot, ms) {
+      const held = claims.get(slot)
+      if (held && live(held.until)) return null
+      const token = `${Date.now()}-${Math.random()}`
+      claims.set(slot, { token, until: Date.now() + ms })
+      return token
+    },
+    async claimed(slot) {
+      const held = claims.get(slot)
+      return !!held && live(held.until)
+    },
+    async release(slot, token) {
+      if (claims.get(slot)?.token === token) claims.delete(slot)
+    },
+    async count(bucket, windowMs) {
+      const c = counts.get(bucket)
+      if (!c || !live(c.until)) {
+        counts.set(bucket, { n: 1, until: Date.now() + windowMs })
+        for (const [b, old] of counts) if (!live(old.until)) counts.delete(b)
+        return 1
+      }
+      return ++c.n
+    },
+  }
+}
+
+let parts = { cache: memoryCache(), snapshots: noSnapshots, usage: memoryUsage(), translations: memoryTranslations() }
 
 /** Set by the host once, at startup, before the server does any work. */
 export function configureRuntime(overrides) {
@@ -108,7 +194,7 @@ export function configureRuntime(overrides) {
 
 /** Test support: back to memory for everything. */
 export function resetRuntime() {
-  parts = { cache: memoryCache(), snapshots: noSnapshots, usage: memoryUsage() }
+  parts = { cache: memoryCache(), snapshots: noSnapshots, usage: memoryUsage(), translations: memoryTranslations() }
 }
 
 // Every call through a facade returns a promise, whatever the store does: one
@@ -133,4 +219,15 @@ export const usage = {
   claimDigest: async (day) => parts.usage.claimDigest(day),
   clearThrough: async (day) => parts.usage.clearThrough(day),
   recent: async (n) => parts.usage.recent(n),
+}
+
+export const translations = {
+  get: async (loanId, lang) => parts.translations.get(loanId, lang),
+  put: async (loanId, lang, entry, keepUntil, maxEntries) => parts.translations.put(loanId, lang, entry, keepUntil, maxEntries),
+  forget: async (loanIds, closedForMs) => parts.translations.forget(loanIds, closedForMs),
+  loanIds: async (writtenBefore) => parts.translations.loanIds(writtenBefore),
+  claim: async (slot, ms) => parts.translations.claim(slot, ms),
+  claimed: async (slot) => parts.translations.claimed(slot),
+  release: async (slot, token) => parts.translations.release(slot, token),
+  count: async (bucket, windowMs) => parts.translations.count(bucket, windowMs),
 }

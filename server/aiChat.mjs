@@ -14,14 +14,16 @@ import zlib from 'node:zlib'
 import OpenAI from 'openai'
 import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
-import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache } from './klCore.mjs'
+import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
 import {
   budgetExceeded, addSpend, costOf, estimateInputTokens, estimateOutputTokens, logInteraction, getRecentLogs,
   getMonthlySpend, monthKey, utf8Length, BUDGET_USD,
 } from './aiUsage.mjs'
 import { sendDigestNow } from './digest.mjs'
-import { cache } from './runtime.mjs'
+import { translations as translationStore } from './runtime.mjs'
+import { closedAtKiva, forgetLoans, sharedTranslation, storedTranslation, TranslationFailed, TranslationRefused } from './translations.mjs'
+import { resolveLoanDetails } from './loanLifecycle.mjs'
 import { eventStream, json, readBody, text } from './http.mjs'
 import { KIVA_LEND_AMOUNT, lendAmountFor } from './lendAmount.mjs'
 import crypto from 'node:crypto'
@@ -1839,59 +1841,189 @@ async function handleDigestTest(request) {
 }
 
 // --- translate endpoint -----------------------------------------------------
-// One-shot AI translation of a loan's English description into the UI language.
-// Cached on disk by (lang, sha1(text)) since descriptions are static per loan, so
-// repeat views (and repeat users) never re-spend. Budget-gated like the chat.
+// A loan's English story in the reader's UI language. The route takes a loan and
+// a language, never text: it translates only the story Kiva has for a loan that is
+// raising money, so it cannot be used to translate anything else, and
+// translations.mjs keeps each result for every later reader until the loan closes.
 // Every UI locale except English (translating English into English is a no-op).
 const LANG_NAMES = Object.fromEntries(Object.entries(LOCALE_LANGUAGE).filter(([code]) => code !== 'en'))
-const TRANSLATE_TTL_MS = 365 * 24 * 60 * 60 * 1000
+/** The longest story translated: Kiva's run well under it, and it bounds one call's cost. */
+const MAX_SOURCE_CHARS = 8000
+/**
+ * Per client (the address Heroku's router saw). A lender who opens a loan and asks
+ * for its story asks once; these leave room for paging through many loans while
+ * keeping one client from translating the catalog. Provisional: no limit has been
+ * reached by a real lender yet. Requests count every ask, each of which may check a
+ * loan with Kiva; new translations count only asks that would start one.
+ */
+const TRANSLATE_REQUESTS = { limit: positiveInt(process.env.TRANSLATE_MAX_REQUESTS_PER_10_MIN, 120), windowMs: 10 * 60_000 }
+const TRANSLATE_NEW = { limit: positiveInt(process.env.TRANSLATE_MAX_NEW_PER_HOUR, 30), windowMs: 60 * 60_000 }
 
-async function handleTranslate(request, waitUntil) {
-  const respond = (code, obj) => json(obj, { status: code, headers: { 'Cache-Control': 'no-store' } })
+function positiveInt(value, fallback) {
+  const n = Number(value)
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback
+}
+
+/**
+ * Who is asking, as a short hash: Heroku's router appends the address it accepted
+ * the connection from to X-Forwarded-For, so the last entry is the one a client
+ * cannot write. The hash keeps addresses out of the store.
+ */
+function clientOf(request) {
+  const forwarded = (request.headers.get('x-forwarded-for') || '').split(',').map((s) => s.trim()).filter(Boolean)
+  const address = forwarded.at(-1) || 'local'
+  return crypto.createHash('sha256').update(`kivalens-translate:${address}`).digest('hex').slice(0, 20)
+}
+
+/** Whether this client has asked more than `limit` times in the current window. */
+async function overLimit(client, kind, { limit, windowMs }) {
+  try {
+    const window = Math.floor(Date.now() / windowMs)
+    return (await translationStore.count(`${kind}:${client}:${window}`, windowMs)) > limit
+  } catch {
+    return false // a store that cannot count does not stop a lender
+  }
+}
+
+/** Paragraphs as Kiva writes them: blocks between blank lines, and <p>/<br>/<li> tags. */
+function paragraphsOf(text) {
+  const blocks = text.split(/\n\s*\n/).filter((b) => b.trim()).length
+  const tags = (text.match(/<(p|br|li)\b/gi) || []).length
+  return { blocks, tags }
+}
+
+/**
+ * Makes one translation with the model; throws, storing nothing, for a failed,
+ * cut-off or partial answer. One attempt of at most 25 s: Heroku ends a request
+ * that has sent nothing in 30 s, and a retry the lender would never see would
+ * still be paid for. The lender asks again instead.
+ */
+async function translateWithModel(client, source, langName, waitUntil) {
+  const model = process.env.OPENAI_TRANSLATE_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini'
+  const completion = await client.chat.completions.create(
+    {
+      model,
+      temperature: 0.2,
+      // A ceiling, not an allocation: the longest story allowed (about 2,000 tokens
+      // of English) can take twice that in Japanese or Chinese. max_tokens, as the
+      // borrower-age question sends it: the parameter production's model has answered.
+      max_tokens: 6000,
+      messages: [
+        { role: 'system', content: `You are a professional translator. Translate the user's text into ${langName}. Translate all of it. Keep every paragraph and line break where it is, and any simple HTML tags exactly as they are. Output ONLY the translated text, with no quotes, notes, or commentary.` },
+        { role: 'user', content: source },
+      ],
+    },
+    { timeout: 25_000, maxRetries: 0 },
+  )
+  // Charged whatever the answer: OpenAI bills a cut-off reply too. The write starts
+  // here on every host; it is not awaited, as a slow spend write must not hold a
+  // finished translation. It never rejects (aiUsage), and waitUntil keeps it going
+  // on a host that ends work with the response.
+  const usage = completion.usage || {}
+  const spent = addSpend(costOf(model, usage.prompt_tokens || 0, usage.completion_tokens || 0))
+  waitUntil?.(spent)
+  const choice = completion.choices?.[0]
+  const text = (choice?.message?.content || '').trim()
+  if (choice?.finish_reason !== 'stop') throw new TranslationFailed('translate_failed', `the model stopped before the end (${choice?.finish_reason ?? 'no reason given'})`)
+  if (!text) throw new TranslationFailed('translate_failed', 'the model answered with no text')
+  // A model can stop in the normal way having translated only part of the story.
+  // The story's paragraphs are kept, by instruction, so fewer of them is a part.
+  const want = paragraphsOf(source)
+  const got = paragraphsOf(text)
+  if (got.blocks < want.blocks || got.tags < want.tags)
+    throw new TranslationFailed('translate_failed', `the translation kept ${got.blocks + got.tags} of the story's ${want.blocks + want.tags} paragraphs and breaks`)
+  return text
+}
+
+/** A loan's English story as the lookup returned it, or '' when it has none. */
+function storyOf(loan) {
+  const english = loan?.description?.texts?.en
+  return typeof english === 'string' ? english.trim() : ''
+}
+
+async function handleTranslate(state, request, waitUntil) {
+  const respond = (code, obj, headers = {}) => json(obj, { status: code, headers: { 'Cache-Control': 'no-store', ...headers } })
   if (request.method !== 'POST') return respond(405, { error: 'method_not_allowed' })
-  const body = await readBody(request, MAX_BODY_BYTES)
+  const body = await readBody(request, 4 * 1024)
   if (body.tooLarge) return respond(413, { error: 'too_large' })
   let payload
   try { payload = JSON.parse(body.text || '{}') } catch { return respond(400, { error: 'bad_json' }) }
-  const textIn = typeof payload.text === 'string' ? payload.text.trim() : ''
-  const lang = String(payload.lang || '')
+  const loanId = Number(payload?.loanId)
+  const lang = String(payload?.lang || '')
   // hasOwn, not a bare index: a request for lang '__proto__' must 400, not
   // resolve to Object.prototype and reach the model as "[object Object]".
   const langName = Object.hasOwn(LANG_NAMES, lang) ? LANG_NAMES[lang] : undefined
-  if (!textIn || !langName) return respond(400, { error: 'bad_request' })
-  if (textIn.length > 8000) return respond(413, { error: 'text_too_long' })
+  if (!Number.isSafeInteger(loanId) || loanId < 1 || !langName) return respond(400, { error: 'bad_request' })
+  const who = clientOf(request)
+  const retryLater = (limits) => ({ 'Retry-After': String(Math.ceil(limits.windowMs / 1000)) })
+  if (await overLimit(who, 'req', TRANSLATE_REQUESTS)) return respond(429, { error: 'rate_limited' }, retryLater(TRANSLATE_REQUESTS))
   const client = getClient()
   if (!client) return respond(503, { error: 'not_configured' })
-  const key = `xlate-${lang}-${crypto.createHash('sha1').update(textIn).digest('hex')}`
+
+  // Named by step and reason, never the loan or the reader: one cause, one kind of line.
+  const failed = (line) => console.error(`[translate] failed: ${String(line).split('\n', 1)[0].slice(0, 160)}`)
+  const lookup = async (refresh) => (await resolveLoanDetails(state, [loanId], (raw) => processLoan(raw).loan, refresh))[0]
+  const closed = async (loan) => {
+    // Kiva says it is closed: whatever was kept for it goes now.
+    await forgetLoans([loanId], { closed: true })
+    return respond(409, { error: 'not_fundraising', status: loan.status })
+  }
+
+  // The loan as the published batch holds it, or as Kiva answers for a loan the
+  // batch does not hold (new since, or just closed).
+  let loan
   try {
-    const cached = await cache.get(key, TRANSLATE_TTL_MS)
-    if (cached != null) return respond(200, { translation: cached, cached: true })
-  } catch { /* ignore cache-read errors */ }
-  if (await budgetExceeded()) return respond(429, { error: 'budget_exceeded' })
-  try {
-    const xmodel = process.env.OPENAI_TRANSLATE_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini'
-    const completion = await client.chat.completions.create({
-      model: xmodel,
-      temperature: 0.2,
-      max_tokens: 1500,
-      messages: [
-        { role: 'system', content: `You are a professional translator. Translate the user's text into ${langName}. The text may contain simple HTML tags and line breaks — preserve them exactly. Output ONLY the translated text, with no quotes, notes, or commentary.` },
-        { role: 'user', content: textIn },
-      ],
-    })
-    const translation = (completion.choices?.[0]?.message?.content || '').trim()
-    if (!translation) return respond(502, { error: 'empty_translation' })
-    const usage = completion.usage || {}
-    // Not awaited: a slow spend write must not hold a finished translation. It
-    // never rejects (aiUsage), and waitUntil keeps it going on a host that ends
-    // work with the response.
-    const spent = addSpend(costOf(process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini', usage.prompt_tokens || 0, usage.completion_tokens || 0))
-    waitUntil?.(spent)
-    try { await cache.set(key, translation) } catch { /* ignore cache-write errors */ }
-    return respond(200, { translation })
+    loan = await lookup(false)
   } catch (e) {
-    console.error('translate error:', e?.message || e)
-    return respond(500, { error: 'translate_failed' })
+    failed(`could not check the loan with Kiva: ${e?.message || e}`)
+    return respond(503, { error: 'status_unknown' })
+  }
+  if (closedAtKiva(loan)) return closed(loan)
+  if (loan?.status !== 'fundraising') {
+    failed(`Kiva did not confirm the loan is raising money (${loan?.kl_lookup_error || loan?.status || 'no answer'})`)
+    return respond(503, { error: 'status_unknown' })
+  }
+  const kept = storyOf(loan) && (await storedTranslation(loanId, lang, storyOf(loan)))
+  if (kept) return respond(200, { translation: kept, cached: true })
+
+  // Nothing kept: before anything is paid for, Kiva itself confirms the loan is
+  // still raising money (the batch can be minutes old) and gives the story as it
+  // is now. When Kiva cannot be reached, the batch's word stands: it is Kiva's own
+  // listing, at most a refresh old.
+  if (loan.kl_status_source !== 'kiva') {
+    let fresh
+    try {
+      fresh = await lookup(true)
+    } catch {
+      fresh = null
+    }
+    if (closedAtKiva(fresh)) return closed(fresh)
+    if (fresh?.status === 'fundraising') loan = fresh
+  }
+  const source = storyOf(loan)
+  if (!source) return respond(404, { error: 'no_story' })
+  if (source.length > MAX_SOURCE_CHARS) return respond(413, { error: 'text_too_long' })
+
+  try {
+    const { text, made } = await sharedTranslation({
+      loanId,
+      lang,
+      source,
+      sourceAt: Date.parse(loan.kl_status_checked_at) || Date.now(),
+      loan,
+      translate: (s) => translateWithModel(client, s, langName, waitUntil),
+      // Asked only of the request that is about to make the translation.
+      admit: async () => {
+        if (await overLimit(who, 'new', TRANSLATE_NEW)) throw new TranslationRefused(429, 'rate_limited', retryLater(TRANSLATE_NEW))
+        if (await budgetExceeded()) throw new TranslationRefused(429, 'budget_exceeded')
+      },
+      log: (line) => console.error(line),
+    })
+    return respond(200, { translation: text, cached: !made })
+  } catch (e) {
+    if (e instanceof TranslationRefused) return respond(e.status, { error: e.code }, e.headers)
+    failed(e?.message || e)
+    return respond(502, { error: 'translate_failed' })
   }
 }
 
@@ -1908,7 +2040,7 @@ export async function handleChat(state, request, { waitUntil } = {}) {
   }
   if (pathname === '/api/ai-digest-test') return handleDigestTest(request)
   if (pathname === '/api/ai-logs') return handleAiLogs(request)
-  if (pathname === '/api/translate') return handleTranslate(request, waitUntil)
+  if (pathname === '/api/translate') return handleTranslate(state, request, waitUntil)
   if (pathname !== '/api/chat') return null
   if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 })
   const body = await readBody(request, MAX_BODY_BYTES)

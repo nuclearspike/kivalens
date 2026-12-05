@@ -81,14 +81,39 @@ export function parseSseFrame(frame: string): ChatEvent | null {
   }
 }
 
-// One-shot translation of a loan description into the UI language (server caches it).
-export async function translateText(text: string, lang: string): Promise<string> {
+/** A translation the server refused or could not make: its status and its reason code. */
+export class TranslateError extends Error {
+  readonly status: number
+  readonly code: string
+  constructor(status: number, code: string) {
+    super(`translate failed (${status}${code ? ` ${code}` : ''})`)
+    this.status = status
+    this.code = code
+  }
+}
+
+/**
+ * A loan's story in the UI language. The server translates its own copy of the story
+ * (never text from the page) and keeps the result for every later reader until the
+ * loan stops raising money; a loan that already has stopped is refused (409,
+ * not_fundraising), and so is a client that asks too often (429, rate_limited).
+ */
+export async function translateLoan(loanId: number, lang: string): Promise<string> {
   const res = await fetch('/api/translate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, lang }),
+    body: JSON.stringify({ loanId, lang }),
   })
-  if (!res.ok) throw new Error(`translate failed (${res.status})`)
+  if (!res.ok) {
+    let code = ''
+    try {
+      const body = (await res.json()) as { error?: unknown }
+      if (typeof body.error === 'string') code = body.error
+    } catch {
+      // An answer with no readable body is still an answer with a status.
+    }
+    throw new TranslateError(res.status, code)
+  }
   const data = (await res.json()) as { translation?: unknown }
   if (typeof data.translation !== 'string') throw new Error('no translation in response')
   return data.translation

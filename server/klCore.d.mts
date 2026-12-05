@@ -20,6 +20,11 @@ export interface KLState {
   building: boolean
   stopped: boolean
   snapshotTimer: ReturnType<typeof setTimeout> | null
+  /** The loans the last published batch holds as raising money, and when it was published. */
+  fundraisingIds?: Set<number>
+  fundraisingAt?: number
+  /** When that batch began reading Kiva's listing. */
+  fundraisingListedAt?: number
 }
 
 export const REFRESH_INTERVAL_MS: number

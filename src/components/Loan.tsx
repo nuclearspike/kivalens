@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
-import { translateText } from '../api/aiChat'
+import { translateLoan, TranslateError } from '../api/aiChat'
 import type { KivaLoan } from '../types'
 import KivaImage from './KivaImage'
 import LoanDescription from './LoanDescription'
@@ -182,7 +182,9 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   const [translation, setTranslation] = useState<string | null>(null)
   const [translating, setTranslating] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
-  const [translateError, setTranslateError] = useState(false)
+  // Why the last ask got no translation: 'failed', 'closed' (Kiva says the loan stopped
+  // raising money since this page read it) or 'limited' (this browser asked too often).
+  const [translateError, setTranslateError] = useState<'failed' | 'closed' | 'limited' | null>(null)
   // Which ask a translation answers. This view stays mounted from one loan to the next, so an
   // answer that comes back after the lender has moved to another loan or language, or asked
   // again, answers an ask no longer on screen and is dropped. A count, not the loan and
@@ -193,7 +195,7 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
     translationAsk.current++
     setTranslation(null)
     setShowOriginal(false)
-    setTranslateError(false)
+    setTranslateError(null)
     setTranslating(false)
   }, [loanId, locale])
 
@@ -259,22 +261,27 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   // count until then.
   const lastMonth = loan.kl_repayments?.length ? loan.kl_repayments[loan.kl_repayments.length - 1] : null
   const monthsLeft = lastMonth?.date ? monthsUntilMonth(lastMonth.date) : loan.kls_repaid_in
+  const canTranslate = loan.status === 'fundraising'
   const handleTranslate = async () => {
-    if (!descriptionText || translating) return
+    if (!descriptionText || translating || !canTranslate) return
     const ask = ++translationAsk.current
     const stillShown = () => mounted.current && translationAsk.current === ask
     setTranslating(true)
-    setTranslateError(false)
+    setTranslateError(null)
     // The try holds only the request, so a failure is the translator's, never an error in showing it.
     let result: string
     try {
-      result = await translateText(descriptionText, locale)
+      result = await translateLoan(loan.id, locale)
     } catch (error) {
-      // Reported whether or not the lender is still on this loan: the failure was real.
-      reportProblem(`Translating a loan's story failed: ${reasonOf(error)}`)
+      const closed = error instanceof TranslateError && error.code === 'not_fundraising'
+      // A loan that closed since the page read it is not a failure: the lender is told,
+      // and its status is read again so the page stops offering to lend to it.
+      // Anything else is reported whether or not the lender is still on this loan.
+      if (!closed) reportProblem(`Translating a loan's story failed: ${reasonOf(error)}`)
       if (!stillShown()) return
-      setTranslateError(true)
+      setTranslateError(closed ? 'closed' : error instanceof TranslateError && error.code === 'rate_limited' ? 'limited' : 'failed')
       setTranslating(false)
+      if (closed) setDetailAttempt((v) => v + 1)
       return
     }
     if (!stillShown()) return
@@ -573,7 +580,8 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
                         type="button"
                         className="btn btn-sm btn-outline-success"
                         onClick={handleTranslate}
-                        disabled={translating}
+                        disabled={translating || !canTranslate}
+                        aria-describedby={canTranslate ? undefined : 'translate-fundraising-only'}
                       >
                         {translating ? t('translating_ellipsis') : t('translate')}
                       </button>
@@ -586,8 +594,13 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
                         {showOriginal ? t('show_translation') : t('show_original')}
                       </button>
                     )}
+                    {!translation && !canTranslate && !translateError && (
+                      <span id="translate-fundraising-only" className="text-muted small ms-2">{t('translation_fundraising_only')}</span>
+                    )}
                     {translateError && (
-                      <span className="text-danger small ms-2">{t('translation_failed_try_again')}</span>
+                      <span className={`${translateError === 'closed' ? 'text-muted' : 'text-danger'} small ms-2`} role="status">
+                        {t(translateError === 'closed' ? 'translation_loan_closed' : translateError === 'limited' ? 'translation_rate_limited' : 'translation_failed_try_again')}
+                      </span>
                     )}
                   </div>
                 )}
