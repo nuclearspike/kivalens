@@ -154,6 +154,50 @@ describe('handleRss feed', () => {
     }
   })
 
+  it('serves a feed whose only balancer applies to nothing, without the lender or their data', async () => {
+    // Balance by partner outside MFI Only is kept on the search but applies to nothing,
+    // so it must not demand the lender's portfolio (400) or fail with it (503).
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 })
+    vi.stubGlobal('fetch', fetchMock)
+    const pbPartner = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
+    for (const direct of ['both', 'direct']) {
+      const noLender = await call(`/rss?direct=${direct}&pb_partner=hide:gt:0:all`)
+      expect(noLender.res.statusCode, `${direct}, no lender`).toBe(200)
+      const withLender = await call(feedUrl({ feed: { lender_id: `rss-inert-${direct}-${Date.now()}` }, partner: { direct }, portfolio: { pb_partner: pbPartner } }))
+      expect(withLender.res.statusCode, `${direct}, lender`).toBe(200)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses, rather than ignores, an A+ score while the A+ data is unavailable', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const without = { ...state, atheistListProcessed: false }
+      const answer = async (s: typeof state, url: string) => (await handleRss(s, request(url)))!
+      const refused = await answer(without, '/rss?direct=mfi&secular_rating=3..')
+      expect(refused.status).toBe(503)
+      expect(refused.headers.get('retry-after')).toBe('30')
+      // Never the warm-up answer's size, which the deploy's log check reads as warm-up.
+      expect(new TextEncoder().encode(await refused.text()).length).not.toBe(WARMUP_BYTES)
+      // Religion comes from the same sheet: without it every partner reads as Unknown.
+      expect((await answer(without, '/rss?direct=mfi&religion=Secular')).status).toBe(503)
+      // Refused exactly where the filter would use the data: a blank bound and a religion
+      // list with a mode the filter does not know filter nothing, so they are served.
+      const legacy = (partner: object) => feedUrl({ partner: { direct: 'mfi', ...partner } })
+      expect((await answer(without, legacy({ secular_rating_max: '' }))).status).toBe(200)
+      expect((await answer(without, legacy({ religion: 'Secular', religion_all_any_none: 'some' }))).status).toBe(200)
+      expect((await answer(without, legacy({ religion: 1 }))).status).toBe(200)
+      // A bound the filter does apply (an empty list compares as 0) is refused.
+      expect((await answer(without, legacy({ secular_rating_max: [] }))).status).toBe(503)
+      // Outside MFI Only partner settings apply to nothing, so the feed is served.
+      expect((await answer(without, '/rss?direct=both&secular_rating=3..')).status).toBe(200)
+      expect((await answer(without, '/rss?direct=both&religion=Secular')).status).toBe(200)
+      expect((await answer({ ...state, atheistListProcessed: true }, '/rss?direct=mfi&secular_rating=3..')).status).toBe(200)
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   it('rejects active portfolio filters without a lender id', async () => {
     const { res } = await call(
       feedUrl({

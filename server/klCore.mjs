@@ -23,13 +23,13 @@
 import zlib from 'node:zlib'
 import { cache, snapshots } from './runtime.mjs'
 import { gzipped, json, pathOf, readBody, redirect, text } from './http.mjs'
-import { applyAtheistData } from './aplus.mjs'
-import { filterLoans } from './loanFilter.mjs'
+import { applyAtheistData, csvToPartnerScores } from './aplus.mjs'
+import { appliedPortfolio, filterLoans, needsAplusData } from './loanFilter.mjs'
 import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
 import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLifecycle.mjs'
 import { criteriaFromParams } from './criteriaUrl.mjs'
-import { DEFAULT_FEED_NAME } from './criteriaFields.mjs'
+import { DEFAULT_FEED_NAME, RSS_RESULT_CAP } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
 import { repaymentSchedule, monthsUntil } from './repaymentSchedule.mjs'
 import { lastAgeAnswers, resolveAmbiguousAges } from './borrowerAgeAI.mjs'
@@ -643,15 +643,39 @@ export function processPartners(partners) {
 }
 
 /**
+ * How many of these partners the sheet says something about: a row naming one of
+ * them with a secular or social score or a religious affiliation. A sheet that
+ * says nothing about any (its headers alone, a page of HTML, rows for partners
+ * KivaLens does not list) is no A+ data.
+ */
+function aplusRowsFor(partners, csv) {
+  try {
+    const ids = new Set((partners ?? []).map((p) => parseInt(p.id, 10)))
+    return csvToPartnerScores(csv).filter(
+      (row) =>
+        ids.has(parseInt(row.id, 10)) &&
+        (Number.isFinite(parseInt(row.secularRating, 10)) ||
+          Number.isFinite(parseInt(row.socialRating, 10)) ||
+          String(row.religiousAffiliation ?? '').trim() !== ''),
+    ).length
+  } catch {
+    return 0
+  }
+}
+
+/**
  * Load the A+ (Atheist Team) ratings CSV. Prefers a fresh disk-cached copy,
  * otherwise fetches the spreadsheet and caches it. On fetch failure, falls back
  * to any stale cached copy. Returns the CSV text, or null if truly unavailable.
  * (The disk is ephemeral; the cache just avoids re-fetching every 10-min refresh
  * and across restarts until the dyno is recycled.)
  */
-async function loadAplusCsv(log) {
+async function loadAplusCsv(log, partners) {
+  // Only a copy that says something about these partners is used or kept: an unusable
+  // body kept as the day's sheet would refuse every A+ feed until it expired.
+  const usable = (csv) => !!csv && aplusRowsFor(partners, csv) > 0
   const cached = await cache.get(APLUS_CACHE_KEY, APLUS_TTL_MS)
-  if (cached) {
+  if (usable(cached)) {
     log(`A+ data: using cached copy (${cached.length} bytes)`)
     return cached
   }
@@ -662,7 +686,7 @@ async function loadAplusCsv(log) {
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const csv = await res.text()
-    if (csv && csv.length > 100) {
+    if (csv && csv.length > 100 && usable(csv)) {
       await cache.set(APLUS_CACHE_KEY, csv)
       log(`A+ data: fetched + cached (${csv.length} bytes)`)
       return csv
@@ -672,7 +696,7 @@ async function loadAplusCsv(log) {
     logSafely(log, `A+ data: fetch failed (${describeError(e)})`)
   }
   const stale = await cache.get(APLUS_CACHE_KEY)
-  if (stale) {
+  if (usable(stale)) {
     log('A+ data: using stale cached copy')
     return stale
   }
@@ -818,11 +842,12 @@ export function rehydrateWarmCache(state, log = () => {}) {
     // user's own client shows matches. Fire-and-forget; the live refresh does
     // its own merge and replaces state.partners, so bail if that happened.
     if (state.partners === partners && !state.atheistListProcessed) {
-      void loadAplusCsv(log)
+      void loadAplusCsv(log, partners)
         .then((csv) => {
           if (!csv || state.atheistListProcessed || state.partners !== partners) return
           state.aplusMerged = applyAtheistData(state.partners, csv)
-          state.atheistListProcessed = true
+          // Loaded only if it says something about these partners, as prepareData judges it.
+          state.atheistListProcessed = aplusRowsFor(state.partners, csv) > 0
           log(`A+ merged into warm partners: ${state.aplusMerged}/${state.partners.length}`)
         })
         .catch(() => {})
@@ -941,19 +966,29 @@ export async function prepareData(state, log = console.log) {
     state.partnersGz = await gzipAsync(JSON.stringify(partners))
     log(`Partners ready: ${partners.length}`)
 
-    // Retain the partner array for server-side RSS filtering, then merge the A+
-    // (Atheist Team) data into it. Done AFTER gzip so the /api/partners payload
-    // sent to clients is unchanged (the client still loads A+ data on its own).
-    state.partners = partners
-    state.activePartners = partners.filter((p) => p.status === 'active')
+    // Retain the partner array for server-side RSS filtering, with the A+ (Atheist
+    // Team) data merged in. Done AFTER gzip so the /api/partners payload sent to
+    // clients is unchanged (the client still loads A+ data on its own). The new
+    // partners and whether they carry A+ data are published together: a feed that
+    // filters on A+ data is refused while it is missing (needsAplusData), and new
+    // partners shown before their merge, under the last batch's flag, would pass as
+    // unscored instead.
+    let aplusMerged = 0
+    let atheistListProcessed = false
     try {
-      const aplusCsv = await loadAplusCsv(log)
-      state.aplusMerged = applyAtheistData(state.partners, aplusCsv)
-      state.atheistListProcessed = !!aplusCsv
-      log(`A+ merged into ${state.aplusMerged}/${state.partners.length} partners`)
+      const aplusCsv = await loadAplusCsv(log, partners)
+      aplusMerged = applyAtheistData(partners, aplusCsv)
+      // Loaded means it says something about these partners: a sheet that downloads but
+      // does not would pass every partner as unscored.
+      atheistListProcessed = !!aplusCsv && aplusRowsFor(partners, aplusCsv) > 0
+      log(`A+ merged into ${aplusMerged}/${partners.length} partners`)
     } catch (e) {
       logSafely(log, `A+ merge failed (continuing without it): ${describeError(e)}`)
     }
+    state.partners = partners
+    state.activePartners = partners.filter((p) => p.status === 'active')
+    state.aplusMerged = aplusMerged
+    state.atheistListProcessed = atheistListProcessed
 
     // Facet taxonomy (sectors/activities/themes/tags) from GraphQL — keep the
     // previous list if this fails; it's non-essential to the loan dataset.
@@ -1379,10 +1414,13 @@ async function serveRssFeed(state, request, url) {
 
   // Cap the feed size (mirrors the original RSS handler).
   const criteria = {
-    loan: { ...(crit.loan || {}), limit_results: 100 },
+    loan: { ...(crit.loan || {}), limit_results: RSS_RESULT_CAP },
     partner: { ...(crit.partner || {}) },
     portfolio: { ...(crit.portfolio || {}) },
   }
+  // A balancer the search applies to nothing (balance by partner outside MFI Only)
+  // is dropped, so it neither needs the lender's data nor fails the feed without it.
+  criteria.portfolio = appliedPortfolio(criteria)
 
   // Portfolio features (exclude-my-loans + balancing) require the lender's data.
   // Reject an incomplete artifact instead of silently omitting those filters.
@@ -1402,6 +1440,14 @@ async function serveRssFeed(state, request, url) {
     const id = request.headers.get('x-request-id')
     console.log(id ? `[rss] warming up: answered 503 to request ${id}` : '[rss] warming up: answered 503 to a request without an id')
     return rssUnavailable('RSS filter data is still loading; retry shortly')
+  }
+
+  // The A+ Team's scores and religion data filter correctly only once merged. Without
+  // them a feed would skip the scores and read every partner's religion as Unknown,
+  // so it is refused, as missing portfolio data is above.
+  if (needsAplusData(criteria) && !state.atheistListProcessed) {
+    console.error('[rss] A+ data unavailable: answered 503 to a feed that filters on A+ data')
+    return rssUnavailable('RSS filter data from the A+ Team is unavailable; retry shortly')
   }
 
   const ctx = {

@@ -94,6 +94,29 @@ export function listModeDefault(field) {
   return ALL_BY_DEFAULT_LISTS.includes(field) ? 'all' : 'any'
 }
 
+/**
+ * The ranges a partner passes without a value of its own (loanFilter.mjs,
+ * buildPartnerTester): a partner Kiva has not rated passes a risk rating with no
+ * minimum, and one the A+ Team has not scored passes either A+ score. A summary of
+ * the search says so; criteriaSummaryCompleteness.test.ts holds this to the filter.
+ */
+/** The partner ranges read from the A+ Team's research data, which filter only once it is merged. */
+export const APLUS_RANGE_FIELDS = ['secular_rating', 'social_rating']
+
+export const RANGES_PASSING_UNRATED = {
+  partner_risk_rating: 'without_min',
+  secular_rating: 'always',
+  social_rating: 'always',
+}
+
+/**
+ * Fields the filter reads that a search address does not carry: what the
+ * Partners page filters on and what KivaLens sets for itself, which can reach a
+ * saved search only through an imported one. A summary still says them; a feed
+ * address leaves them out, and the RSS tab says so.
+ */
+export const ENGINE_ONLY_FIELDS = ['partner.country_code', 'partner.country_code_all_any_none', 'loan.limit_results']
+
 export const PORTFOLIO_STRING_FIELDS = ['exclude_portfolio_loans']
 
 /** The six portfolio balancers, each an object of five settings. */
@@ -109,12 +132,20 @@ export const BALANCER_FIELDS = [
 /** Whether the search is over MFI-backed loans, direct loans, or both. */
 export const PARTNER_MODES = ['both', 'mfi', 'direct']
 
-/** The settings a balancer holds, in the order a URL writes them. */
+/**
+ * The settings a balancer holds, in the order a URL writes them.
+ *
+ * `absent` is how the filter reads a saved balancer that lacks the setting
+ * (resolveBalancerValues: no percent is 0), so an address written from it means
+ * the same search. `fallback` fills a setting an address leaves out, the way the
+ * panel starts a new balancer (hide, less than 10%, whole portfolio): an address
+ * someone typed as `pb_sector=show` gets a balancer that shows something.
+ */
 export const BALANCER_SETTINGS = [
-  { key: 'hideshow', values: ['hide', 'show'], fallback: 'hide' },
-  { key: 'ltgt', values: ['lt', 'gt'], fallback: 'lt' },
-  { key: 'percent', number: { min: 0, max: 100 }, fallback: 10 },
-  { key: 'allactive', values: ['all', 'active'], fallback: 'all' },
+  { key: 'hideshow', values: ['hide', 'show'], fallback: 'hide', absent: 'hide' },
+  { key: 'ltgt', values: ['lt', 'gt'], fallback: 'lt', absent: 'lt' },
+  { key: 'percent', number: { min: 0, max: 100 }, fallback: 10, absent: 0 },
+  { key: 'allactive', values: ['all', 'active'], fallback: 'all', absent: 'all' },
 ]
 
 /** How many loans to keep per partner/country/sector/activity. */
@@ -132,6 +163,9 @@ export const FEED_FIELDS = ['name', 'link_to', 'lender_id']
 
 /** What a feed reader shows for a feed given no name. */
 export const DEFAULT_FEED_NAME = 'KivaLens Feed'
+
+/** How many loans a feed lists at most: the server caps every feed's search at this. */
+export const RSS_RESULT_CAP = 100
 
 /** Which criteria group a field belongs to, by field name. */
 export const FIELD_GROUP = new Map([

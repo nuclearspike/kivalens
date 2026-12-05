@@ -12,7 +12,7 @@
  * when absent; dateMs() handles Date | string | number.
  */
 
-import { listModeDefault } from './criteriaFields.mjs'
+import { APLUS_RANGE_FIELDS, listModeDefault } from './criteriaFields.mjs'
 
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
@@ -84,15 +84,16 @@ export class CritTester {
       fn.rangeKey = critName
       this.testers.push(fn)
     }
+    // A bound left blank is no bound, as the summary and a search address read it.
     const min = this.critGroup[`${critName}_min`]
-    if (min != null) {
+    if (min != null && min !== '') {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return min <= selector(entity)
       })
     }
     const max = this.critGroup[`${critName}_max`]
-    if (max != null) {
+    if (max != null && max !== '') {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return selector(entity) <= max
@@ -143,7 +144,16 @@ export class CritTester {
   addArrayAllTester(crit, selector) {
     if (crit && crit.length > 0) {
       const termsArr = Array.isArray(crit) ? crit : crit.split(',')
-      this.testers.push((e) => selector(e) && termsArr.every((t) => selector(e).includes(t)))
+      // A field with one value per entity (a partner's id, a loan's sector) holds all
+      // of the terms only when there is one term and it is that value. It is not read
+      // with the value's own includes(): a number has none, and a string's matches
+      // any part of it.
+      this.testers.push((e) => {
+        const value = selector(e)
+        if (value == null) return false
+        const values = Array.isArray(value) ? value : [value]
+        return termsArr.every((t) => values.includes(t))
+      })
     }
   }
 
@@ -322,6 +332,44 @@ export function resolveBalancerValues(config, slices, sliceBy) {
  * but applied to nothing. A count of the search waits while any of these is still
  * being read from the lender's portfolio (countSavedSearch in src/stores/criteriaStore.ts).
  */
+/**
+ * How many loans per group "Limit to N per ..." keeps: a whole number of at least
+ * one. Anything else (none, 0, a negative, text) is read as one, so the cap never
+ * empties or overturns the results. Read the same way by the summary of a search
+ * (criteriaActive.ts) and by the address it is written to (criteriaUrl.mjs).
+ */
+export function limitToCount(limitTo) {
+  const n = Number(limitTo?.count)
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
+}
+
+/**
+ * The portfolio group as the search applies it: a balancer that applies to nothing
+ * (balance by partner outside MFI Only) is left out, so whatever carries the search
+ * on (a feed) neither applies it nor needs the lender's portfolio for it.
+ */
+export function appliedPortfolio(c) {
+  const portfolio = { ...(c?.portfolio ?? {}) }
+  const inUse = new Set(balancersInUse(c).map(([slice]) => slice))
+  for (const slice of BALANCER_SLICES) {
+    if (portfolio[`pb_${slice}`]?.enabled && !inUse.has(slice)) delete portfolio[`pb_${slice}`]
+  }
+  return portfolio
+}
+
+/**
+ * The search filters on the A+ Team's research data: a secular or social score, or a
+ * religion (read from the same sheet; without it every partner is Unknown). Partner
+ * criteria apply only in MFI Only, so outside it nothing does.
+ */
+export function needsAplusData(c) {
+  if (resolvePartnerMode(c) !== 'mfi') return false
+  // Asked of the partner tester itself, built as if the data were merged, so this
+  // can never disagree with what the filter would do with it.
+  const ct = buildPartnerTester(normalizeCriteria(c || {}), { atheistListProcessed: true })
+  return !!ct.usesAplusReligion || ct.testers.some((test) => APLUS_RANGE_FIELDS.includes(test.rangeKey))
+}
+
 export function balancersInUse(c) {
   const portfolio = c?.portfolio ?? {}
   const mfi = resolvePartnerMode(c) === 'mfi'
@@ -400,13 +448,17 @@ function buildPartnerTester(c, ctx) {
     ct.addRangeTesters('social_rating', (p) => p.atheistScore?.socialRating, (p) => !p.atheistScore)
   }
 
+  const beforeReligion = ct.testers.length
   ct.addAnyAllNoneTester('religion', null, listModeDefault('religion'), (p) => p.normalizedReligions || ['Unknown'], true)
+  // Religion comes from the A+ Team's sheet too (needsAplusData).
+  ct.usesAplusReligion = ct.testers.length > beforeReligion
   ct.addBalancer(portfolioBalancer(portfolio.pb_partner, 'partner', ctx), (p) => p.id)
   ct.addRangeTesters(
     'partner_risk_rating',
     (p) => p.rating,
     (p) => Number.isNaN(parseFloat(String(p.rating))),
-    (crit) => crit.partner_risk_rating_min == null,
+    // An unrated partner passes when no minimum is set, a blank one included (no bound).
+    (crit) => crit.partner_risk_rating_min == null || crit.partner_risk_rating_min === '',
   )
 
   return ct
@@ -484,9 +536,10 @@ export function filterLoans(c, ctx) {
 
   const limitTo = criteria.loan.limit_to
   if (limitTo?.enabled) {
-    const count = Number.isNaN(limitTo.count) ? 1 : limitTo.count
+    const count = limitToCount(limitTo)
     let selector
-    switch (limitTo.limit_by) {
+    // Unset, the group is Partner, as the panel shows it and an address writes it.
+    switch (limitTo.limit_by ?? 'Partner') {
       case 'Partner': selector = (l) => l.partner_id; break
       case 'Country': selector = (l) => l.location.country_code; break
       case 'Activity': selector = (l) => l.activity; break
@@ -500,7 +553,9 @@ export function filterLoans(c, ctx) {
 
   filtered = sortLoans(filtered, criteria.loan.sort)
 
-  if (criteria.loan.limit_results) filtered = filtered.slice(0, criteria.loan.limit_results)
+  // A cap is a whole number of at least 1; anything else (0, -1, text) caps nothing.
+  const cap = Number(criteria.loan.limit_results)
+  if (Number.isFinite(cap) && cap >= 1) filtered = filtered.slice(0, Math.floor(cap))
 
   return filtered
 }

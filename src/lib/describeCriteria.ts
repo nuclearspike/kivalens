@@ -1,7 +1,7 @@
 import type { BalancerConfig, Criteria } from '../types'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { FIELD_CHOICES, SORT_OPTIONS } from './criteriaOptions'
-import { DEFAULT_FEED_NAME } from '../../server/criteriaFields.mjs'
+import { APLUS_RANGE_FIELDS, DEFAULT_FEED_NAME, RANGES_PASSING_UNRATED } from '../../server/criteriaFields.mjs'
 
 /**
  * A search, in the words the criteria panel uses: one line per thing it sets.
@@ -36,21 +36,48 @@ export interface DescribeDeps {
   balancerCount?: (sliceBy: string, config: BalancerConfig) => number | undefined
   /** A number in the lender's locale (1,000 or 1.000); plain digits without it. */
   number?: (value: number) => string
+  /**
+   * Whether the A+ Team's data is merged here, so their two scores filter. Left out
+   * where the search runs elsewhere (a feed's server refuses rather than skip them).
+   */
+  aplusApplied?: () => boolean
 }
 
-const SORT_LABEL = new Map(SORT_OPTIONS.map((o) => [o.value, o.label]))
+// The sorts the filter applies (sortLoans). 'none' leaves the loans unsorted, which
+// KivaLens uses for its own searches and an imported or linked search can carry.
+// Any other value sorts by the default, which is not said.
+const SORT_LABEL = new Map([...SORT_OPTIONS.map((o) => [o.value, o.label] as const), ['none', 'sort_unsorted'] as const])
+
+// Text the lender types: said as typed, never translated or split.
+const FREE_TEXT = new Set(['loan.name', 'loan.use'])
 const CHOICE_LABEL = new Map(
   Object.entries(FIELD_CHOICES).map(([id, options]) => [id, new Map(options.map((o) => [o.value, o.label]))]),
 )
 
-/** A range by the end or ends it holds: "at least 20", "up to 40", "20 – 40", or "3" when both are 3. */
-function rangeText(range: NonNullable<ActiveCrit['range']>, deps: DescribeDeps): string {
+/**
+ * A range by the end or ends it holds: "at least 20", "up to 40", "20 – 40", or "3"
+ * when both are 3. A partner range that admits partners without a value of their own
+ * (RANGES_PASSING_UNRATED) says so: "up to 3, or not rated".
+ */
+function rangeText(id: string, range: NonNullable<ActiveCrit['range']>, deps: DescribeDeps): string {
   const { t } = deps
   const n = (v: number) => deps.number?.(v) ?? String(v)
   const { min, max } = range
-  if (min != null && max != null) return min === max ? n(min) : t('range_between', { min: n(min), max: n(max) })
-  if (min != null) return t('range_at_least', { min: n(min) })
-  return t('range_up_to', { max: n(max ?? 0) })
+  const text =
+    min != null && max != null
+      ? min === max
+        ? n(min)
+        : t('range_between', { min: n(min), max: n(max) })
+      : min != null
+        ? t('range_at_least', { min: n(min) })
+        : t('range_up_to', { max: n(max ?? 0) })
+  const field = id.slice(id.indexOf('.') + 1)
+  const unrated = id.startsWith('partner.') ? RANGES_PASSING_UNRATED[field] : undefined
+  // The A+ scores filter nothing until the A+ Team's data is merged.
+  if (APLUS_RANGE_FIELDS.includes(field) && deps.aplusApplied && !deps.aplusApplied()) return t('range_until_aplus_loads', { range: text })
+  if (unrated === 'always') return t('range_or_not_scored', { range: text })
+  if (unrated === 'without_min' && min == null) return t('range_or_not_rated', { range: text })
+  return text
 }
 
 export function labelOf(it: Pick<ActiveCrit, 'label' | 'labelParams'>, t: Translate): string {
@@ -65,7 +92,8 @@ export function labelOf(it: Pick<ActiveCrit, 'label' | 'labelParams'>, t: Transl
 }
 
 export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'range'>, deps: DescribeDeps): string | null {
-  if (it.range) return rangeText(it.range, deps)
+  if (it.range) return rangeText(it.id, it.range, deps)
+  if (FREE_TEXT.has(it.id)) return it.value
   if (it.value === 'on') return null
   // Lists arrive comma-joined, with or without a space (a partner list is stored "246,999").
   const parts = it.value.split(/,\s*/)
@@ -97,9 +125,12 @@ export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'rang
 function balancerRule(b: BalancerConfig, sliceBy: string, deps: DescribeDeps): string {
   const show = b.hideshow === 'show'
   const more = b.ltgt === 'gt'
+  // No percent, or a blank one, compares as 0 in the filter.
+  const raw = b.percent as unknown
+  const percent = raw === undefined || raw === null || raw === '' ? 0 : Number(raw)
   // More than 0% is any at all, the rule both built-in portfolio searches use: "already in my portfolio".
-  const any = more && (b.percent ?? 0) === 0
-  const params = { percent: String(b.percent ?? 0), scope: deps.t(b.allactive === 'active' ? 'balancer_scope_active' : 'balancer_scope_all') }
+  const any = more && percent === 0
+  const params = { percent: String(percent), scope: deps.t(b.allactive === 'active' ? 'balancer_scope_active' : 'balancer_scope_all') }
   const rule = any
     ? deps.t(show ? 'balancer_rule_show_any' : 'balancer_rule_hide_any', params)
     : show

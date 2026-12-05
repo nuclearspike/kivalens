@@ -19,6 +19,7 @@ export function kivaDescribeDeps(
     // A range bound keeps the decimals it was set with (a 0.5-star rating, a 0.125% rate
     // typed exactly); six places drop only the float noise of slider steps (0.30000000000000004).
     number: number ? (value) => number(value, { min: 0, max: 6 }) : undefined,
+    aplusApplied: () => !!getKivaLoans()?.atheistListProcessed,
     partnerName: (id) => getKivaLoans()?.getPartner(Number(id))?.name,
     balancerCount: (sliceBy, config) => {
       const slices = getKivaLoans()?.balancerSlices(sliceBy, config.allactive ?? 'all')

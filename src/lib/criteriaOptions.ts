@@ -288,6 +288,7 @@ export const FIELD_CHOICES: Readonly<Record<string, readonly SelectOption[]>> = 
   'loan.currency_exchange_loss_liability': CURRENCY_LOSS_OPTIONS,
   'loan.bonus_credit_eligibility': BONUS_CREDIT_OPTIONS,
   'partner.direct': DIRECT_OPTIONS,
+  'partner.country_code': COUNTRY_OPTIONS,
   'partner.region': REGION_OPTIONS,
   'partner.social_performance': SOCIAL_PERFORMANCE_OPTIONS,
   'partner.charges_fees_and_interest': CHARGES_INTEREST_OPTIONS,

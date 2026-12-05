@@ -484,6 +484,12 @@ body {
   margin: 10px 0 0;
   color: var(--kl-text-muted);
 }
+.kl-criteria-summary-left-out {
+  margin: 10px 0 0;
+  p {
+    margin: 0 0 4px;
+  }
+}
 .saved-search-count {
   display: inline-block;
   min-width: 28px;

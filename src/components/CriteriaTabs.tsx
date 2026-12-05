@@ -22,8 +22,9 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { partnerCriteriaSet, resolveBalancerValues, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
+import { appliedPortfolio, partnerCriteriaSet, resolveBalancerValues, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
+import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
@@ -31,7 +32,7 @@ import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, next
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
-import { describeCriteria, describeFeed, type FeedSettings } from '../lib/describeCriteria'
+import { describeCriteria, describeFeed, lineText, type FeedSettings } from '../lib/describeCriteria'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import { CriteriaSummary } from './CriteriaSummary'
 
@@ -592,9 +593,11 @@ function LimitResultRow({
             type="number"
             size="sm"
             style={{ width: 60 }}
+            min={1}
             value={v.count ?? 1}
             disabled={!v.enabled}
-            onChange={(e) => onChange({ ...v, count: parseInt(e.target.value) || 1 })}
+            // A whole number of at least 1, as the filter reads it (limitToCount).
+            onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
           />
           <span style={{ fontSize: 12 }}>{t('loans_per')}</span>
           <div style={{ flex: 1 }}>
@@ -1324,29 +1327,44 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
     // you've funded) using your lender id, which it rides in feed.lender_id.
     if (includePortfolio && lenderId) {
       feed.lender_id = lenderId
-      if (criteria.portfolio && Object.keys(criteria.portfolio).length > 0) {
-        base.portfolio = { ...criteria.portfolio }
-      }
+      // As the search applies it: a balancer that applies to nothing (balance by partner
+      // outside MFI Only) stays out, or the feed would need the lender's data for it.
+      const portfolio = appliedPortfolio(criteria)
+      if (Object.keys(portfolio).length > 0) base.portfolio = portfolio
     }
     return base
   }, [criteria, prepForRSS, rssName, rssLinkTo, includePortfolio, lenderId])
+  const searchParams = useMemo(() => criteriaToParams(critRSS as unknown as Criteria), [critRSS])
   // The feed reads like the Search address it came from. `feed` names it, because
   // `name` is already a search field.
   const rssUrl = useMemo(() => {
-    const params = criteriaToParams(critRSS as unknown as Criteria)
+    const params = new URLSearchParams(searchParams)
     if (rssName.trim()) params.set('feed', rssName.trim())
     params.set('link_to', rssLinkTo)
     if (includePortfolio && lenderId) params.set('lender', lenderId)
     return `https://www.kivalens.org/rss${readableSearch(params)}`
-  }, [critRSS, rssName, rssLinkTo, includePortfolio, lenderId])
+  }, [searchParams, rssName, rssLinkTo, includePortfolio, lenderId])
   // The settings in the words the Saved tab's Criteria Summary uses (describeCriteria):
-  // the feed's own, then the search it carries, as the feed runs it. A feed starts with
-  // no portfolio, so with the portfolio included, leaving out loans already funded is said.
-  // Not memoized: a field partner's name may arrive after the page, from a list
-  // that is not React state.
-  const deps = kivaDescribeDeps(t, data, number)
+  // the feed's own, then the search it runs, which is its address read back the way the
+  // server reads it (criteriaFromParams), so the card says what the copied URL applies.
+  // A feed starts with no portfolio, so with the portfolio included, leaving out loans
+  // already funded is said. Not memoized: a field partner's name may arrive after the
+  // page, from a list that is not React state.
+  // The feed's server applies the A+ scores or refuses the feed, whatever this page has loaded.
+  const deps = { ...kivaDescribeDeps(t, data, number), aplusApplied: undefined }
   const feedLines = describeFeed(critRSS.feed as FeedSettings, deps)
-  const searchLines = describeCriteria(critRSS as unknown as Criteria, deps, { sayExcludeOwnLoans: true })
+  // Read back as the server reads it, with the cap the server puts on every feed.
+  const readBack = (criteriaFromParams(searchParams) ?? { loan: {}, partner: {}, portfolio: {} }) as Criteria
+  const feedSearch = { ...readBack, loan: { ...readBack.loan, limit_results: RSS_RESULT_CAP } } as Criteria
+  const searchLines = describeCriteria(feedSearch, deps, { sayExcludeOwnLoans: true })
+  // What the search sets that an address cannot carry (text over 1,000 characters, more
+  // than 100 per group, a filter only the Partners page offers): named, never implied.
+  // By field and words: a loan's country and a partner's country can read alike.
+  const said = (line: { id: string; label: string; value: string | null }) => `${line.id}|${lineText(line)}`
+  const carried = new Set(searchLines.map(said))
+  const leftOut = describeCriteria(critRSS as unknown as Criteria, deps, { sayExcludeOwnLoans: true }).filter(
+    (line) => !carried.has(said(line)),
+  )
 
   return (
     <Row className="ample-padding-top">
@@ -1362,7 +1380,7 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
           {t('feed_shows_first_100_matching')}
         </p>
         <Card>
-          <Card.Header>{t('rss_feed_details')}</Card.Header>
+          <Card.Header role="heading" aria-level={4}>{t('rss_feed_details')}</Card.Header>
           <Card.Body>
             <Form.Group>
               <Form.Label htmlFor={nameId}>{t('name_appear_rss_feed_reader')}</Form.Label>
@@ -1405,7 +1423,7 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
           </Card.Body>
         </Card>
         <Card>
-          <Card.Header>{t('settings')}</Card.Header>
+          <Card.Header role="heading" aria-level={4}>{t('settings')}</Card.Header>
           <Card.Body>
             <p>
               {t('these_criteria_options_used_generate')}
@@ -1414,13 +1432,23 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
                 : ` ${t('anything_related_portfolio_has_been')}`}
             </p>
             <CriteriaSummary lines={[...feedLines, ...searchLines]} />
-            {searchLines.length === 0 ? (
+            {describeCriteria(readBack, deps, { sayExcludeOwnLoans: true }).length === 0 ? (
               <p className="kl-criteria-summary-empty">{t('no_specific_criteria_set_matches')}</p>
+            ) : null}
+            {leftOut.length > 0 ? (
+              <Alert variant="warning" className="kl-criteria-summary-left-out">
+                <p>{t('rss_feed_leaves_out')}</p>
+                <ul className="kl-criteria-summary-lines">
+                  {leftOut.map((line) => (
+                    <li key={line.id}>{lineText(line)}</li>
+                  ))}
+                </ul>
+              </Alert>
             ) : null}
           </Card.Body>
         </Card>
         <Card>
-          <Card.Header>{t('rss_link')}</Card.Header>
+          <Card.Header role="heading" aria-level={4}>{t('rss_link')}</Card.Header>
           <Card.Body>
             <p>
               {tx('rss_url_copy_or_ifttt', { ifttt: <NewTabLink href="http://www.ifttt.com">IFTTT</NewTabLink> })}

@@ -546,7 +546,7 @@ export function SavedSearches() {
               ) : null}
               {summaryLines.length > 0 ? (
                 <Card>
-                  <Card.Header>{t('criteria_summary')}</Card.Header>
+                  <Card.Header role="heading" aria-level={4}>{t('criteria_summary')}</Card.Header>
                   <Card.Body>
                     <CriteriaSummary lines={summaryLines} />
                   </Card.Body>

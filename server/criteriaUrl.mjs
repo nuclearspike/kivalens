@@ -37,7 +37,7 @@ import {
   RANGE_FIELDS,
   STRING_FIELDS,
 } from './criteriaFields.mjs'
-import { resolvePartnerMode } from './loanFilter.mjs'
+import { limitToCount, resolvePartnerMode } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -75,20 +75,38 @@ function writeBalancer(params, name, value) {
   if (!value || value.enabled !== true) return
   params.set(
     name,
-    BALANCER_SETTINGS.map((s) => (value[s.key] ?? s.fallback)).join(':'),
+    // A setting the saved balancer lacks (missing, null or blank) is written as the
+    // filter reads it (absent), never left empty for the reader to fill differently.
+    BALANCER_SETTINGS.map((s) => (value[s.key] === undefined || value[s.key] === null || value[s.key] === '' ? s.absent : value[s.key])).join(':'),
   )
 }
 
 function writeLimitTo(params, value) {
   if (!value || value.enabled !== true) return
-  params.set('limit_to', `${value.count ?? 1}:${value.limit_by ?? 'Partner'}`)
+  // The count as the search applies it (limitToCount), so a stored 0 or -1 travels as the 1 it means.
+  params.set('limit_to', `${limitToCount(value)}:${value.limit_by ?? 'Partner'}`)
 }
 
 /**
  * The parameters that stand for this search. Only fields the lender set appear,
  * so an untouched search writes nothing at all.
+ *
+ * The MFI/Direct mode is written only when the address, read back without it,
+ * would mean another mode: unset, the engine reads Both, or MFI Only when partner
+ * filters are set. It is judged by the address as read back (criteriaFromParams),
+ * not by the search, because a setting the address cannot carry (a balancer at
+ * 101%, a filter only the Partners page offers) implies nothing once dropped, and
+ * a feed that lost MFI Only that way would let Direct loans in.
  */
 export function criteriaToParams(criteria) {
+  // The mode the search runs in, stored or (in a search saved before the modes) inferred.
+  const mode = resolvePartnerMode(criteria ?? {})
+  const withoutMode = writeParams(criteria, null)
+  const readBack = criteriaFromParams(withoutMode) ?? { loan: {}, partner: {}, portfolio: {} }
+  return resolvePartnerMode(readBack) === mode ? withoutMode : writeParams(criteria, mode)
+}
+
+function writeParams(criteria, mode) {
   const params = new URLSearchParams()
   const loan = criteria?.loan ?? {}
   const partner = criteria?.partner ?? {}
@@ -110,23 +128,26 @@ export function criteriaToParams(criteria) {
     }
     // A mode travels with the list it applies to, not as a parameter of its own.
     if (field.endsWith('_all_any_none')) continue
+    if (field === 'direct') {
+      if (mode !== null) params.set('direct', mode)
+      continue
+    }
 
     const raw = group[field]
     if (raw === undefined || raw === null || raw === '') continue
-    if (field === 'direct') {
-      if (!PARTNER_MODE_SET.has(String(raw))) continue
-      // An address says the mode only when leaving it out would mean something
-      // else. Unset, the engine reads Both — unless partner filters are set, in
-      // which case it reads MFI Only, so a deliberate Both has to be written.
-      const withoutIt = { ...criteria, partner: { ...partner, direct: undefined } }
-      if (String(raw) === resolvePartnerMode(withoutIt)) continue
-      params.set('direct', String(raw))
-      continue
+    const isList = FIELD_GROUP.has(`${field}_all_any_none`)
+    const listMode = isList ? group[`${field}_all_any_none`] : undefined
+    if (isList) {
+      // A list is written only where the filter applies it (addAnyAllNoneTester): values
+      // as text or a list (social performance as text), and no mode or one it knows.
+      // Anything else filters nothing, and read back it would filter by the default.
+      const values = field === 'social_performance' ? typeof raw === 'string' : typeof raw === 'string' || Array.isArray(raw)
+      if (!values || raw.length === 0) continue
+      if (listMode && !(typeof listMode === 'string' && MODES.has(listMode))) continue
     }
-    const value = text(raw)
+    const value = text(Array.isArray(raw) ? raw.join(',') : raw)
     if (value === null) continue
-    const mode = FIELD_GROUP.has(`${field}_all_any_none`) ? group[`${field}_all_any_none`] : undefined
-    params.set(field, MODES.has(String(mode)) ? `${mode}:${value}` : value)
+    params.set(field, listMode && MODES.has(listMode) ? `${listMode}:${value}` : value)
   }
 
   return params

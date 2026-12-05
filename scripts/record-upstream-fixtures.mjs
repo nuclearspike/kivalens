@@ -100,6 +100,31 @@ if (wanted('kiva-search-page.json') || wanted('kiva-loan-details.json')) {
 }
 for (const id of CASE_LOANS) if (wanted(`kiva-loan-${id}.json`)) await recordLoan(id)
 
+/**
+ * Where the first n records of a CSV end, counting a line break inside a quoted cell
+ * as part of its cell (the sheet's header cells hold line breaks), so a cut keeps whole
+ * rows. recordsEnd.count gives how many records the text holds.
+ */
+function recordsEnd(csv, n) {
+  let quoted = false
+  let records = 0
+  for (let i = 0; i < csv.length; i++) {
+    const ch = csv[i]
+    if (ch === '"') quoted = !quoted
+    else if (ch === '\n' && !quoted && ++records === n) return i + 1
+  }
+  return csv.length
+}
+recordsEnd.count = (csv) => {
+  let quoted = false
+  let records = 0
+  for (const ch of csv) {
+    if (ch === '"') quoted = !quoted
+    else if (ch === '\n' && !quoted) records++
+  }
+  return records + (csv.endsWith('\n') ? 0 : 1)
+}
+
 // The research sheet: Google redirects to a content host, which sends CSV.
 if (wanted('google-sheet-export.json')) {
   const url = `https://docs.google.com/spreadsheets/d/${RESEARCH_SHEET_ID}/export?gid=1&format=csv`
@@ -117,8 +142,8 @@ if (wanted('google-sheet-export.json')) {
     redirect: { status: first.status, location: `${to.origin}${to.pathname.replace(/^\/export\/[^/]+\/[^/]+\/(\d+)\/\d+\//, '/export/<token>/<token>/$1/<number>/')}${to.search}` },
     status: final.status,
     headers: headersOf(final),
-    body: csv.split('\n').slice(0, 4).join('\n'),
-    cut: `the first 3 rows of ${csv.split('\n').length - 1}`,
+    body: csv.slice(0, recordsEnd(csv, 4)),
+    cut: `the header and the first 3 rows of ${recordsEnd.count(csv) - 1}`,
   })
 }
 

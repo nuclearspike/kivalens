@@ -1,7 +1,7 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault } from '../../server/criteriaFields.mjs'
+import { limitToCount, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault } from '../../server/criteriaFields.mjs'
 import { PARTNER_SLIDERS } from './sliderConfig'
 
 // `limit_by`'s VALUE ('Partner' / 'Country' / 'Sector' / 'Activity') is persisted
@@ -45,10 +45,23 @@ export interface ActiveCrit {
  * for two values or more; of one value, all and any are the same filter.
  */
 function modifierOf(field: string, raw: unknown, count: number): 'all' | 'none' | undefined {
-  const m = String(raw ?? '') || listModeDefault(field)
+  const m = listModeOf(field, raw)
   if (m === 'none') return 'none'
   return m === 'all' && count > 1 ? 'all' : undefined
 }
+
+/**
+ * A list's mode as the filter reads it (addAnyAllNoneTester): no mode of its own (or
+ * any other empty value) is the default, and otherwise only these three words; with
+ * anything else, a list or a number included, the filter applies nothing (null).
+ */
+export function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null {
+  if (!raw) return listModeDefault(field)
+  return raw === 'any' || raw === 'all' || raw === 'none' ? raw : null
+}
+
+/** A list's values as the filter reads them: text, or a list of them, with something in it. */
+const listHasValues = (v: unknown) => (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0)
 
 const listCount = (v: unknown) => (Array.isArray(v) ? v.length : String(v ?? '').split(',').filter((p) => p.trim()).length)
 
@@ -120,11 +133,11 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // loan multi-selects
   for (const [k, label] of Object.entries(LOAN_MULTI)) {
     const v = loan[k]
-    if (typeof v === 'string' && v.trim()) {
+    if (listHasValues(v) && listModeOf(k, loan[`${k}_all_any_none`]) !== null) {
       out.push({
         id: `loan.${k}`,
         label,
-        value: v.split(',').join(', '),
+        value: fmt(Array.isArray(v) ? v : String(v).split(',')),
         modifier: modifierOf(k, loan[`${k}_all_any_none`], listCount(v)),
         without: (cc) => {
           const n = clone(cc)
@@ -170,16 +183,33 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
     }
   }
 
-  // limit_to (diversification cap). The cap is user-set — read it, never assume 1.
+  // limit_to (diversification cap). The cap is user-set — read it as the filter does
+  // (limitToCount: a whole number, at least 1), never assume 1. Unset, the group is
+  // Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to as { enabled?: boolean; count?: number; limit_by?: string } | undefined
-  if (lt && lt.enabled) {
-    const n = Number(lt.count)
+  const limitBy = lt?.limit_by ?? 'Partner'
+  if (lt && lt.enabled && LIMIT_BY_VALUES.includes(limitBy)) {
     out.push({
       id: 'loan.limit_to',
       label: 'limit_count_per_group',
-      labelParams: { count: Number.isFinite(n) && n > 0 ? n : 1, group: LIMIT_BY_LABEL_KEY[lt.limit_by ?? ''] ?? 'partner_2' },
+      labelParams: { count: limitToCount(lt), group: LIMIT_BY_LABEL_KEY[limitBy] },
       value: 'on',
       without: (cc) => { const c2 = clone(cc); delete c2.loan.limit_to; return c2 },
+    })
+  }
+
+  // A cap on the number of results: KivaLens sets it for its own searches, so a lender's
+  // search has one only when it was imported with one. The filter keeps that many.
+  // A whole number of at least 1, as the filter reads it; anything else caps nothing.
+  const limitResults = Number(loan.limit_results)
+  if (loan.limit_results != null && loan.limit_results !== '' && Number.isFinite(limitResults) && limitResults >= 1) {
+    const count = Math.floor(limitResults)
+    out.push({
+      id: 'loan.limit_results',
+      label: count === 1 ? 'first_count_results_one' : 'first_count_results',
+      labelParams: { count },
+      value: 'on',
+      without: (cc) => { const n = clone(cc); delete n.loan.limit_results; return n },
     })
   }
 
@@ -207,10 +237,31 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   for (const [k, label] of Object.entries(PARTNER_FIELD)) {
     if (!partnerApplies) break
     const v = partner[k]
-    if (v != null && v !== '' && !(Array.isArray(v) && v.length === 0)) {
+    // A list (partners, regions, social performance, religion) filters only with values
+    // the filter reads and a mode it knows; social performance is read from text only.
+    const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
+    const applies = !isList
+      ? v != null && v !== ''
+      : (k === 'social_performance' ? typeof v === 'string' && v.trim() !== '' : listHasValues(v)) &&
+        listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    if (applies) {
       out.push({ id: `partner.${k}`, label, value: fmt(v), modifier: modifierOf(k, partner[`${k}_all_any_none`], listCount(v)), without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n } })
     }
   }
+  // The countries a partner works in: the Partners page's filter, which reaches a
+  // search only in an imported one. The filter applies it in MFI Only, like the rest.
+  const partnerCountries = partner.country_code
+  if (partnerApplies && typeof partnerCountries === 'string' && partnerCountries.trim()) {
+    out.push({
+      id: 'partner.country_code',
+      // Not "Country", which is the borrower's: this is where the partner works.
+      label: 'partner_countries',
+      value: partnerCountries.split(',').join(', '),
+      modifier: modifierOf('country_code', partner.country_code_all_any_none, listCount(partnerCountries)),
+      without: (cc) => { const n = clone(cc); delete n.partner.country_code; delete n.partner.country_code_all_any_none; return n },
+    })
+  }
+
   // partner ranges: the ones the filter applies, labelled as their sliders are.
   // An inert field (INERT_FIELDS) is carried but filters nothing, so it is not listed.
   for (const base of partnerApplies ? PARTNER_RANGE_FIELDS : []) {

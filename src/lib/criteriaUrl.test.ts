@@ -294,3 +294,54 @@ describe('the MFI/Direct mode', () => {
     }
   })
 })
+
+describe('an address means the search it was written from', () => {
+  // Codex review of the RSS settings summary, 2026-12-05: a feed's address must apply
+  // what the search applies, or the RSS tab would describe one search and run another.
+  it('writes a saved balancer without a percent as the filter reads it: 0, not the panel default', () => {
+    const c = { loan: {}, partner: {}, portfolio: { pb_country: { enabled: true, ltgt: 'gt' } } } as unknown as Criteria
+    expect(criteriaToSearch(c)).toBe('?pb_country=hide:gt:0:all')
+  })
+
+  it('writes a limit per group as the count the filter keeps', () => {
+    for (const [count, written] of [[0, 1], [-1, 1], ['abc', 1], [2.5, 2], [3, 3]] as const) {
+      const c = { loan: { limit_to: { enabled: true, count, limit_by: 'Country' } }, partner: {}, portfolio: {} } as unknown as Criteria
+      expect(criteriaToSearch(c), String(count)).toBe(`?limit_to=${written}:Country`)
+    }
+  })
+
+  it('keeps MFI Only when only a filter the address cannot carry implied it', () => {
+    // The Partners page's countries, in an imported search, read as MFI Only; read back
+    // without them, the address would otherwise run Both and let Direct loans in.
+    const c = { loan: {}, partner: { direct: 'mfi', country_code: 'KE' }, portfolio: {} } as Criteria
+    expect(resolvePartnerMode(roundTrip(c)!)).toBe('mfi')
+  })
+})
+
+describe('the MFI/Direct mode survives what the address cannot carry', () => {
+  // Codex round 2, 2026-12-05: a setting the reader refuses implied MFI Only on the
+  // search, so the address left the mode out and its feed ran Both.
+  it('writes MFI Only when the setting that implied it is refused on reading', () => {
+    const balancer = { loan: {}, partner: { direct: 'mfi' }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 101, allactive: 'all' } } }
+    const range = { loan: {}, partner: { direct: 'mfi', loans_posted_min: 2_000_000 }, portfolio: {} }
+    for (const c of [balancer, range] as unknown as Criteria[]) {
+      expect(criteriaToSearch(c)).toContain('direct=mfi')
+      expect(resolvePartnerMode(roundTrip(c) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
+    }
+  })
+
+  it('writes the MFI Only a search saved before the modes implies by a filter the address cannot carry', () => {
+    const legacy = { loan: {}, partner: { country_code: 'KE' }, portfolio: {} } as Criteria
+    expect(resolvePartnerMode(legacy)).toBe('mfi')
+    expect(criteriaToSearch(legacy)).toBe('?direct=mfi')
+  })
+
+  it('still leaves the mode out where the address implies it', () => {
+    expect(criteriaToSearch({ loan: {}, partner: { direct: 'mfi', region: 'af' }, portfolio: {} } as Criteria)).toBe('?region=af')
+  })
+
+  it('writes a blank balancer percent as the 0 the filter reads, not an empty part', () => {
+    const c = { loan: {}, partner: {}, portfolio: { pb_sector: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: '', allactive: 'all' } } } as unknown as Criteria
+    expect(criteriaToSearch(c)).toBe('?pb_sector=hide:gt:0:all')
+  })
+})

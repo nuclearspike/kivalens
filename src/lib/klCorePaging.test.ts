@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { createState, prepareData, startRefresh, loansFilterable, awaitLoansFilterable, rehydrateWarmCache, snapshotOf, processListed, carryOver, processLoan } from '../../server/klCore.mjs'
+import { createState, handleRss, prepareData, startRefresh, loansFilterable, awaitLoansFilterable, rehydrateWarmCache, snapshotOf, processListed, carryOver, processLoan } from '../../server/klCore.mjs'
 import { storyPrint } from '../../server/borrowerAgeAI.mjs'
 import { configureRuntime, memoryCache, resetRuntime } from '../../server/runtime.mjs'
 import { filterLoans } from '../../server/loanFilter.mjs'
@@ -83,6 +83,115 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch
   vi.useRealTimers()
+})
+
+describe('klCore refresh — partners and their A+ data', () => {
+  // Codex review, 2026-12-05: a refresh published new partners before merging the A+
+  // data into them, under the last batch's "merged" flag, so for that window a feed's
+  // A+ score filter passed every new partner as unscored instead of being refused.
+  it('publishes new partners only together with whether they carry A+ data', async () => {
+    resetRuntime()
+    let releaseAplus!: () => void
+    const aplusGate = new Promise<void>((resolve) => {
+      releaseAplus = resolve
+    })
+    const base = fakeKiva(() => [[loan(1)]])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('docs.google.com')) {
+        await aplusGate
+        return { ok: false, status: 404, text: async () => '' } as unknown as Response
+      }
+      if (url.includes('/partners.json')) {
+        return { ok: true, status: 200, json: async () => ({ paging: { pages: 1, page: 1 }, partners: [{ id: 7, name: 'New', status: 'active', countries: [] }] }) } as unknown as Response
+      }
+      return base(url, init)
+    })
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+    const state = createState()
+    const previous = [{ id: 1, name: 'Old', status: 'active', countries: [] }]
+    state.partners = previous
+    state.activePartners = previous
+    state.atheistListProcessed = true
+
+    const run = prepareData(state, silent)
+    for (let i = 0; i < 200 && !fetchMock.mock.calls.some(([u]) => String(u).includes('docs.google.com')); i++) await yieldToIO()
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('docs.google.com'))).toBe(true)
+    // While the A+ data loads, the last batch's partners, which carry it, stay published.
+    expect(state.partners).toBe(previous)
+    expect(state.atheistListProcessed).toBe(true)
+
+    releaseAplus()
+    await run
+    expect(state.partners.map((p: { id: number }) => p.id)).toEqual([7])
+    // The new partners have none, and the flag says so: a feed filtering on it is refused.
+    expect(state.atheistListProcessed).toBe(false)
+    const feed = await handleRss(state, new Request('http://www.kivalens.org/rss?direct=mfi&secular_rating=2..'))
+    expect(feed!.status).toBe(503)
+  })
+
+  // Google's recorded export: its header row and three partners' rows (131, 217, 246).
+  const sheet = recorded('google-sheet-export.json')
+  /** The recorded sheet cut after its first `n` records, a line break in a quoted cell kept in its cell. */
+  const firstRecords = (csv: string, n: number) => {
+    let quoted = false
+    let records = 0
+    for (let i = 0; i < csv.length; i++) {
+      if (csv[i] === '"') quoted = !quoted
+      else if (csv[i] === '\n' && !quoted && ++records === n) return csv.slice(0, i + 1)
+    }
+    return csv
+  }
+  const refreshWith = (partnerIds: number[], body: () => string) => {
+    const base = fakeKiva(() => [[loan(1)]])
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('docs.google.com')) return { ok: true, status: sheet.status, text: async () => body() } as unknown as Response
+      if (url.includes('/partners.json')) {
+        const partners = partnerIds.map((id) => ({ id, name: `Partner ${id}`, status: 'active', countries: [] }))
+        return { ok: true, status: 200, json: async () => ({ paging: { pages: 1, page: 1 }, partners }) } as unknown as Response
+      }
+      return base(url, init)
+    })
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+    return () => fetchMock.mock.calls.filter(([u]) => String(u).includes('docs.google.com')).length
+  }
+
+  it('takes the sheet as A+ data when it says something about these partners', async () => {
+    resetRuntime()
+    refreshWith([131, 999], () => sheet.body!)
+    const state = createState()
+    await prepareData(state, silent)
+    expect(state.atheistListProcessed).toBe(true)
+  })
+
+  it('counts a sheet that says nothing about these partners as no A+ data, and does not keep it', async () => {
+    for (const [why, ids, body] of [
+      ['its header alone', [131], firstRecords(sheet.body!, 1)],
+      ['rows for other partners only', [999], sheet.body!],
+    ] as const) {
+      resetRuntime()
+      const sheetFetches = refreshWith([...ids], () => body)
+      const state = createState()
+      await prepareData(state, silent)
+      expect(state.atheistListProcessed, why).toBe(false)
+      // Not kept as the day's sheet: the next refresh asks Google again.
+      await prepareData(state, silent)
+      expect(sheetFetches(), why).toBe(2)
+    }
+  })
+
+  it('keeps a usable sheet over an unusable one that replaces it', async () => {
+    resetRuntime()
+    let body = sheet.body!
+    refreshWith([131], () => body)
+    const state = createState()
+    await prepareData(state, silent)
+    expect(state.atheistListProcessed).toBe(true)
+    // A day later Google answers with the header alone: the last usable copy stands in.
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000)
+    body = firstRecords(sheet.body!, 1)
+    await prepareData(state, silent)
+    expect(state.atheistListProcessed).toBe(true)
+  })
 })
 
 describe('klCore paging — a live listing that shifts mid-pull', () => {

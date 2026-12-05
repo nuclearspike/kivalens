@@ -50,6 +50,15 @@ function panelFields(): string[] {
 }
 
 describe('the criteria tabs and the registry', () => {
+  it('every control on the tabs sits in a row that names its field', () => {
+    // So a control added without its crit-<field> anchor cannot escape the checks below.
+    panelFields()
+    const controls = [...document.querySelectorAll('input, select, textarea, [role="slider"], [role="combobox"], .dropdown-toggle')]
+    expect(controls.length).toBeGreaterThan(40)
+    const unanchored = controls.filter((el) => !el.closest('[data-aikl^="crit-"]')).map((el) => el.outerHTML.slice(0, 120))
+    expect(unanchored).toEqual([])
+  })
+
   it('every control writes a field the registry knows', () => {
     const fields = panelFields()
     expect(fields.length).toBeGreaterThan(40)

@@ -53,11 +53,14 @@ describe('RSS: the feed settings in words', () => {
       `${en.sector_2}: ${en.food}`,
       `${en.still_needed_dollar}: up to 500`,
       'Limit to 1 per Partner',
+      'Only the first 100 results',
       `${en.mfi_direct}: ${en.mfi_only}`,
       `${en.region_2}: ${en.africa}, ${en.north_america}`,
     ])
     const sections = [...settings().querySelectorAll('h5')].map((h) => h.textContent)
     expect(sections).toEqual([en.rss_feed, en.borrower, en.partner_2])
+    // The card's title is a heading over its sections, so heading navigation reaches it.
+    expect(screen.getByRole('heading', { level: 4, name: en.settings })).toBeInTheDocument()
   })
 
   it('follows the name and link choice as they change', () => {
@@ -87,6 +90,73 @@ describe('RSS: the feed settings in words', () => {
     useUtilsStore.setState({ lenderId: '' })
     render(<RSSPanel criteria={criteria} />)
     expect(screen.getByText(en.no_specific_criteria_set_matches)).toBeInTheDocument()
-    expect(lines()).toEqual([`${en.feed_name}: KivaLens Feed`, `${en.links_rss_go}: Kiva`])
+    // The cap the server puts on every feed is the one setting it still has.
+    expect(lines()).toEqual([`${en.feed_name}: KivaLens Feed`, `${en.links_rss_go}: Kiva`, 'Only the first 100 results'])
+  })
+})
+
+describe('RSS: the card says what the copied address applies', () => {
+  // Codex review, 2026-12-05: the card described the search before it was written into
+  // the address, so it could list a setting the feed drops.
+  const url = () => (screen.getByRole('textbox', { name: en.rss_link }) as HTMLTextAreaElement).value
+  const settings = () => screen.getByText(en.settings).closest('.card') as HTMLElement
+  const summaryLines = () => [...settings().querySelectorAll('.kl-criteria-summary li')].map((li) => li.textContent)
+  const leftOut = () => [...settings().querySelectorAll('.kl-criteria-summary-left-out li')].map((li) => li.textContent)
+
+  it('lists the search the address carries, read back as the server reads it', () => {
+    useUtilsStore.setState({ lenderId: '' })
+    const search = { loan: { sector: 'Food', limit_to: { enabled: true, count: 0, limit_by: 'Country' } }, partner: {}, portfolio: {} }
+    render(<RSSPanel criteria={search} />)
+    expect(url()).toContain('limit_to=1:Country')
+    expect(summaryLines()).toContain('Limit to 1 per Country')
+    expect(leftOut()).toEqual([])
+  })
+
+  it('names what the address cannot carry instead of listing it as applied', () => {
+    useUtilsStore.setState({ lenderId: '' })
+    const long = 'word '.repeat(250).trim()
+    render(<RSSPanel criteria={{ loan: { use: long, sector: 'Food' }, partner: {}, portfolio: {} }} />)
+    expect(url()).not.toContain('use=')
+    expect(summaryLines().some((l) => l?.startsWith(en.use_description_2))).toBe(false)
+    expect(screen.getByText(en.rss_feed_leaves_out)).toBeInTheDocument()
+    expect(leftOut()).toEqual([`${en.use_description_2}: ${long}`])
+  })
+
+  it('names a partner-country filter left out, apart from the borrower country it carries', () => {
+    useUtilsStore.setState({ lenderId: '' })
+    render(<RSSPanel criteria={{ loan: { country_code: 'KE' }, partner: { direct: 'mfi', country_code: 'KE' }, portfolio: {} }} />)
+    expect(summaryLines()).toContain(`${en.country_2}: ${en.kenya}`)
+    expect(leftOut()).toEqual([`${en.partner_countries}: ${en.kenya}`])
+  })
+
+  it('names an imported result cap the feed replaces with its own, and no other', () => {
+    useUtilsStore.setState({ lenderId: '' })
+    render(<RSSPanel criteria={{ loan: { limit_results: 20 }, partner: {}, portfolio: {} }} />)
+    expect(summaryLines()).toContain('Only the first 100 results')
+    expect(leftOut()).toEqual(['Only the first 20 results'])
+    cleanup()
+    render(<RSSPanel criteria={{ loan: { limit_results: 100 }, partner: {}, portfolio: {} }} />)
+    expect(leftOut()).toEqual([])
+  })
+
+  it('does not report a blank balancer percent the feed carries as 0', () => {
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: '', allactive: 'all' }
+    render(<RSSPanel criteria={{ loan: {}, partner: {}, portfolio: { pb_sector: pb } }} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: en.include_my_portfolio_balancing_exclude }))
+    expect(url()).toContain('pb_sector=hide:lt:0:all')
+    expect(summaryLines()).toContain(`${en.balancer_sector} — hide those already in my total portfolio, at less than 0% of it`)
+    expect(leftOut()).toEqual([])
+  })
+
+  it('leaves a balancer that applies to nothing out of the feed', () => {
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
+    render(<RSSPanel criteria={{ loan: {}, partner: { direct: 'both' }, portfolio: { pb_partner: pb, pb_country: pb } }} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: en.include_my_portfolio_balancing_exclude }))
+    expect(url()).toContain('pb_country=')
+    expect(url()).not.toContain('pb_partner')
+    expect(summaryLines().some((l) => l?.startsWith(en.balancer_partner))).toBe(false)
+    expect(leftOut()).toEqual([])
   })
 })

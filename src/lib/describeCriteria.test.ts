@@ -70,8 +70,8 @@ describe('portfolio balancers in words', () => {
     expect(line(bal())).toEqual({ id: 'portfolio.pb_country', label: 'Balancer: country', value: 'hide those already in my total portfolio' })
     expect(line(bal({ hideshow: 'show', allactive: 'active' })).value).toBe('only those already in my active portfolio')
     expect(line(bal({ percent: 5 })).value).toBe('hide those with more than 5% of my total portfolio')
-    expect(line(bal({ hideshow: 'show', ltgt: 'lt', percent: 5, allactive: 'active' })).value).toBe('only those with less than 5% of my active portfolio')
-    expect(line(bal({ ltgt: 'lt', percent: 10 })).value).toBe('hide those with less than 10% of my total portfolio')
+    expect(line(bal({ hideshow: 'show', ltgt: 'lt', percent: 5, allactive: 'active' })).value).toBe('only those already in my active portfolio, at less than 5% of it')
+    expect(line(bal({ ltgt: 'lt', percent: 10 })).value).toBe('hide those already in my total portfolio, at less than 10% of it')
     expect(line(bal({ hideshow: 'show', percent: 20 })).value).toBe('only those with more than 20% of my total portfolio')
     // Read the way the filter reads it: no percent is 0, so more than none is any.
     expect(line({ enabled: true, hideshow: 'hide', ltgt: 'gt' }).value).toBe('hide those already in my total portfolio')

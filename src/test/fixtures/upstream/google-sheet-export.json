@@ -1,16 +1,16 @@
 {
-  "recordedAt": "2026-10-16T05:18:02.439Z",
+  "recordedAt": "2026-12-05T07:45:48.165Z",
   "source": "https://docs.google.com/spreadsheets/d/1KP7ULBAyavnohP4h8n2J2yaXNpIRnyIXdjJj_AwtwK0/export?gid=1&format=csv",
   "how": "plain requests; the redirect target's path keeps its shape, its tokens and account number replaced",
   "redirect": {
     "status": 307,
-    "location": "https://doc-0c-9c-sheets.googleusercontent.com/export/<token>/<token>/1792127885000/<number>/*/1KP7ULBAyavnohP4h8n2J2yaXNpIRnyIXdjJj_AwtwK0?gid=1&format=csv"
+    "location": "https://doc-0c-9c-sheets.googleusercontent.com/export/<token>/<token>/1796456745000/<number>/*/1KP7ULBAyavnohP4h8n2J2yaXNpIRnyIXdjJj_AwtwK0?gid=1&format=csv"
   },
   "status": 200,
   "headers": {
     "content-type": "text/csv; charset=utf-8",
     "cache-control": "no-cache, no-store, max-age=0, must-revalidate"
   },
-  "body": "ID,X,Name,Link to Lend,Country,Kiva Status,Default Rate,Loans At Risk Rate (after the 1st of the month),\"Kiva Risk Rating\n(5 best)\",\"Secular Rating \n(1-4)\",Religious Affiliation,Comments on secular rating,\"Social Rating\n(1-4)\",Comments on social rating,MFI Link,By,Date,Status update & Review comments,P,J,MFI Name,index,MFI Name Check\r",
-  "cut": "the first 3 rows of 388"
+  "body": "ID,X,Name,Link to Lend,Country,Kiva Status,Default Rate,Loans At Risk Rate (after the 1st of the month),\"Kiva Risk Rating\n(5 best)\",\"Secular Rating \n(1-4)\",Religious Affiliation,Comments on secular rating,\"Social Rating\n(1-4)\",Comments on social rating,MFI Link,By,Date,Status update & Review comments,P,J,MFI Name,index,MFI Name Check\r\n131,ok,Accion East,Lend,United States,inactive,11.77%,0.00%,3,4,Secular,Secular,2,Great business/entrepreneur program but nothing beyond that.,http://www.accionusa.org/,Petra,2011-04-22,Social - Petra - I agree,,,Accion East,131,0\r\n217,ok,ACEP Cameroun,Lend,Cameroon,active,3.85%,100.00%,1.5,4,Secular,No mention of religion.  Founded by Cameroon government in association with French government. P agreed.,2,\"Targets most vulnerable. P: indeed, the loans on Kiva are especially targeted at the poorest entrepreneurs with reasonably good conditions for them.\",http://acep-cameroun.com/?lang=en,Jim,2012-04-16,,,,ACEP Cameroun,217,0\r\n246,ok,ADICLA,Lend,Guatemala,active,1.33%,23.57%,1.5,4,secular,\"Couldn't find anything relating to religion.  Website and Kiva page mention \"\"holistic\"\" and \"\"ethical\"\" but no details beyond that. P: on website says to aim for development \"\"regardless of creed, sex etc\"\". \",3,\"Youth entrepreneur and green loans, and borrowers make up the board.  All of the social programs and innovation seems to be related only to loans however. P: Maybe a 3, since on the website it seems they also offer agricultural training? \",http://www.adicla.org.gt/,Jim,2012-09-20,,,,ADICLA,246,0\r\n",
+  "cut": "the header and the first 3 rows of 234"
 }
