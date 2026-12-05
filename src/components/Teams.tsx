@@ -17,6 +17,8 @@ import LenderIdPitch from './LenderIdPitch'
 import { useI18n, type Locale } from '../i18n'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { useMountedRef } from '../lib/useMountedRef'
+import { listNames } from '../lib/listNames'
+import { teamGraphSeries, UnreadableTeamGraph, type TeamGraphAnswer } from '../lib/teamGraphSeries'
 
 interface Team {
   id: number
@@ -37,23 +39,9 @@ const SERIES_COLORS = [
   '#af7aa1',
 ]
 
-/** Kiva's graph points in date order, without the points that fall far below both neighbours. */
-function graphSeries(result: { graphData?: Array<[string, number]> } | null | undefined): Array<[number, number]> {
-  return ((result?.graphData ?? []) as Array<[string, number]>)
-    .map(([x, y]) => [parseInt(x, 10), Number(y)] as [number, number])
-    .sort((a, b) => a[0] - b[0])
-    .filter((point, index, arr) => {
-      if (index === 0 || index === arr.length - 1) return true
-      const prev = arr[index - 1][1]
-      const curr = point[1]
-      const next = arr[index + 1][1]
-      const avg = (prev + next) / 2
-      return avg === 0 || curr >= avg * 0.4
-    })
-}
-
+// "Aug 2008", not "Aug 08", which reads as the eighth of August.
 function formatXAxisLabel(value: number, locale: Locale) {
-  return new Date(value).toLocaleDateString(locale, { month: 'short', year: '2-digit' })
+  return new Date(value).toLocaleDateString(locale, { month: 'short', year: 'numeric' })
 }
 
 function formatTooltipLabel(value: number, locale: Locale) {
@@ -150,9 +138,10 @@ export default function Teams() {
       // argument, so an error in showing a graph is never reported as Kiva's.
       req.kiva.ajax
         .get('getGraphData', { graphName: graphType, id: teamId })
-        .then(graphSeries)
+        .then((answer) => teamGraphSeries(answer as TeamGraphAnswer))
         .then(
-          (sorted) => {
+          ({ points: sorted, unreadable }) => {
+            if (unreadable) reportProblem('A team graph from Kiva had points whose date or total could not be read; they are left off the graph')
             if (!mounted.current) return
             setGraphErrors((errors) => ({ ...errors, [graphType]: null }))
             setTeamData((prev) => ({
@@ -165,7 +154,8 @@ export default function Teams() {
           },
           (err) => {
             // Scope graph-fetch failures to the chart pane; never unmount the page.
-            if (mounted.current) setGraphErrors((errors) => ({ ...errors, [graphType]: err instanceof Error ? err.message : t('failed_load_team_graph_data') }))
+            const shown = err instanceof Error && !(err instanceof UnreadableTeamGraph) ? err.message : t('failed_load_team_graph_data')
+            if (mounted.current) setGraphErrors((errors) => ({ ...errors, [graphType]: shown }))
             reportProblem(`Reading a team graph from Kiva failed: ${reasonOf(err)}`)
           },
         )
@@ -198,21 +188,34 @@ export default function Teams() {
       ),
     ).sort((a, b) => a - b)
 
+    const totals = new Map(ids.map((teamId) => [teamId, new Map(teamData[graphType][teamId] ?? [])]))
     return xValues.map((x) => {
       const row: Record<string, number | string> = {
         x,
         label: formatXAxisLabel(x, locale),
       }
       ids.forEach((teamId) => {
-        const point = (teamData[graphType][teamId] ?? []).find(([px]) => px === x)
+        const total = totals.get(teamId)?.get(x)
         const team = teams.find((t) => t.id === teamId)
-        if (team && point) {
-          row[team.name] = point[1]
+        if (team && total !== undefined) {
+          row[team.name] = total
         }
       })
       return row
     })
   }, [checkedTeamIds, graphType, teamData, teams, locale])
+
+  // Checked teams whose graph Kiva answered with no points: named, so their missing line is not taken for
+  // a graph still loading.
+  const teamsWithoutFigures = useMemo(
+    () =>
+      Array.from(checkedTeamIds)
+        .filter((teamId) => teamData[graphType][teamId]?.length === 0)
+        .map((teamId) => teams.find((t) => t.id === teamId)?.name)
+        .filter((name): name is string => !!name),
+    [checkedTeamIds, graphType, teamData, teams],
+  )
+  const graphStillLoading = Array.from(checkedTeamIds).some((teamId) => !teamData[graphType][teamId])
 
   if (!lenderId) {
     return (
@@ -329,11 +332,17 @@ export default function Teams() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          ) : checkedTeamIds.size > 0 ? (
+          ) : checkedTeamIds.size > 0 && graphStillLoading && !graphErrors[graphType] ? (
             <p className="text-muted">{t('loading_chart_data_selected_teams')}</p>
-          ) : (
+          ) : checkedTeamIds.size === 0 ? (
             <p className="text-muted">{t('select_teams_left_see_comparison')}</p>
-          )}
+          ) : null}
+          {teamsWithoutFigures.length > 0 ? (
+            <p className="text-muted">{t('team_graph_no_figures', { teams: listNames(locale, teamsWithoutFigures) })}</p>
+          ) : null}
+          {graphType === 'team_new_users' && chartData.length > 0 ? (
+            <p className="text-muted small mb-0">{t('team_graph_membership_note')}</p>
+          ) : null}
         </Col>
       </Row>
     </Container>

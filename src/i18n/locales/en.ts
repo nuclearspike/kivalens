@@ -1138,6 +1138,8 @@ const catalog: Record<string, string> = {
   'tanzania': 'Tanzania',
   'taxi': 'Taxi',
   'team_comparison_compare_membership': 'Team Comparison: Compare membership and lending across all your teams.',
+  'team_graph_membership_note': 'Counts each team\'s members today by the day they joined. Kiva\'s figures leave out members who have left.',
+  'team_graph_no_figures': 'Kiva has no figures on this graph for {teams}.',
   'team_research': 'A+ Team Research',
   'teams': 'Teams',
   'teams_2': 'Your Teams',

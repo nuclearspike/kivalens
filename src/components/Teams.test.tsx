@@ -9,6 +9,7 @@ import { LenderTeams } from '../api/kivajs/LenderTeams'
 import { req } from '../api/kivajs/req'
 import { HttpStatusError } from '../api/kivajs/kivaBase'
 import { escapesWithNoWindow, held, turn } from '../test/lateWork'
+import { recorded } from '../test/upstream'
 
 afterEach(() => {
   cleanup()
@@ -207,5 +208,62 @@ describe('Teams answers that come back late', () => {
     })
     expect(screen.getByText('Count failed')).toBeInTheDocument()
     expect(screen.queryByText('Membership failed')).toBeNull()
+  })
+})
+
+describe('Teams graphs drawn from what Kiva sends', () => {
+  const answerOf = (name: string) => JSON.parse(recorded(name).body ?? '')
+
+  it('Membership says what its line counts; Loan Count does not', async () => {
+    collect()
+    vi.spyOn(LenderTeams.prototype, 'start').mockResolvedValue([{ id: 191, name: 'Church of the Flying Spaghetti Monster' }] as never)
+    vi.spyOn(req.kiva.ajax, 'get')
+      .mockResolvedValueOnce(answerOf('kiva-graphdata-team-members-191.json'))
+      .mockResolvedValueOnce(answerOf('kiva-graphdata-team.json'))
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    render(<Teams />)
+    fireEvent.click(await screen.findByLabelText('Church of the Flying Spaghetti Monster'))
+    expect(await screen.findByText(en.team_graph_membership_note)).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText(en.loan_count))
+    await waitFor(() => expect(req.kiva.ajax.get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText(en.team_graph_membership_note)).toBeNull())
+  })
+
+  it('a team Kiva has no figures for is named, not left loading', async () => {
+    collect()
+    vi.spyOn(LenderTeams.prototype, 'start').mockResolvedValue([{ id: 7, name: 'Team Seven' }] as never)
+    vi.spyOn(req.kiva.ajax, 'get').mockResolvedValue(answerOf('kiva-graphdata-team-empty.json'))
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    render(<Teams />)
+    fireEvent.click(await screen.findByLabelText('Team Seven'))
+    expect(await screen.findByText(en.team_graph_no_figures.replace('{teams}', 'Team Seven'))).toBeInTheDocument()
+    expect(screen.queryByText(en.loading_chart_data_selected_teams)).toBeNull()
+  })
+
+  // Not an answer Kiva has been seen to send for a team graph: one without the list of points is a failed read.
+  it('an answer without a list of points is shown as a failed read and reported, not as a team without figures', async () => {
+    const reported = collect()
+    vi.spyOn(LenderTeams.prototype, 'start').mockResolvedValue([{ id: 7, name: 'Team Seven' }] as never)
+    vi.spyOn(req.kiva.ajax, 'get').mockResolvedValue({})
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    render(<Teams />)
+    fireEvent.click(await screen.findByLabelText('Team Seven'))
+    expect(await screen.findByText(en.failed_load_team_graph_data)).toBeInTheDocument()
+    expect(reported).toEqual(["Reading a team graph from Kiva failed: Kiva's answer had no list of graph points"])
+    expect(screen.queryByText(en.team_graph_no_figures.replace('{teams}', 'Team Seven'))).toBeNull()
+  })
+
+  it('points Kiva sends that cannot be read are left off and reported, once, without a number', async () => {
+    const reported = collect()
+    const fsm = answerOf('kiva-graphdata-team-members-191.json')
+    fsm.graphData.splice(3, 0, ['soon', 30], ['1300000000000', null])
+    vi.spyOn(LenderTeams.prototype, 'start').mockResolvedValue([{ id: 191, name: 'Church of the Flying Spaghetti Monster' }] as never)
+    vi.spyOn(req.kiva.ajax, 'get').mockResolvedValue(fsm)
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    render(<Teams />)
+    fireEvent.click(await screen.findByLabelText('Church of the Flying Spaghetti Monster'))
+    await waitFor(() => expect(reported).toEqual([
+      'A team graph from Kiva had points whose date or total could not be read; they are left off the graph',
+    ]))
   })
 })

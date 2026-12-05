@@ -1135,6 +1135,8 @@ const catalog: Record<string, string> = {
   'tanzania': '坦桑尼亚',
   'taxi': '出租车',
   'team_comparison_compare_membership': '团队比较：比较您所有团队的成员和出借情况。',
+  'team_graph_membership_note': '按加入日期统计每个团队的现有成员。Kiva 的数据不包括已离开的成员。',
+  'team_graph_no_figures': 'Kiva 没有 {teams} 在此图表上的数据。',
   'team_research': 'A+ Team 研究',
   'teams': '团队',
   'teams_2': '您的团队',

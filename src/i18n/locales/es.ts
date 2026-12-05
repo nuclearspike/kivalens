@@ -1135,6 +1135,8 @@ const catalog: Record<string, string> = {
   'tanzania': 'Tanzania',
   'taxi': 'taxi',
   'team_comparison_compare_membership': 'Comparación de equipos: compare la membresía y los préstamos de todos sus equipos.',
+  'team_graph_membership_note': 'Cuenta los miembros actuales de cada equipo según el día en que se unieron. Las cifras de Kiva no incluyen a los miembros que se han ido.',
+  'team_graph_no_figures': 'Kiva no tiene cifras de este gráfico para {teams}.',
   'team_research': 'Investigación en equipo A+',
   'teams': 'Equipos',
   'teams_2': 'Tus equipos',

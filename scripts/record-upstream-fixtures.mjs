@@ -89,6 +89,14 @@ await kivaAjax('kiva-graphdata-team.json', `ajax/getGraphData?graphName=team_loa
   const j = JSON.parse(body)
   return { body: JSON.stringify({ ...j, graphData: j.graphData.slice(0, 12) }), note: `the first 12 of ${j.graphData.length} points, re-serialised` }
 })
+// Whole Membership answers: Kiva sends their points out of date order, and only the whole answer shows how.
+// 2 is a small team (∞ Braincrave); 191 is Church of the Flying Spaghetti Monster, whose graph a lender
+// reported as dropping and jumping back almost every day (2026-12-05).
+for (const team of [2, 191]) {
+  await kivaAjax(`kiva-graphdata-team-members-${team}.json`, `ajax/getGraphData?graphName=team_new_users&id=${team}`)
+}
+// A team Kiva has no figures for (there is no team 0): status 200 and an empty list of points.
+await kivaAjax('kiva-graphdata-team-empty.json', 'ajax/getGraphData?graphName=team_loan_count&id=0')
 
 // Kiva's loan API, through the server's own functions: a listing entry and the same loan's detail.
 if (wanted('kiva-search-page.json') || wanted('kiva-loan-details.json')) {
