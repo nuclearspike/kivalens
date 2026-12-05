@@ -327,6 +327,33 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
   })
 })
 
+describe('the open MFI Only dialog when it cannot go on', () => {
+  it('stops saying it is counting when the catalog fails to load, and still asks', async () => {
+    ready = false
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/Counting what switching/)).toBeInTheDocument()
+    act(() => announce({ failed: new Error('HTTP 503') }))
+    await settle()
+    expect(screen.queryByText(/Counting what switching/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Your current search includes both MFI and Direct loans\.\s+Would you like to switch to MFI Only\?/)).toBeInTheDocument()
+  })
+
+  it('closes unanswered when the lender leaves the search, and changes nothing', async () => {
+    const { unmount } = render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/would remove 2 Direct loans/)).toBeInTheDocument()
+    unmount()
+    await settle()
+    expect(useDialogStore.getState().current).toBeNull()
+    expect((useCriteriaStore.getState().lastKnown.partner as Record<string, unknown>).direct).toBe('both')
+  })
+})
+
 describe('the catalog arriving', () => {
   it('shows the search as it stands then, not the one read when the app started', () => {
     ready = false

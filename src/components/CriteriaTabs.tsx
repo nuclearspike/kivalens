@@ -1638,6 +1638,7 @@ export function CriteriaTabs() {
   const askingMfiOnlyRef = useRef(false)
   const i18nRef = useLatestRef({ t, locale, number })
   const refreshMfiOnlyDialogRef = useRef<(() => void) | null>(null)
+  const closeMfiOnlyDialogRef = useRef<(() => void) | null>(null)
   const handleRequestMfiOnly = useCallback(async (alsoPortfolio?: Criteria['portfolio']): Promise<boolean> => {
     const opened = criteriaRef.current
     if (resolvePartnerMode(opened) === 'mfi') return true
@@ -1648,6 +1649,9 @@ export function CriteriaTabs() {
       lastPushedRef.current = opened
       setCriteria(opened)
     }
+    // Set when the catalog fails to load while the dialog is open: no count is coming,
+    // so it stops saying it is counting.
+    let catalogFailed = false
     // The dialog's text for a search, and whether it states counts (or says it is counting).
     const promptFor = (current: Criteria) => {
       const kl = getKivaLoans()
@@ -1656,7 +1660,7 @@ export function CriteriaTabs() {
         : null
       const { t: tr, locale: lang, number: num } = i18nRef.current
       return {
-        ...mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num),
+        ...mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num, !catalogFailed),
         counted: counts != null,
       }
     }
@@ -1710,6 +1714,7 @@ export function CriteriaTabs() {
             queueMicrotask(write)
           }
           refreshMfiOnlyDialogRef.current = refresh
+          closeMfiOnlyDialogRef.current = () => close(false)
           recountWhenStale(opened, prompt.counted)
           const stopStore = useLoanStore.subscribe((s, prev) => {
             if (
@@ -1723,12 +1728,16 @@ export function CriteriaTabs() {
           // Download progress changes nothing a count can use until the catalog is ready
           // (the message that says it is ready carries progress too).
           const stopCatalog = getKivaLoans()?.onNotify?.((msg) => {
+            if (msg.failed && !getKivaLoans()?.isReady()) catalogFailed = true
             if (msg.loans_loaded || !msg.loan_load_progress) refresh()
           })
           return () => {
             stopped = true
             clearTimeout(staleTimer)
-            if (refreshMfiOnlyDialogRef.current === refresh) refreshMfiOnlyDialogRef.current = null
+            if (refreshMfiOnlyDialogRef.current === refresh) {
+              refreshMfiOnlyDialogRef.current = null
+              closeMfiOnlyDialogRef.current = null
+            }
             stopStore()
             stopCatalog?.()
           }
@@ -1744,6 +1753,9 @@ export function CriteriaTabs() {
   useEffect(() => {
     refreshMfiOnlyDialogRef.current?.()
   }, [criteria, locale, t])
+  // The question is this panel's: leaving the search (Back to another page, say) closes
+  // it unanswered, since a yes would have no panel to apply to.
+  useEffect(() => () => closeMfiOnlyDialogRef.current?.(), [])
 
   const handleInspectSelect = useCallback(
     (group: 'loan' | 'partner', key: string, canAll = false) => {

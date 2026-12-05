@@ -169,13 +169,15 @@ export function mfiOnlyPrompt(
   t: Translate,
   locale: string,
   number: (value: number) => string,
+  /** False when no count is coming (the catalog failed to load): the dialog then states none and asks. */
+  counting = true,
 ): MfiOnlyPrompt {
   // Each key is written out in full, singular beside plural, so the language check
   // (scripts/check-i18n.mjs) sees every key this dialog uses.
   const one = (count: number) => pluralCategory(locale, count) === 'one'
   const sentences: string[] = []
   if (!counts) {
-    sentences.push(t('mfi_only_counting'))
+    if (counting) sentences.push(t('mfi_only_counting'))
   } else {
     const { shown, direct, partnerFiltered, mfi, unchanged, leaves } = counts
     const removed = direct + partnerFiltered
