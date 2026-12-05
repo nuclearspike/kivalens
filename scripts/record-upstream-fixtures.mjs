@@ -95,8 +95,15 @@ await kivaAjax('kiva-graphdata-team.json', `ajax/getGraphData?graphName=team_loa
 for (const team of [2, 191]) {
   await kivaAjax(`kiva-graphdata-team-members-${team}.json`, `ajax/getGraphData?graphName=team_new_users&id=${team}`)
 }
-// A team Kiva has no figures for (there is no team 0): status 200 and an empty list of points.
+// The same team's Loan Count, so a test can follow one team from Membership to Loan Count. Kiva sends it in
+// date order, so the first points are a whole answer for the dates they cover.
+await kivaAjax('kiva-graphdata-team-loans-191.json', 'ajax/getGraphData?graphName=team_loan_count&id=191', (body) => {
+  const j = JSON.parse(body)
+  return { body: JSON.stringify({ ...j, graphData: j.graphData.slice(0, 40) }), note: `the first 40 of ${j.graphData.length} points, re-serialised` }
+})
+// A team Kiva has no figures for (there is no team 0): status 200 and an empty list of points, on each graph.
 await kivaAjax('kiva-graphdata-team-empty.json', 'ajax/getGraphData?graphName=team_loan_count&id=0')
+await kivaAjax('kiva-graphdata-team-members-empty.json', 'ajax/getGraphData?graphName=team_new_users&id=0')
 
 // Kiva's loan API, through the server's own functions: a listing entry and the same loan's detail.
 if (wanted('kiva-search-page.json') || wanted('kiva-loan-details.json')) {

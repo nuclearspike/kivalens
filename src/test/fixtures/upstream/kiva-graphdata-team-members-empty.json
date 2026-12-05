@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-12-05T08:11:04.951Z",
+  "source": "https://www.kiva.org/ajax/getGraphData?graphName=team_new_users&id=0",
+  "how": "fetched with the proxy's own request headers (KIVA_AJAX_HEADERS)",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store"
+  },
+  "body": "{\"title\":\"Total Member Count\",\"graphData\":[]}"
+}
