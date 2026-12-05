@@ -249,3 +249,29 @@ describe('clearing the lender id lets go of what their portfolio put in', () => 
     store().setLenderId('')
   })
 })
+
+describe('another lender set while a stored search holds no portfolio', () => {
+  it('still tells the catalog the new lender, and reports nothing', () => {
+    // A loan-only import has no portfolio group at all.
+    const reported: string[] = []
+    vi.stubGlobal('reportError', (e: unknown) => reported.push((e as Error).message))
+    try {
+      useCriteriaStore.setState((state) => ({
+        savedSearches: { ...state.savedSearches, loanOnly: { loan: { sector: ['Agriculture'] } } },
+      }) as never)
+      store().setLenderId('somelender')
+      store().setLenderId('otherlender')
+      expect(store().lenderId).toBe('otherlender')
+      expect(getKivaLoans().lenderId).toBe('otherlender')
+      expect(reported).toEqual([])
+    } finally {
+      store().setLenderId('')
+      useCriteriaStore.setState((state) => {
+        const { loanOnly: _gone, ...rest } = state.savedSearches as Record<string, unknown>
+        void _gone
+        return { savedSearches: rest } as never
+      })
+      vi.unstubAllGlobals()
+    }
+  })
+})

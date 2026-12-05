@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 import { lsj } from '../lib/localStorage'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore } from './criteriaStore'
 import { useLoanStore } from './loanStore'
@@ -125,7 +126,14 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         // Another lender's lists are that lender's: let go of them before this lender's are
         // read, or the filter keeps standing in with them (a list is used until its slice
         // arrives) and the search hides loans by a portfolio that is no longer the lender's.
-        if (nextId && previousId && previousId !== nextId) useCriteriaStore.getState().releasePortfolioBalancers()
+        if (nextId && previousId && previousId !== nextId) {
+          try {
+            useCriteriaStore.getState().releasePortfolioBalancers()
+          } catch (e) {
+            // The catalog must still follow the lender below, whatever the stored searches hold.
+            reportProblem(`Letting go of the previous lender's balancer lists failed: ${reasonOf(e)}`)
+          }
+        }
 
         // Propagate to kivaloans singleton
         const kl = getKivaLoans()

@@ -147,7 +147,7 @@ export function SavedSearches() {
     const crit = getSavedSearch(selected)
     if (!crit) return 0
     return countSavedSearch(kl, crit)
-  }, [selected, getSavedSearch, loanCount, balancerDataVersion])
+  }, [selected, getSavedSearch, loanCount, balancerDataVersion, lenderId, savedSearches])
 
   const searchCounts = useMemo(() => {
     const kl = getKivaLoans()

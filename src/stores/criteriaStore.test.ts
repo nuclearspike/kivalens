@@ -5,7 +5,10 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { useCriteriaStore } from './criteriaStore'
+import { useUtilsStore } from './utilsStore'
 import { getKivaLoans } from '../api/kiva'
 import type { Criteria, KivaLoan } from '../types'
 
@@ -425,5 +428,59 @@ describe('isSearchInForce: choosing a stored search would change nothing', () =>
     expect(isSearchInForce(stored, store().lastKnown)).toBe(true)
     store().setCriteria(crit({ partner: { direct: 'both' }, portfolio: { pb_partner: pb } }))
     expect(isSearchInForce(stored, store().lastKnown)).toBe(false)
+  })
+})
+
+describe('the balancer lists stored with saved searches belong to the lender', () => {
+  const balancer = (values?: unknown[]) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', ...(values ? { values } : {}) })
+
+  it('are never taken from an imported search, whose lists are someone else’s', () => {
+    const imported = { theirs: { loan: {}, partner: {}, portfolio: { pb_country: balancer(['Kenya']) } } }
+    useCriteriaStore.getState().importSearches(imported as never)
+    const stored = useCriteriaStore.getState().savedSearches.theirs.portfolio as Record<string, { enabled: boolean; values?: unknown[] }>
+    expect(stored.pb_country.enabled).toBe(true)
+    expect(stored.pb_country.values).toBeUndefined()
+    // What was handed in is left as it was.
+    expect(imported.theirs.portfolio.pb_country.values).toEqual(['Kenya'])
+  })
+
+  it('are written by a refresh only while the lender it read for is still the lender', async () => {
+    vi.useFakeTimers()
+    const answers: Array<(r: unknown) => void> = []
+    const saved = useCriteriaStore.getState().fetchBalancerData
+    try {
+      useCriteriaStore.setState((state) => ({
+        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
+        fetchBalancerData: () => new Promise((resolve) => answers.push(resolve)),
+      }) as never)
+      useUtilsStore.setState({ lenderId: 'lender-a' })
+      useCriteriaStore.getState().updateBalancers()
+      await vi.advanceTimersByTimeAsync(1000)
+      useUtilsStore.setState({ lenderId: 'lender-b' })
+      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
+      await vi.advanceTimersByTimeAsync(0)
+      const late = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
+      expect(late.pb_country.values).toBeUndefined()
+
+      // The same lender throughout: its list is written.
+      answers.length = 0
+      useCriteriaStore.getState().updateBalancers()
+      await vi.advanceTimersByTimeAsync(1000)
+      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
+      await vi.advanceTimersByTimeAsync(0)
+      const current = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
+      expect(current.pb_country.values).toEqual(['Kenya'])
+    } finally {
+      vi.useRealTimers()
+      useUtilsStore.setState({ lenderId: '' })
+      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
+    }
+  })
+
+  it('reach the Portfolio tab and the Saved tab for the lender they are: each reads again when the lender changes', () => {
+    const tabs = readFileSync(path.join(process.cwd(), 'src/components/CriteriaTabs.tsx'), 'utf8')
+    expect(tabs).toMatch(/const effectDeps = \[[^\]]*\blenderId\b[^\]]*\] as const/)
+    const saved = readFileSync(path.join(process.cwd(), 'src/components/SavedSearches.tsx'), 'utf8')
+    expect(saved).toMatch(/return countSavedSearch\(kl, crit\)\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\bsavedSearches\b[^\]]*\]\)/)
   })
 })

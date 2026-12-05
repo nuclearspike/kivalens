@@ -460,7 +460,20 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           const names = Object.keys(searches).filter((name) => name && searches[name])
           if (names.length === 0) return []
           set((state) => {
-            for (const name of names) state.savedSearches[name] = searches[name] as never
+            for (const name of names) {
+              const search = structuredClone(searches[name]) as SavedSearch
+              // A balancer's list is worked out from the portfolio of whoever is the lender
+              // here; one that arrives with a search is someone else's, and the filter would
+              // stand in with it until this lender's figures arrive.
+              const portfolio = search.portfolio as Record<string, unknown> | undefined
+              if (portfolio) {
+                for (const key of PORTFOLIO_BALANCERS) {
+                  const bal = portfolio[key] as { values?: unknown } | undefined
+                  if (bal && typeof bal === 'object') delete bal.values
+                }
+              }
+              state.savedSearches[name] = search as never
+            }
           })
           return names
         },
@@ -649,7 +662,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           // switch the balancers off: they are the search's own settings, and the filter
           // works each list out from whichever lender comes next. Switched off, "Countries
           // I Don't Have" would stop balancing for good, even once an ID is set again.
-          const release = (crit: { portfolio: Record<string, unknown> }) => {
+          const release = (crit: { portfolio?: Record<string, unknown> } | undefined) => {
+            // A search can carry no portfolio at all (a loan-only import).
+            if (!crit?.portfolio) return
             for (const key of PORTFOLIO_BALANCERS) {
               const bal = crit.portfolio[key] as
                 | (BalancerConfig & { values?: unknown[] })
@@ -677,7 +692,8 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
 
           for (const name of state.getSavedSearchNames()) {
             const crit = state.savedSearches[name]
-            if (!crit) continue
+            // A search can carry no portfolio at all (a loan-only import).
+            if (!crit?.portfolio) continue
 
             for (const slice of SLICES) {
               const bal = crit.portfolio[`pb_${slice}` as keyof typeof crit.portfolio] as
@@ -689,6 +705,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
               void wait(1000).then(async () => {
                 try {
                   const result = await get().fetchBalancerData(slice, bal)
+                  // Read for this lender: written only while they are still the lender, so a
+                  // late answer never puts a previous lender's list into the search.
+                  if (useUtilsStore.getState().lenderId !== lenderId) return
                   // The same rule the filter applies (resolveBalancerValues).
                   const values = resolveBalancerValues(bal, result.slices, slice)
 

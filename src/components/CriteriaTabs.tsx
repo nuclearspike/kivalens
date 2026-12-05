@@ -651,6 +651,9 @@ function BalancingRow({
   const { t, sector, date, percent } = useI18n()
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const setFilterDependencyLoading = useLoanStore((s) => s.setFilterDependencyLoading)
+  // Its list is one lender's: another lender set reads again, and the previous lender's
+  // answer landing late is dropped rather than written into the search.
+  const lenderId = useUtilsStore((s) => s.lenderId)
   const dependencyKey = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}${name}`
 
   const v: BalancerConfig = { ...BALANCER_DEFAULTS, ...value }
@@ -669,7 +672,7 @@ function BalancingRow({
   // StrictMode replay), not only a genuine config change. That makes
   // `generation` an exact proxy for "the effect is about to re-run": there is
   // no path that reruns the effect without also bumping it.
-  const effectDeps = [v.enabled, v.hideshow, v.ltgt, v.percent, v.allactive, meta.sliceBy, fetchBalancerData, dependencyKey, setFilterDependencyLoading] as const
+  const effectDeps = [v.enabled, v.hideshow, v.ltgt, v.percent, v.allactive, meta.sliceBy, lenderId, fetchBalancerData, dependencyKey, setFilterDependencyLoading] as const
   const [prevEffectDeps, setPrevEffectDeps] = useState<readonly unknown[]>(effectDeps)
   // Object.is, not !==, to mirror what React itself uses to decide whether a
   // dependency changed (React docs: Object.is comparison) — !== would treat
