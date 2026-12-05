@@ -6,7 +6,16 @@ import { useCriteriaStore, useUtilsStore } from '../stores'
 import { useI18n } from '../i18n'
 import { useLatestRef } from '../lib/useLatestRef'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
-import { LENDING_BREAKDOWNS, lendingBreakdown, type Breakdown, type BreakdownRow, type LendingBreakdown } from '../lib/lendingBreakdown'
+import {
+  LENDING_BREAKDOWNS,
+  expectedShape,
+  lendingBreakdown,
+  rememberShape,
+  shapeOf,
+  type Breakdown,
+  type BreakdownRow,
+  type LendingBreakdown,
+} from '../lib/lendingBreakdown'
 import LenderIdPitch from './LenderIdPitch'
 
 // "Your Lending" — charts of how the signed-in lender's past loans break down,
@@ -17,6 +26,7 @@ import LenderIdPitch from './LenderIdPitch'
 const BAR_ROW_PX = 26
 const CHART_MARGIN = { left: 8, right: 16, top: 4, bottom: 4 }
 const LABEL_WIDTH = 130
+const chartHeight = (rows: number) => rows * BAR_ROW_PX + CHART_MARGIN.top + CHART_MARGIN.bottom
 
 /**
  * A bar's label: up to two lines in the label column, then cut short with "…", with
@@ -90,7 +100,9 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
           // A read that fails is reported where it is read (KivaLoans.loadBalancerData).
           // One that arrives but cannot be shown is reported here.
           try {
-            setBreakdown(lendingBreakdown(sliceBy, r.slices, { data, direct: t('direct_loans_no_partner') }))
+            const shown = lendingBreakdown(sliceBy, r.slices, { data, direct: t('direct_loans_no_partner') })
+            setBreakdown(shown)
+            rememberShape(sliceBy, shapeOf(shown))
           } catch (e) {
             reportProblem(`Showing a Your Lending chart failed: ${reasonOf(e)}`)
             setFailed(true)
@@ -110,19 +122,34 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...effectDeps])
 
+  // The gender rule does not depend on the figures, so it is on the card from the start.
+  const genderRule = sliceBy === 'gender' ? <p className="kl-breakdown-note">{t('gender_breakdown_rule', { unspecified: data('Unspecified') })}</p> : null
+  // Each chart draws as soon as its own figures arrive. Until then it holds the room
+  // it will take (expectedShape), so the cards below do not move when it fills in.
+  const pendingShape = breakdown || failed ? null : expectedShape(sliceBy)
   return (
     <Card>
       <Card.Header>{label}</Card.Header>
       <Card.Body>
         {failed ? (
           <div className="text-muted">{t('couldnt_load_breakdown')}</div>
-        ) : !breakdown ? (
-          <div className="text-muted">{t('loading_ellipsis')}</div>
-        ) : breakdown.rows.length === 0 ? (
+        ) : pendingShape ? (
+          <div className="kl-breakdown">
+            <div className="kl-breakdown-pending text-muted" style={{ height: chartHeight(pendingShape.rows) }}>
+              {t('loading_ellipsis')}
+            </div>
+            {pendingShape.cut ? (
+              <p className="kl-breakdown-note" aria-hidden="true">
+                {'\u00a0'}
+              </p>
+            ) : null}
+            {genderRule}
+          </div>
+        ) : !breakdown || breakdown.rows.length === 0 ? (
           <div className="text-muted">{t('no_data')}</div>
         ) : (
           <div className="kl-breakdown">
-            <ResponsiveContainer width="100%" height={breakdown.rows.length * BAR_ROW_PX + CHART_MARGIN.top + CHART_MARGIN.bottom}>
+            <ResponsiveContainer width="100%" height={chartHeight(breakdown.rows.length)}>
               <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN}>
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="name" width={LABEL_WIDTH} tick={(props: ComponentProps<typeof BreakdownLabel>) => <BreakdownLabel {...props} fontSize={12} />} />
@@ -138,7 +165,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
             {breakdown.sliceCount > breakdown.rows.length ? (
               <p className="kl-breakdown-note">{t('showing_top_of', { shown: number(breakdown.rows.length), count: number(breakdown.sliceCount) })}</p>
             ) : null}
-            {sliceBy === 'gender' ? <p className="kl-breakdown-note">{t('gender_breakdown_rule', { unspecified: data('Unspecified') })}</p> : null}
+            {genderRule}
           </div>
         )}
       </Card.Body>

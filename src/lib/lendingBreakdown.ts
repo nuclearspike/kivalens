@@ -55,3 +55,56 @@ export function lendingBreakdown(sliceBy: string, slices: readonly BalancerSlice
     }))
   return { rows, sliceCount: slices.length }
 }
+
+/** What a chart takes up: how many bars, and whether its "Showing the top 12 of N." note shows. */
+export interface BreakdownShape {
+  rows: number
+  cut: boolean
+}
+
+export function shapeOf(breakdown: Breakdown): BreakdownShape {
+  return { rows: breakdown.rows.length, cut: breakdown.sliceCount > breakdown.rows.length }
+}
+
+/**
+ * The room a chart holds before its figures have ever been seen in this browser: every bucket
+ * Kiva lists where that list is short (3 genders, 10 regions), else a full chart and its note.
+ * A lender with fewer loans fills less; the shape seen is remembered for the next visit.
+ */
+export const FIRST_SHAPES: Record<LendingBreakdown, BreakdownShape> = {
+  sector: { rows: BREAKDOWN_ROWS, cut: true },
+  country: { rows: BREAKDOWN_ROWS, cut: true },
+  activity: { rows: BREAKDOWN_ROWS, cut: true },
+  region: { rows: 10, cut: false },
+  gender: { rows: 3, cut: false },
+  partner: { rows: BREAKDOWN_ROWS, cut: true },
+}
+
+// The shapes last seen, whoever the lender was: a size to hold, nothing about the lender.
+const SHAPES_KEY = 'kl_your_lending_shapes'
+
+function isShape(value: unknown): value is BreakdownShape {
+  const shape = value as BreakdownShape | null
+  return !!shape && Number.isInteger(shape.rows) && shape.rows >= 0 && shape.rows <= BREAKDOWN_ROWS && typeof shape.cut === 'boolean'
+}
+
+/** The room to hold for a chart on its way. Browser storage that cannot be read gives the first-visit shape. */
+export function expectedShape(sliceBy: LendingBreakdown): BreakdownShape {
+  try {
+    const remembered = (JSON.parse(localStorage.getItem(SHAPES_KEY) ?? '{}') as Record<string, unknown>)[sliceBy]
+    if (isShape(remembered)) return remembered
+  } catch {
+    // Unreadable storage holds nothing: the first-visit shape stands.
+  }
+  return FIRST_SHAPES[sliceBy]
+}
+
+/** Keeps a chart's shape for the next visit. Storage that cannot be written only costs that. */
+export function rememberShape(sliceBy: LendingBreakdown, shape: BreakdownShape): void {
+  try {
+    const shapes = JSON.parse(localStorage.getItem(SHAPES_KEY) ?? '{}') as Record<string, unknown>
+    localStorage.setItem(SHAPES_KEY, JSON.stringify({ ...shapes, [sliceBy]: shape }))
+  } catch {
+    // Not remembered: the next visit holds the first-visit shape.
+  }
+}

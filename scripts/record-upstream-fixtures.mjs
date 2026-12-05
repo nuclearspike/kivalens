@@ -79,9 +79,10 @@ await kivaAjax('kiva-supergraph-partner-all.json', `ajax/getSuperGraphData?slice
   return { body: JSON.stringify({ ...j, lookup, data: keep }), note: `the ${keep.length} largest of ${j.data.length} partners, re-serialised` }
 })
 await kivaAjax('kiva-supergraph-country-active-empty.json', `ajax/getSuperGraphData?sliceBy=country&include=active&measure=count&subject_id=${LENDER}&type=lender&granularity=cumulative`)
-// Whole answers for the Stats tab's breakdowns: every activity (more than a chart shows), and region and gender,
-// whose names and buckets are Kiva's own (gender's "unspecified" is a group with as many women as men).
-for (const sliceBy of ['activity', 'region', 'gender']) {
+// Whole answers for the Stats tab's breakdowns: every sector, country and activity (more than a chart shows), and
+// region and gender, whose names and buckets are Kiva's own (gender's "unspecified" is a group with as many women
+// as men).
+for (const sliceBy of ['sector', 'country', 'activity', 'region', 'gender']) {
   await kivaAjax(`kiva-supergraph-${sliceBy}-all.json`, `ajax/getSuperGraphData?sliceBy=${sliceBy}&include=all&measure=count&subject_id=${LENDER}&type=lender&granularity=cumulative`)
 }
 await kivaAjax('kiva-graphdata-team.json', `ajax/getGraphData?graphName=team_loan_count&id=${encodeURIComponent(TEAM)}`, (body) => {

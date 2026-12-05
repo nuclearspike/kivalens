@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Container, Row, Col } from '../ui'
 import { useLoanStore } from '../stores'
 import { useI18n } from '../i18n'
@@ -11,12 +11,23 @@ function AnimInt({ value }: { value: number }) {
 }
 
 /**
+ * A figure worked out from the fundraising loans: a placeholder on the same line until
+ * the catalog is in, never a $0 that is not true. Each line keeps its height, so
+ * nothing below moves when the figures arrive.
+ */
+function CatalogFigure({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const { t } = useI18n()
+  return ready ? <>{children}</> : <span className="text-muted" aria-label={t('loading_ellipsis')}>…</span>
+}
+
+/**
  * The Stats page: live Kiva lending totals.
  * Shows running totals since session start and current fundraising snapshot.
  */
 export default function Stats() {
   const { t, relativeTime } = useI18n()
   const loans = useLoanStore((s) => s.loans)
+  const catalogReady = !useLoanStore((s) => s.downloading)
   const runningTotals = useLoanStore((s) => s.runningTotals)
 
   const totals = runningTotals ?? {
@@ -85,19 +96,19 @@ export default function Stats() {
           <h3>{t('fundraising_loans')}</h3>
           <dl className="dl-horizontal" style={{ fontSize: 'large' }}>
             <dt>{t('fundraising')}</dt>
-            <dd>$<AnimInt value={fundraisingAmount} /></dd>
+            <dd><CatalogFigure ready={catalogReady}>$<AnimInt value={fundraisingAmount} /></CatalogFigure></dd>
 
             <dt>{t('funded_amount')}</dt>
-            <dd>$<AnimInt value={fundedSum} /></dd>
+            <dd><CatalogFigure ready={catalogReady}>$<AnimInt value={fundedSum} /></CatalogFigure></dd>
 
             <dt>{t('baskets')}</dt>
-            <dd>$<AnimInt value={basketAmount} /></dd>
+            <dd><CatalogFigure ready={catalogReady}>$<AnimInt value={basketAmount} /></CatalogFigure></dd>
 
             <dt>{t('still_needed')}</dt>
-            <dd>$<AnimInt value={stillNeeded} /></dd>
+            <dd><CatalogFigure ready={catalogReady}>$<AnimInt value={stillNeeded} /></CatalogFigure></dd>
 
             <dt>{t('average_funded')}</dt>
-            <dd><AnimInt value={avgPercentFunded} />%</dd>
+            <dd><CatalogFigure ready={catalogReady}><AnimInt value={avgPercentFunded} />%</CatalogFigure></dd>
           </dl>
         </Col>
       </Row>

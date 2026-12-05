@@ -964,8 +964,8 @@ export class Loans {
   private balancerLoads = new Map<string, Promise<BalancerResult>>()
   private balancerFailed = new Set<string>()
 
-  private balancerKey(sliceBy: string, include: string): string {
-    return `${this.lenderId}|${sliceBy}|${include}`
+  private balancerKey(sliceBy: string, include: string, lenderId = this.lenderId): string {
+    return `${lenderId}|${sliceBy}|${include}`
   }
 
   /**
@@ -1030,11 +1030,15 @@ export class Loans {
     return held ? held.at + BALANCER_TTL_MS : null
   }
 
-  /** The lender's distribution by one slice, read from Kiva once an hour at most, one request at a time. */
-  loadBalancerData(sliceBy: string, include: string): Promise<BalancerResult> {
-    const lenderId = this.lenderId
+  /**
+   * The lender's distribution by one slice, read from Kiva once an hour at most, one request at a time.
+   * `lenderId` names the lender when the caller knows it before this catalog does: a page opened
+   * directly reads in its own effects, which run before the app's startup effect tells the catalog
+   * who the lender is (useKivaLensInit). Reading for nobody there would answer "no loans" for good.
+   */
+  loadBalancerData(sliceBy: string, include: string, lenderId = this.lenderId): Promise<BalancerResult> {
     if (!lenderId) return Promise.resolve({ slices: [], total_sum: 0 })
-    const key = this.balancerKey(sliceBy, include)
+    const key = this.balancerKey(sliceBy, include, lenderId)
     const held = this.balancerData.get(key)
     if (held && Date.now() - held.at < BALANCER_TTL_MS) {
       // Most recently used: move it to the end.

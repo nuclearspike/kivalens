@@ -26,6 +26,8 @@ describe('recorded upstream answers', () => {
     for (const name of [
       'kiva-supergraph-partner-all.json',
       'kiva-supergraph-country-active-empty.json',
+      'kiva-supergraph-sector-all.json',
+      'kiva-supergraph-country-all.json',
       'kiva-supergraph-activity-all.json',
       'kiva-supergraph-region-all.json',
       'kiva-supergraph-gender-all.json',

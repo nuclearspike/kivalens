@@ -4,9 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import YourLending, { BreakdownLabel, SliceChart } from './YourLending'
 import { useCriteriaStore, useUtilsStore } from '../stores'
-import { createKivaLoans } from '../api/kiva'
+import { createKivaLoans, getKivaLoans } from '../api/kiva'
 import { recordedResponse } from '../test/upstream'
 import en from '../i18n/locales/en'
+
+// The store's own read of the lender's figures, kept before any test swaps it for a stand-in.
+const storeFetchBalancerData = useCriteriaStore.getState().fetchBalancerData
+
+/** Lets every pending promise and the renders they cause finish. */
+async function settle() {
+  for (let i = 0; i < 5; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+}
+
+/** Each card's title and what it shows: its chart, "loading", or its message. */
+function cardStates(container: HTMLElement) {
+  return [...container.querySelectorAll('.card')].map((card) => [
+    card.querySelector('.card-header')?.textContent,
+    card.querySelector('.recharts-responsive-container') ? 'chart' : card.textContent?.includes(en.loading_ellipsis) ? 'loading' : card.querySelector('.card-body')?.textContent,
+  ])
+}
 
 // Sibling of the race fixed in BalancingRow (CriteriaTabs.tsx, commit
 // 73e4728d): a fetch resolving in the gap between a render-time reset and
@@ -259,5 +275,119 @@ describe('a bar’s label', () => {
       </svg>,
     )
     expect(container.querySelector('g > title')?.textContent).toBe(name)
+  })
+})
+
+describe('Your Lending opened directly, before the app has told its loan engine who the lender is', () => {
+  let originalFetch: typeof globalThis.fetch
+  beforeEach(() => {
+    originalFetch = globalThis.fetch
+  })
+  afterEach(() => {
+    cleanup()
+    globalThis.fetch = originalFetch
+    getKivaLoans().kill()
+  })
+
+  it('draws each chart as its own figures arrive, without waiting for the slowest', async () => {
+    // A page's effects run before the app's startup effect, so the first reads find an
+    // engine with no lender yet: the lender is the one the app has stored.
+    createKivaLoans()
+    const partner = deferred<Response>()
+    const asked: string[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      const sliceBy = url.searchParams.get('sliceBy')!
+      asked.push(`${sliceBy} for ${url.searchParams.get('subject_id')}`)
+      return sliceBy === 'partner' ? partner.promise : recordedResponse(`kiva-supergraph-${sliceBy}-all.json`)
+    }) as unknown as typeof fetch
+    useCriteriaStore.setState({ fetchBalancerData: storeFetchBalancerData })
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+
+    const { container } = render(<YourLending />)
+    await settle()
+    expect(cardStates(container)).toEqual([
+      [en.by_sector, 'chart'],
+      [en.by_country, 'chart'],
+      [en.by_activity, 'chart'],
+      [en.by_region, 'chart'],
+      [en.by_gender, 'chart'],
+      [en.by_field_partner, 'loading'],
+    ])
+    expect(asked.sort()).toEqual(['activity', 'country', 'gender', 'partner', 'region', 'sector'].map((s) => `${s} for examplelender`))
+
+    await act(async () => {
+      partner.resolve(recordedResponse('kiva-supergraph-partner-all.json'))
+    })
+    await settle()
+    expect(cardStates(container).map(([, state]) => state)).toEqual(['chart', 'chart', 'chart', 'chart', 'chart', 'chart'])
+  })
+})
+
+describe('a chart on its way', () => {
+  let originalFetch: typeof globalThis.fetch
+  beforeEach(() => {
+    originalFetch = globalThis.fetch
+    try {
+      localStorage.clear()
+    } catch {
+      // No storage: nothing remembered.
+    }
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+  })
+  afterEach(() => {
+    cleanup()
+    globalThis.fetch = originalFetch
+  })
+
+  /** What the page reads for one breakdown, from Kiva's recorded answer. */
+  async function recordedResult(sliceBy: string) {
+    const kl = createKivaLoans()
+    kl.lenderId = 'examplelender'
+    globalThis.fetch = vi.fn(async () => recordedResponse(`kiva-supergraph-${sliceBy}-all.json`)) as unknown as typeof fetch
+    try {
+      return await kl.loadBalancerData(sliceBy, 'all')
+    } finally {
+      kl.kill()
+    }
+  }
+
+  /** The chart's height while it loads, and once its figures are in, and how many notes each shows. */
+  async function sizes(sliceBy: 'activity' | 'region' | 'gender') {
+    const result = await recordedResult(sliceBy)
+    const held = deferred<typeof result>()
+    useCriteriaStore.setState({ fetchBalancerData: vi.fn(() => held.promise) } as never)
+    const { container, unmount } = render(<SliceChart sliceBy={sliceBy} label={sliceBy} />)
+    const pending = container.querySelector<HTMLElement>('.kl-breakdown-pending')
+    const before = { height: pending?.style.height, notes: container.querySelectorAll('.kl-breakdown-note').length }
+    await act(async () => {
+      held.resolve(result)
+    })
+    await settle()
+    const chart = container.querySelector<HTMLElement>('.recharts-responsive-container')
+    const after = { height: chart?.style.height, notes: container.querySelectorAll('.kl-breakdown-note').length }
+    unmount()
+    return { before, after }
+  }
+
+  it('holds the place of a full chart and its note at the size they will have', async () => {
+    const { before, after } = await sizes('activity')
+    expect(after).toEqual({ height: '320px', notes: 1 })
+    expect(before).toEqual(after)
+  })
+
+  it('shows the gender chart’s rule from the start, at the gender chart’s size', async () => {
+    const { before, after } = await sizes('gender')
+    expect(after).toEqual({ height: '86px', notes: 1 })
+    expect(before).toEqual(after)
+  })
+
+  it('remembers a short chart’s size, so the next visit holds exactly that much room', async () => {
+    const first = await sizes('region')
+    expect(first.after).toEqual({ height: '216px', notes: 0 })
+    // Before it has ever been seen: every region Kiva lists.
+    expect(first.before).toEqual({ height: '268px', notes: 0 })
+    const second = await sizes('region')
+    expect(second.before).toEqual(second.after)
   })
 })

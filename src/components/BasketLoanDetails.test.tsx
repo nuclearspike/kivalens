@@ -5,7 +5,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import Basket from './Basket'
-import { useLoanStore, useUtilsStore } from '../stores'
+import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { getKivaLoans } from '../api/kiva'
 import { lsj } from '../lib/localStorage'
 import { escapesWithNoWindow, held, turn } from '../test/lateWork'
@@ -38,6 +38,7 @@ const unchecked = (id: number): KivaLoan =>
 
 const kl = getKivaLoans()
 const saved = { loans: kl.indexedLoans, partners: kl.partnersFromKiva, fetchRepay: kl.fetchDescrAndRepayments }
+const storeFetchBalancerData = useCriteriaStore.getState().fetchBalancerData
 
 function openBasket(loans: KivaLoan[]) {
   kl.indexedLoans = Object.fromEntries(loans.map((l) => [l.id, l]))
@@ -61,6 +62,9 @@ function openBasket(loans: KivaLoan[]) {
 }
 
 beforeEach(() => {
+  // With a lender ID the basket also weighs the lender's active loans (useActiveExposure).
+  // That read is not what these tests are about: it finds no loans rather than reaching for Kiva.
+  useCriteriaStore.setState({ fetchBalancerData: async () => ({ slices: [], total_sum: 0 }) })
   kl.partnersFromKiva = PARTNERS
   Element.prototype.scrollIntoView = vi.fn()
   useUtilsStore.setState({ lenderId: '' })
@@ -73,6 +77,7 @@ afterEach(() => {
   kl.partnersFromKiva = saved.partners
   kl.fetchDescrAndRepayments = saved.fetchRepay
   useLoanStore.setState({ basket: [], pendingCheckout: null })
+  useCriteriaStore.setState({ fetchBalancerData: storeFetchBalancerData })
   lsj.set('Options', {})
 })
 

@@ -709,7 +709,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         },
 
         // The one copy of the lender's portfolio distribution lives with the loans
-        // (KivaLoans.loadBalancerData), where the filter reads it too.
+        // (KivaLoans.loadBalancerData), where the filter reads it too. It is read for
+        // the lender stored here, which a page opened directly knows before the
+        // catalog does (see loadBalancerData).
         fetchBalancerData: async (
           sliceBy: string,
           config: BalancerConfig,
@@ -717,7 +719,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           const lenderId = useUtilsStore.getState().lenderId
           const kl = getKivaLoans()
           if (!lenderId || !kl) return { slices: [], total_sum: 0 }
-          return kl.loadBalancerData(sliceBy, config.allactive ?? 'all')
+          return kl.loadBalancerData(sliceBy, config.allactive ?? 'all', lenderId)
         },
 
         // -------------------------------------------------------------

@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-12-05T07:30:18.638Z",
+  "source": "https://www.kiva.org/ajax/getSuperGraphData?sliceBy=sector&include=all&measure=count&subject_id=<lender>&type=lender&granularity=cumulative",
+  "how": "fetched with the proxy's own request headers (KIVA_AJAX_HEADERS)",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store"
+  },
+  "body": "{\"lookup\":{\"3\":\"Transportation\",\"5\":\"Clothing\",\"8\":\"Manufacturing\",\"6\":\"Health\",\"18\":\"Clean Energy\",\"12\":\"Food\",\"14\":\"Construction\",\"19\":\"Reuse & Recycle\",\"10\":\"Housing\",\"9\":\"Arts\",\"16\":\"Personal Use\",\"7\":\"Retail\",\"15\":\"Education\",\"17\":\"Entertainment\",\"4\":\"Services\",\"13\":\"Wholesale\",\"1\":\"Agriculture\"},\"data\":[{\"name\":\"7\",\"value\":\"1469\"},{\"name\":\"12\",\"value\":\"1021\"},{\"name\":\"1\",\"value\":\"385\"},{\"name\":\"5\",\"value\":\"343\"},{\"name\":\"4\",\"value\":\"308\"},{\"name\":\"3\",\"value\":\"75\"},{\"name\":\"9\",\"value\":\"50\"},{\"name\":\"14\",\"value\":\"47\"},{\"name\":\"19\",\"value\":\"43\"},{\"name\":\"10\",\"value\":\"40\"},{\"name\":\"16\",\"value\":\"25\"},{\"name\":\"6\",\"value\":\"23\"},{\"name\":\"8\",\"value\":\"18\"},{\"name\":\"18\",\"value\":\"18\"},{\"name\":\"17\",\"value\":\"16\"},{\"name\":\"15\",\"value\":\"10\"},{\"name\":\"13\",\"value\":\"6\"}],\"last_updated\":1796370869}"
+}
