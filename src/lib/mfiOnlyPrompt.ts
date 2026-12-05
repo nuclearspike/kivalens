@@ -88,20 +88,35 @@ export function applyMfiOnly(current: Criteria, alsoPortfolio?: Criteria['portfo
   return { ...current, partner: { ...current.partner, direct: 'mfi' }, portfolio: portfolio as Criteria['portfolio'] }
 }
 
+/** The portfolio lists the search as it runs and the MFI Only search count with. */
+function balancersCounted(current: Criteria, alsoPortfolio?: Criteria['portfolio']): [string, string][] {
+  return [current, mfiOnlySearch(current, alsoPortfolio)].flatMap((search) => balancersInUse(search) as [string, string][])
+}
+
+/** Whether every portfolio list the two searches count with is as Kiva has it now (Loans.balancerSettled). */
+export function balancersSettled(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): boolean {
+  return balancersCounted(current, alsoPortfolio).every(([slice, include]) => kl.balancerSettled?.(slice, include) ?? true)
+}
+
 /**
- * When the first portfolio list either search counts with goes stale, so an open
- * dialog can count again then (a stale list is not settled, see Loans.balancerSettled).
- * Null when none is held.
+ * When the next portfolio list either search counts with goes stale, after `now`, so an
+ * open dialog can count again then (a stale list is not settled, see
+ * Loans.balancerSettled). A list already stale is left out: either it is being read
+ * again, and its arrival counts again, or Kiva would not return it and it stands as it
+ * is. Null when none goes stale later.
  */
-export function nextBalancerExpiry(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): number | null {
-  let first: number | null = null
-  for (const search of [current, mfiOnlySearch(current, alsoPortfolio)]) {
-    for (const [slice, include] of balancersInUse(search) as [string, string][]) {
-      const at = kl.balancerExpiresAt?.(slice, include) ?? null
-      if (at != null && (first == null || at < first)) first = at
-    }
+export function nextBalancerExpiry(
+  kl: LoanSource,
+  current: Criteria,
+  alsoPortfolio?: Criteria['portfolio'],
+  now = Date.now(),
+): number | null {
+  let next: number | null = null
+  for (const [slice, include] of balancersCounted(current, alsoPortfolio)) {
+    const at = kl.balancerExpiresAt?.(slice, include) ?? null
+    if (at != null && at > now && (next == null || at < next)) next = at
   }
-  return first
+  return next
 }
 
 /**
@@ -131,8 +146,7 @@ export function countMfiOnlySwitch(
       ? kl.filter({ ...mfiCriteria, loan: { ...mfiCriteria.loan, limit_results: null, limit_to: undefined } }, false)
       : mfi
   const searches = [current, mfiCriteria]
-  const settled = (slice: string, include: string) => kl.balancerSettled?.(slice, include) ?? true
-  if (searches.some((c) => balancersInUse(c).some(([slice, include]: [string, string]) => !settled(slice, include)))) return null
+  if (!balancersSettled(kl, current, alsoPortfolio)) return null
   if (searches.some((c) => getPendingFilterReasons(c, pendingDependencies).some((reason) => reason !== 'portfolio-balancing'))) return null
   return mfiOnlySwitch(shown, mfi, passing)
 }

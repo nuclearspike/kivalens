@@ -27,7 +27,7 @@ import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
-import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry } from '../lib/mfiOnlyPrompt'
+import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
@@ -1648,13 +1648,17 @@ export function CriteriaTabs() {
       lastPushedRef.current = opened
       setCriteria(opened)
     }
+    // The dialog's text for a search, and whether it states counts (or says it is counting).
     const promptFor = (current: Criteria) => {
       const kl = getKivaLoans()
       const counts = kl?.isReady()
         ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
         : null
       const { t: tr, locale: lang, number: num } = i18nRef.current
-      return mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num)
+      return {
+        ...mfiOnlyPrompt(resolvePartnerMode(current) === 'direct' ? 'direct' : 'both', counts, tr, lang, num),
+        counted: counts != null,
+      }
     }
     const prompt = promptFor(opened)
     // Set when the search reached MFI Only another way while the dialog was open: the
@@ -1671,14 +1675,21 @@ export function CriteriaTabs() {
           let stopped = false
           let scheduled = false
           let staleTimer: ReturnType<typeof setTimeout> | undefined
-          // Count again when a portfolio list it counted with goes stale: nothing announces that.
-          const recountWhenStale = (current: Criteria) => {
+          // Count again when a portfolio list it counted with goes stale: nothing announces
+          // that. Counts made with a list that has gone stale since are made again at once
+          // (they then say "Counting…", so this does not repeat); otherwise at the next
+          // list's expiry. A list already stale counts again when its new copy arrives or fails.
+          const recountWhenStale = (current: Criteria, counted: boolean) => {
             clearTimeout(staleTimer)
             const kl = getKivaLoans()
-            const staleAt = kl ? nextBalancerExpiry(kl, current, alsoPortfolio) : null
-            // Only ahead of time: once stale the dialog says it is counting, and the new
-            // copy arriving (or failing) counts again through the catalog and the store.
-            if (staleAt != null && staleAt > Date.now()) staleTimer = setTimeout(refresh, staleAt - Date.now() + 1)
+            if (!kl) return
+            const now = Date.now()
+            if (counted && !balancersSettled(kl, current, alsoPortfolio)) {
+              staleTimer = setTimeout(refresh, 0)
+              return
+            }
+            const staleAt = nextBalancerExpiry(kl, current, alsoPortfolio, now)
+            if (staleAt != null) staleTimer = setTimeout(refresh, staleAt - now + 1)
           }
           const write = () => {
             scheduled = false
@@ -1688,9 +1699,9 @@ export function CriteriaTabs() {
               settledElsewhere = true
               return close(true)
             }
-            const { title, message, confirmLabel, cancelLabel } = promptFor(current)
+            const { title, message, confirmLabel, cancelLabel, counted } = promptFor(current)
             setText({ title, message, confirmLabel, cancelLabel })
-            recountWhenStale(current)
+            recountWhenStale(current, counted)
           }
           // One count for a burst of changes (a catalog update announces once per batch).
           const refresh = () => {
@@ -1699,7 +1710,7 @@ export function CriteriaTabs() {
             queueMicrotask(write)
           }
           refreshMfiOnlyDialogRef.current = refresh
-          recountWhenStale(opened)
+          recountWhenStale(opened, prompt.counted)
           const stopStore = useLoanStore.subscribe((s, prev) => {
             if (
               s.filteredLoans !== prev.filteredLoans ||

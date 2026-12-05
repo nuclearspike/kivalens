@@ -46,21 +46,30 @@ const loans = [
 const ctx = { loans: [...loans], activePartners: partners, atheistListProcessed: false, balancerSlices: () => null }
 let ready = true
 let filterPasses = 0
-// A portfolio list the fake holds goes stale at this time (null: none held).
-let staleAt: number | null = null
+// The portfolio lists the fake holds: when each goes stale, and which Kiva would not
+// return again (settled as they stand). `settledFor` caps how many settled answers it
+// gives before every list reads as stale (a list going stale between two checks).
+let expiry: Record<string, number> = {}
+let failed = new Set<string>()
+let settledFor = Infinity
 // The catalog's own announcements (Loans.onNotify), which the open dialog listens to.
 let listeners: Array<(msg: Record<string, unknown>) => void> = []
 const announce = (msg: Record<string, unknown>) => listeners.forEach((l) => l(msg))
 kiva.kl = {
   isReady: () => ready,
-  filter: (c: Partial<Criteria>) => {
-    filterPasses += 1
+  // Passes the dialog makes (it filters without caching; the list caches).
+  filter: (c: Partial<Criteria>, cacheResults?: boolean) => {
+    if (cacheResults === false) filterPasses += 1
     return ready ? filterLoans(c, ctx) : []
   },
   filterContext: () => ctx,
   balancerPending: () => false,
-  balancerSettled: () => staleAt == null || Date.now() < staleAt,
-  balancerExpiresAt: () => staleAt,
+  balancerSettled: (slice: string) => {
+    if (settledFor <= 0) return false
+    settledFor -= 1
+    return failed.has(slice) || expiry[slice] == null || Date.now() < expiry[slice]
+  },
+  balancerExpiresAt: (slice: string) => expiry[slice] ?? null,
   onNotify: (cb: (msg: Record<string, unknown>) => void) => {
     listeners.push(cb)
     return () => {
@@ -93,7 +102,9 @@ function Search() {
 beforeEach(() => {
   vi.useFakeTimers()
   ready = true
-  staleAt = null
+  expiry = {}
+  failed = new Set()
+  settledFor = Infinity
   ctx.loans = [...loans]
   listeners = []
   useCriteriaStore.getState().setCriteria(both)
@@ -247,7 +258,7 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
   })
 
   it('counts again when a portfolio list it counted with goes stale, though nothing announces it', async () => {
-    staleAt = Date.now() + 10_000
+    expiry = { sector: Date.now() + 10_000 }
     useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'both' }, portfolio: { pb_sector: DEFAULTS } } as Criteria)
     render(<Search />)
     fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
@@ -261,6 +272,42 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
     // Stale and waiting for the new copy: it does not count over and over meanwhile.
     const passes = filterPasses
     act(() => vi.advanceTimersByTime(5_000))
+    await settle()
+    expect(filterPasses).toBe(passes)
+  })
+
+  it('counts again at the next list going stale, past one Kiva would not return again', async () => {
+    // Partner balancing kept in Both: its copy is stale and Kiva refused it again (it stands);
+    // the country copy goes stale in 10 s.
+    expiry = { partner: Date.now() - 1000, country: Date.now() + 10_000 }
+    failed = new Set(['partner'])
+    const kept = { pb_partner: DEFAULTS, pb_country: DEFAULTS }
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'both' }, portfolio: kept } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/would remove 2 Direct loans/)).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(15_000))
+    await settle()
+    expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
+  })
+
+  it('counts again at once when a list goes stale between counting and setting the timer', async () => {
+    expiry = { sector: Date.now() + 10_000 }
+    // The opening count reads the one list in both searches as settled; every later check reads it stale.
+    settledFor = 2
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'both' }, portfolio: { pb_sector: DEFAULTS } } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    act(() => vi.advanceTimersByTime(0))
+    await settle()
+    expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
+    // And it does not count over and over while it waits for the new copy.
+    const passes = filterPasses
+    act(() => vi.advanceTimersByTime(1_000))
     await settle()
     expect(filterPasses).toBe(passes)
   })

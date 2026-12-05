@@ -355,13 +355,16 @@ describe('what yes does, and when an open dialog counts again', () => {
     expect(applyMfiOnly(crit({ direct: 'mfi' }, { pb_partner: newer }), { pb_partner: on }).portfolio).toEqual({ pb_partner: newer })
   })
 
-  it('counts again at the first list either search counts with going stale; never with none held', () => {
+  it('counts again at the next list either search counts with going stale; never with none held', () => {
     const expiry: Record<string, number> = { sector: 5000, partner: 3000 }
     const kl = { filter: () => [], balancerExpiresAt: (slice: string) => expiry[slice] ?? null }
     // Partner balancing kept in Both counts only in the MFI Only search, and goes stale first.
-    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on, pb_partner: on }))).toBe(3000)
-    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on }))).toBe(5000)
-    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }))).toBeNull()
-    expect(nextBalancerExpiry(kl, crit({ direct: 'direct' }), { pb_partner: on })).toBe(3000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on, pb_partner: on }), undefined, 0)).toBe(3000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on }), undefined, 0)).toBe(5000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }), undefined, 0)).toBeNull()
+    expect(nextBalancerExpiry(kl, crit({ direct: 'direct' }), { pb_partner: on }, 0)).toBe(3000)
+    // A list already stale is passed over for the next one to go stale.
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on, pb_partner: on }), undefined, 4000)).toBe(5000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on, pb_partner: on }), undefined, 6000)).toBeNull()
   })
 })
