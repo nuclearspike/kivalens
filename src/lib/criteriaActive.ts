@@ -1,7 +1,8 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
-import { humanize } from './utils'
 import en from '../i18n/locales/en'
 import { resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault } from '../../server/criteriaFields.mjs'
+import { PARTNER_SLIDERS } from './sliderConfig'
 
 // `limit_by`'s VALUE ('Partner' / 'Country' / 'Sector' / 'Activity') is persisted
 // criteria data and must stay exactly as-is; this maps it to the catalog key
@@ -32,16 +33,35 @@ export interface ActiveCrit {
    * whether the user was filtering TO Retail or hiding it.
    */
   modifier?: 'all' | 'none'
+  /** A range's bounds, for a filter that is one; null is an end left open. */
+  range?: { min: number | null; max: number | null }
   without: (c: Criteria) => Criteria
 }
 
-/** 'none' (exclude) and 'all' (must have every value) change what the filter MEANS. */
-function modifierOf(raw: unknown): 'all' | 'none' | undefined {
-  const m = String(raw ?? '')
-  return m === 'none' || m === 'all' ? m : undefined
+/**
+ * 'none' (exclude) and 'all' (must have every value) change what the filter MEANS.
+ * A list with no mode of its own combines as the filter reads it (listModeDefault):
+ * tags, themes and social performance need every value. 'all' says something only
+ * for two values or more; of one value, all and any are the same filter.
+ */
+function modifierOf(field: string, raw: unknown, count: number): 'all' | 'none' | undefined {
+  const m = String(raw ?? '') || listModeDefault(field)
+  if (m === 'none') return 'none'
+  return m === 'all' && count > 1 ? 'all' : undefined
+}
+
+const listCount = (v: unknown) => (Array.isArray(v) ? v.length : String(v ?? '').split(',').filter((p) => p.trim()).length)
+
+/** A range bound as the filter reads it; an absent or empty one leaves that end open. */
+function bound(v: unknown): number | null {
+  if (v === undefined || v === null || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
 }
 
 // Values are catalog keys (src/i18n/locales/en.ts), rendered via t(label).
+// Every field of the registry (server/criteriaFields.mjs) has a label here or in
+// PARTNER_SLIDERS; describeCriteria.test.ts fails for one that has none.
 const LOAN_MULTI: Record<string, string> = {
   sector: 'sector_2',
   activity: 'activity_2',
@@ -105,7 +125,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
         id: `loan.${k}`,
         label,
         value: v.split(',').join(', '),
-        modifier: modifierOf(loan[`${k}_all_any_none`]),
+        modifier: modifierOf(k, loan[`${k}_all_any_none`], listCount(v)),
         without: (cc) => {
           const n = clone(cc)
           delete n.loan[k]
@@ -117,14 +137,15 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   }
 
   // loan ranges (group min/max into one removable filter)
-  for (const [base, label] of Object.entries(LOAN_RANGE)) {
-    const min = loan[`${base}_min`]
-    const max = loan[`${base}_max`]
+  for (const base of LOAN_RANGE_FIELDS) {
+    const min = bound(loan[`${base}_min`])
+    const max = bound(loan[`${base}_max`])
     if (min != null || max != null) {
       out.push({
         id: `loan.${base}`,
-        label,
+        label: LOAN_RANGE[base] ?? base,
         value: `${min ?? '–'} – ${max ?? '–'}`,
+        range: { min, max },
         without: (cc) => {
           const n = clone(cc)
           delete n.loan[`${base}_min`]
@@ -187,21 +208,18 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
     if (!partnerApplies) break
     const v = partner[k]
     if (v != null && v !== '' && !(Array.isArray(v) && v.length === 0)) {
-      out.push({ id: `partner.${k}`, label, value: fmt(v), modifier: modifierOf(partner[`${k}_all_any_none`]), without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n } })
+      out.push({ id: `partner.${k}`, label, value: fmt(v), modifier: modifierOf(k, partner[`${k}_all_any_none`], listCount(v)), without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n } })
     }
   }
-  // partner ranges
-  const partnerBases = new Set<string>()
-  for (const k of Object.keys(partner)) {
-    const m = k.match(/^(.+)_(min|max)$/)
-    if (m) partnerBases.add(m[1])
-  }
-  for (const base of partnerApplies ? partnerBases : []) {
-    const min = partner[`${base}_min`]
-    const max = partner[`${base}_max`]
+  // partner ranges: the ones the filter applies, labelled as their sliders are.
+  // An inert field (INERT_FIELDS) is carried but filters nothing, so it is not listed.
+  for (const base of partnerApplies ? PARTNER_RANGE_FIELDS : []) {
+    if (INERT_FIELDS.includes(base)) continue
+    const min = bound(partner[`${base}_min`])
+    const max = bound(partner[`${base}_max`])
     // Match the loan-range guard: a present-but-empty bound is not a filter.
     if (min == null && max == null) continue
-    out.push({ id: `partner.${base}`, label: humanize(base), value: `${min ?? '–'} – ${max ?? '–'}`, without: (cc) => { const n = clone(cc); delete n.partner[`${base}_min`]; delete n.partner[`${base}_max`]; return n } })
+    out.push({ id: `partner.${base}`, label: PARTNER_SLIDERS[base]?.label ?? base, value: `${min ?? '–'} – ${max ?? '–'}`, range: { min, max }, without: (cc) => { const n = clone(cc); delete n.partner[`${base}_min`]; delete n.partner[`${base}_max`]; return n } })
   }
 
   // portfolio: exclude loans I funded

@@ -6,12 +6,13 @@ import { getKivaLoans } from '../api/kiva'
 import { removalSuggestions } from '../lib/removalSuggestions'
 import { labelOf as criteriaLabel, valueOf as criteriaValue } from '../lib/describeCriteria'
 import { useI18n } from '../i18n'
+import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 
 // Shown in place of the plain "no matching loans" alert: lists the active filters
 // causing zero results, with the count each removal would yield and a one-click
 // remove, plus an "Ask KivaLens" suggestion shortcut.
 export function NoResultsHelp() {
-  const { t, data } = useI18n()
+  const { t, data, number } = useI18n()
   const lastKnown = useCriteriaStore((s) => s.lastKnown)
   const setCriteria = useCriteriaStore((s) => s.setCriteria)
   const startFresh = useCriteriaStore((s) => s.startFresh)
@@ -25,7 +26,7 @@ export function NoResultsHelp() {
   // countries and field partners by name, exclusions as exclusions.
   const labelOf = (it: Parameters<typeof criteriaLabel>[0]) => criteriaLabel(it, t)
   const valueOf = (it: Parameters<typeof criteriaValue>[0]) =>
-    criteriaValue(it, { t, data, partnerName: (id) => getKivaLoans().getPartner(Number(id))?.name }) ?? t('on')
+    criteriaValue(it, kivaDescribeDeps(t, data, number)) ?? t('on')
 
   const chipBase: React.CSSProperties = {
     display: 'inline-flex',

@@ -106,7 +106,7 @@ export default function SearchHome() {
   const [now] = useState(() => Date.now())
 
   const loansReady = !downloading && allLoans.length > 0
-  const deps: DescribeDeps = useMemo(() => kivaDescribeDeps(t, data), [t, data])
+  const deps: DescribeDeps = useMemo(() => kivaDescribeDeps(t, data, number), [t, data, number])
   const describe = (c: Criteria) => describeCriteria(c, deps)
   const lines = describe(lastKnown)
   const ownSaved = Object.keys(savedSearches ?? {}).filter((n) => !DEFAULT_SAVED_SEARCH_NAMES.has(n))

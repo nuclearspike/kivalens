@@ -29,6 +29,7 @@ import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
 import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLifecycle.mjs'
 import { criteriaFromParams } from './criteriaUrl.mjs'
+import { DEFAULT_FEED_NAME } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
 import { lastAgeAnswers, resolveAmbiguousAges } from './borrowerAgeAI.mjs'
 
@@ -1420,7 +1421,7 @@ async function serveRssFeed(state, request, url) {
 
   const feed = crit.feed || {}
   const linkTo = feed.link_to === 'kivalens' ? 'kivalens' : 'kiva'
-  const feedName = feed.name && String(feed.name).trim() ? String(feed.name) : 'KivaLens Feed'
+  const feedName = feed.name && String(feed.name).trim() ? String(feed.name) : DEFAULT_FEED_NAME
 
   // Cap the feed size (mirrors the original RSS handler).
   const criteria = {

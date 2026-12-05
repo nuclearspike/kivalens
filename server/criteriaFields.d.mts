@@ -5,6 +5,10 @@ export declare const LOAN_STRING_FIELDS: readonly string[]
 export declare const LOAN_RANGE_FIELDS: readonly string[]
 export declare const PARTNER_STRING_FIELDS: readonly string[]
 export declare const PARTNER_RANGE_FIELDS: readonly string[]
+export declare const INERT_FIELDS: readonly string[]
+export declare const ALL_BY_DEFAULT_LISTS: readonly string[]
+/** How a list with no `_all_any_none` of its own combines its values. */
+export declare function listModeDefault(field: string): 'all' | 'any'
 export declare const PORTFOLIO_STRING_FIELDS: readonly string[]
 export declare const BALANCER_FIELDS: readonly string[]
 export declare const PARTNER_MODES: readonly ['both', 'mfi', 'direct']
@@ -18,6 +22,9 @@ export declare const LIMIT_BY_VALUES: readonly string[]
 export declare const MAX_STRING_LENGTH: number
 export declare const MIN_NUMBER: number
 export declare const MAX_NUMBER: number
+export declare const FEED_FIELDS: readonly ['name', 'link_to', 'lender_id']
+export type FeedField = (typeof FEED_FIELDS)[number]
+export declare const DEFAULT_FEED_NAME: string
 /** Which criteria group a field belongs to, by field name. */
 export declare const FIELD_GROUP: ReadonlyMap<string, CriteriaGroup>
 export declare const RANGE_FIELDS: ReadonlySet<string>

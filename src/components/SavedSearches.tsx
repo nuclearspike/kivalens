@@ -9,7 +9,8 @@ import { balancesWhenLoaded, countSavedSearch, type SavedSearch } from '../store
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { showLenderIDModal } from '../lib/showLenderIdModal'
 import { useI18n } from '../i18n'
-import { describeCriteria, lineText, type CriteriaLine, type Translate } from '../lib/describeCriteria'
+import { describeCriteria, type Translate } from '../lib/describeCriteria'
+import { CriteriaSummary } from './CriteriaSummary'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import { pluralCategory } from '../lib/pluralCategory'
 import { criteriaToSearch } from '../../server/criteriaUrl.mjs'
@@ -92,13 +93,6 @@ function collectSearches(
 // Main component
 // ---------------------------------------------------------------------------
 
-/** The Criteria Summary's sections: the criteria tabs, in their order. */
-const SUMMARY_GROUPS: ReadonlyArray<{ prefix: string; title: string }> = [
-  { prefix: 'loan.', title: 'borrower' },
-  { prefix: 'partner.', title: 'partner_2' },
-  { prefix: 'portfolio.', title: 'portfolio_2' },
-]
-
 export function SavedSearches() {
   const { t, tx, data, number, locale } = useI18n()
   const navigate = useNavigate()
@@ -141,8 +135,7 @@ export function SavedSearches() {
   // The search as it runs, in the criteria panel's own words, under the tab each belongs to
   // (describeCriteria, as History says it). Worked out on each render, so a balancer's count
   // appears when the lender's portfolio arrives (balancerDataVersion re-renders the page).
-  const summaryLines = selectedCrit ? describeCriteria(selectedCrit as Criteria, kivaDescribeDeps(t, data)) : []
-  const summary = SUMMARY_GROUPS.map((g) => ({ title: g.title, lines: summaryLines.filter((l) => l.id.startsWith(g.prefix)) })).filter((g) => g.lines.length > 0)
+  const summaryLines = selectedCrit ? describeCriteria(selectedCrit as Criteria, kivaDescribeDeps(t, data, number)) : []
   const checkedNames = useMemo(() => searches.filter((n) => checked[n]), [searches, checked])
 
   // Undefined while the search waits for part of the lender's portfolio (countSavedSearch);
@@ -551,20 +544,11 @@ export function SavedSearches() {
                   })}
                 </Alert>
               ) : null}
-              {summary.length > 0 ? (
+              {summaryLines.length > 0 ? (
                 <Card>
                   <Card.Header>{t('criteria_summary')}</Card.Header>
-                  <Card.Body className="kl-saved-summary">
-                    {summary.map((group) => (
-                      <section key={group.title}>
-                        <h5 className="kl-saved-summary-title">{t(group.title)}</h5>
-                        <ul className="kl-saved-summary-lines">
-                          {group.lines.map((line: CriteriaLine) => (
-                            <li key={line.id}>{lineText(line)}</li>
-                          ))}
-                        </ul>
-                      </section>
-                    ))}
+                  <Card.Body>
+                    <CriteriaSummary lines={summaryLines} />
                   </Card.Body>
                 </Card>
               ) : (

@@ -463,21 +463,26 @@ body {
     overflow-wrap: anywhere;
   }
 }
-// The Saved tab's Criteria Summary: a section per criteria tab, a line per criterion.
-.kl-saved-summary {
+// A search in words (CriteriaSummary): the Saved tab's Criteria Summary and the
+// RSS tab's settings. A section per criteria tab, a line per criterion.
+.kl-criteria-summary {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.kl-saved-summary-title {
+.kl-criteria-summary-title {
   margin: 0 0 2px;
   font-size: 13px;
   font-weight: 600;
   color: var(--kl-text-muted);
 }
-.kl-saved-summary-lines {
+.kl-criteria-summary-lines {
   margin: 0;
   padding-left: 18px;
+}
+.kl-criteria-summary-empty {
+  margin: 10px 0 0;
+  color: var(--kl-text-muted);
 }
 .saved-search-count {
   display: inline-block;

@@ -72,6 +72,28 @@ export const PARTNER_RANGE_FIELDS = [
   'social_rating',
 ]
 
+/**
+ * Fields a search can carry that the filter does not apply. They stay in the
+ * registry so an old link or feed that names them still reads, but nothing may
+ * describe them as a filter in force.
+ *
+ * average_loan_size_percent_per_capita_income: Kiva sends 0 for every partner,
+ * so loanFilter.mjs has no range test for it.
+ */
+export const INERT_FIELDS = ['average_loan_size_percent_per_capita_income']
+
+/**
+ * The lists that need every chosen value unless their `_all_any_none` says
+ * otherwise; every other list needs any one of them. Read by the filter and by
+ * every description of a search, so the two cannot disagree on what a list means.
+ */
+export const ALL_BY_DEFAULT_LISTS = ['themes', 'tags', 'social_performance']
+
+/** How a list with no `_all_any_none` of its own combines its values. */
+export function listModeDefault(field) {
+  return ALL_BY_DEFAULT_LISTS.includes(field) ? 'all' : 'any'
+}
+
 export const PORTFOLIO_STRING_FIELDS = ['exclude_portfolio_loans']
 
 /** The six portfolio balancers, each an object of five settings. */
@@ -101,6 +123,15 @@ export const LIMIT_BY_VALUES = ['Partner', 'Country', 'Sector', 'Activity']
 export const MAX_STRING_LENGTH = 1_000
 export const MIN_NUMBER = -1_000_000
 export const MAX_NUMBER = 1_000_000
+
+/**
+ * The feed group an RSS address adds to a search (`feed`, `link_to` and `lender`
+ * on the address). Not part of FIELD_GROUP: `name` is also a loan field.
+ */
+export const FEED_FIELDS = ['name', 'link_to', 'lender_id']
+
+/** What a feed reader shows for a feed given no name. */
+export const DEFAULT_FEED_NAME = 'KivaLens Feed'
 
 /** Which criteria group a field belongs to, by field name. */
 export const FIELD_GROUP = new Map([

@@ -16,7 +16,7 @@ import { SearchInForceTag } from './SearchInForce'
  * Choosing one goes back to that search. Paul, 2026-09-25.
  */
 export default function CriteriaHistoryMenu() {
-  const { t, data, locale, date } = useI18n()
+  const { t, data, number, locale, date } = useI18n()
   const entries = useCriteriaHistory((s) => s.history.entries)
   const restore = useCriteriaHistory((s) => s.restore)
   const clear = useCriteriaHistory((s) => s.clear)
@@ -35,7 +35,7 @@ export default function CriteriaHistoryMenu() {
   if (openedAt !== null) {
     // Not memoized: a field partner's name may arrive after the page, from a list
     // that is not React state, and each opening describes afresh.
-    const describeDeps = kivaDescribeDeps(t, data)
+    const describeDeps = kivaDescribeDeps(t, data, number)
     lines = entries.map((entry) => {
       // Each line says what choosing it gives: the search as it runs (restore applies the same rule).
       const runsAs = inSavedSearchMode(entry.criteria)

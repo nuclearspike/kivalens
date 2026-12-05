@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { I18nProvider } from '../i18n'
+import { LoanCriteriaPanel, PartnerCriteriaPanel, PortfolioCriteriaPanel } from './CriteriaTabs'
+import { FIELD_GROUP, INERT_FIELDS, listModeDefault } from '../../server/criteriaFields.mjs'
+import en from '../i18n/locales/en'
+import type { Criteria } from '../types'
+
+/**
+ * The criteria tabs set exactly the fields the registry (server/criteriaFields.mjs)
+ * knows. criteriaSummaryCompleteness.test.ts holds the summary to the registry, so
+ * together a setting the panel offers cannot go unsaid in the Criteria Summary or a
+ * feed's settings: a new control fails here until the registry has its field, and
+ * there until the summary says it.
+ */
+
+afterEach(cleanup)
+
+// With the A+ Team's data merged, so its two sliders (hidden until then) are on the tab too.
+vi.mock('../api/kiva', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/kiva')>()),
+  getKivaLoans: () => ({ atheistListProcessed: true, activePartners: [], isReady: () => false }),
+}))
+
+const noop = () => {}
+const criteria = { loan: {}, partner: { direct: 'mfi' }, portfolio: {} } as Criteria
+
+/** The field each control on the three tabs writes, read from its crit-<field> anchor. */
+function panelFields(): string[] {
+  render(
+    <I18nProvider>
+      <MemoryRouter>
+        <LoanCriteriaPanel criteria={criteria} onUpdate={noop} onInspectSelect={noop} onInspectEnd={noop} countAanModes={() => null} />
+        <PartnerCriteriaPanel
+          criteria={criteria}
+          onUpdate={noop}
+          onInspectSelect={noop}
+          onInspectEnd={noop}
+          countAanModes={() => null}
+          onClearPartnerFilters={noop}
+          onRequestMfiOnly={async () => true}
+        />
+        <PortfolioCriteriaPanel criteria={criteria} onUpdate={noop} onRequestMfiOnly={async () => true} />
+      </MemoryRouter>
+    </I18nProvider>,
+  )
+  return [...document.querySelectorAll('[data-aikl^="crit-"]')].map((el) => el.getAttribute('data-aikl')!.slice('crit-'.length))
+}
+
+describe('the criteria tabs and the registry', () => {
+  it('every control writes a field the registry knows', () => {
+    const fields = panelFields()
+    expect(fields.length).toBeGreaterThan(40)
+    expect(fields.filter((f) => !FIELD_GROUP.has(f))).toEqual([])
+  })
+
+  it("a list's any/all switch starts where the filter does", () => {
+    // The summary says "all of" for a list exactly when the filter needs every value
+    // (listModeDefault); the switch beside the list must show the same before it is touched.
+    panelFields()
+    const rows = [...document.querySelectorAll('[data-aikl^="crit-"]')].filter((row) => row.querySelector('.dropdown-toggle'))
+    const shown = rows.map((row) => [row.getAttribute('data-aikl')!.slice('crit-'.length), row.querySelector('.dropdown-toggle')!.textContent])
+    expect(shown.length).toBeGreaterThan(6)
+    expect(shown).toEqual(shown.map(([field]) => [field, en[listModeDefault(field!)]]))
+  })
+
+  it('every field the registry knows has its control', () => {
+    const fields = new Set(panelFields())
+    // A list's any/all/none lives in its own control; an inert field has none on purpose.
+    const expected = [...FIELD_GROUP.keys()].filter((f) => !f.endsWith('_all_any_none') && !INERT_FIELDS.includes(f))
+    expect(expected.filter((f) => !fields.has(f))).toEqual([])
+  })
+})

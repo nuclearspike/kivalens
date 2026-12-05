@@ -270,3 +270,27 @@ export const EXCLUDE_PORTFOLIO_OPTIONS: SelectOption[] = [
   { value: 'true', label: 'yes_exclude_loans_ive_made' },
   { value: 'false', label: 'no_include_loans_ive_made' },
 ]
+
+/**
+ * Every criterion whose stored values are a fixed vocabulary, by `group.field`:
+ * what a summary of a search names each stored value ("North America", not
+ * "na"; "Only loans eligible", not "true"). A value Kiva adds after these lists
+ * were written (a new sector) is not here, and is read as Kiva's own word.
+ */
+export const FIELD_CHOICES: Readonly<Record<string, readonly SelectOption[]>> = {
+  'loan.sort': SORT_OPTIONS,
+  'loan.country_code': COUNTRY_OPTIONS,
+  'loan.sector': SECTOR_OPTIONS,
+  'loan.activity': ACTIVITY_OPTIONS,
+  'loan.themes': THEME_OPTIONS,
+  'loan.tags': TAG_OPTIONS,
+  'loan.repayment_interval': REPAYMENT_INTERVAL_OPTIONS,
+  'loan.currency_exchange_loss_liability': CURRENCY_LOSS_OPTIONS,
+  'loan.bonus_credit_eligibility': BONUS_CREDIT_OPTIONS,
+  'partner.direct': DIRECT_OPTIONS,
+  'partner.region': REGION_OPTIONS,
+  'partner.social_performance': SOCIAL_PERFORMANCE_OPTIONS,
+  'partner.charges_fees_and_interest': CHARGES_INTEREST_OPTIONS,
+  'partner.religion': RELIGION_OPTIONS,
+  'portfolio.exclude_portfolio_loans': EXCLUDE_PORTFOLIO_OPTIONS,
+}

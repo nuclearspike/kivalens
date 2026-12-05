@@ -31,6 +31,9 @@ import { mfiOnlyPrompt, mfiOnlySwitch } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
+import { describeCriteria, describeFeed, type FeedSettings } from '../lib/describeCriteria'
+import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
+import { CriteriaSummary } from './CriteriaSummary'
 
 // ---------------------------------------------------------------------------
 // Custom hook: useDebouncedEffect
@@ -140,6 +143,7 @@ function getPartnerForLoan(loan: KivaLoan, lookup: { getPartner: (id: number) =>
 // ---------------------------------------------------------------------------
 
 function InputRow({
+  fieldKey,
   label,
   value,
   onChange,
@@ -147,6 +151,8 @@ function InputRow({
   placeholder,
   hint,
 }: {
+  /** criteria field key — exposes data-aikl="crit-<key>", as SelectRow does */
+  fieldKey: string
   label: string
   value: string
   onChange: (val: string) => void
@@ -179,7 +185,7 @@ function InputRow({
   )
 
   return (
-    <Row className="mb-2">
+    <Row className="mb-2" data-aikl={`crit-${fieldKey}`}>
       <Col md={3}>
         <Form.Label>{t(label)}</Form.Label>
       </Col>
@@ -443,6 +449,7 @@ export function RangeExactControl({
 // ---------------------------------------------------------------------------
 
 export function SliderRow({
+  fieldKey,
   config,
   minVal,
   maxVal,
@@ -451,6 +458,8 @@ export function SliderRow({
   hint,
   totalFor,
 }: {
+  /** criteria field key (the range's name) — exposes data-aikl="crit-<key>", as SelectRow does */
+  fieldKey?: string
   config: SliderConfig
   minVal: unknown
   maxVal: unknown
@@ -506,7 +515,7 @@ export function SliderRow({
   )
 
   return (
-    <Row className="mb-3">
+    <Row className="mb-3" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined}>
       <Col md={3}>
         {labelEl}
         <div style={{ fontSize: 12, color: 'var(--kl-text-muted)' }}>
@@ -568,7 +577,7 @@ function LimitResultRow({
   const v = value ?? { enabled: false, count: 1, limit_by: 'Partner' }
 
   return (
-    <Row className="mb-2">
+    <Row className="mb-2" data-aikl="crit-limit_to">
       <Col md={3}>
         <Form.Check
           type="checkbox"
@@ -738,7 +747,7 @@ function BalancingRow({
   }, [...effectDeps])
 
   return (
-    <Row className="mb-3">
+    <Row className="mb-3" data-aikl={`crit-${name}`}>
       <Col md={3}>
         <Form.Label style={{ whiteSpace: 'nowrap' }}>{t(meta.label)}</Form.Label>
       </Col>
@@ -905,7 +914,7 @@ function useDiscoveredOptions() {
 // Sub-component: LoanCriteriaPanel
 // ---------------------------------------------------------------------------
 
-function LoanCriteriaPanel({
+export function LoanCriteriaPanel({
   criteria,
   onUpdate,
   onInspectSelect,
@@ -950,6 +959,7 @@ function LoanCriteriaPanel({
   return (
     <>
       <InputRow
+        fieldKey="use"
         label={t('use_description')}
         value={String(loan['use'] ?? '')}
         onChange={(val) => onUpdate('loan', 'use', val)}
@@ -959,6 +969,7 @@ function LoanCriteriaPanel({
         hint={locale !== 'en' ? t('use_english_search_terms') : undefined}
       />
       <InputRow
+        fieldKey="name"
         label={t('name')}
         value={String(loan['name'] ?? '')}
         onChange={(val) => onUpdate('loan', 'name', val)}
@@ -994,6 +1005,7 @@ function LoanCriteriaPanel({
       {Object.entries(LOAN_SLIDERS).map(([key, config]) => (
         <SliderRow
           key={key}
+          fieldKey={key}
           config={config}
           minVal={loan[`${key}_min`]}
           maxVal={loan[`${key}_max`]}
@@ -1029,7 +1041,7 @@ function usePartnerOptions(): SelectOption[] {
   }, [loanCount])
 }
 
-function PartnerCriteriaPanel({
+export function PartnerCriteriaPanel({
   criteria,
   onUpdate,
   onInspectSelect,
@@ -1147,6 +1159,7 @@ function PartnerCriteriaPanel({
         .map(([key, config]) => (
         <SliderRow
           key={key}
+          fieldKey={key}
           config={config}
           minVal={partner[`${key}_min`]}
           maxVal={partner[`${key}_max`]}
@@ -1227,6 +1240,7 @@ export function PortfolioCriteriaPanel({
       )}
       <PortfolioLoansLoadingNotice />
       <SelectRow
+        fieldKey="exclude_portfolio_loans"
         label={t('exclude_my_loans')}
         options={EXCLUDE_PORTFOLIO_OPTIONS}
         isMulti={false}
@@ -1281,8 +1295,8 @@ export function PortfolioCriteriaPanel({
 
 
 // ---------------------------------------------------------------------------
-// RSS tab — feed configuration + criteria JSON + feed URL (ported from the
-// original app; the URL targets the production KivaLens RSS endpoint)
+// RSS tab — feed configuration, the feed's settings in words, and the feed URL
+// (ported from the original app; the URL targets the production KivaLens RSS endpoint)
 // ---------------------------------------------------------------------------
 
 function NewTabLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -1294,15 +1308,17 @@ function NewTabLink({ href, children }: { href: string; children: React.ReactNod
 }
 
 export function RSSPanel({ criteria }: { criteria: Criteria }) {
-  const { t, tx } = useI18n()
+  const { t, tx, data, number } = useI18n()
   const prepForRSS = useCriteriaStore((s) => s.prepForRSS)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const [rssName, setRssName] = useState('')
   const [rssLinkTo, setRssLinkTo] = useState('kiva')
   const [includePortfolio, setIncludePortfolio] = useState(false)
+  const nameId = useId()
+  const linkToId = useId()
 
   const critRSS = useMemo(() => {
-    const feed: Record<string, unknown> = { name: rssName, link_to: rssLinkTo }
+    const feed: FeedSettings = { name: rssName, link_to: rssLinkTo }
     const base: Record<string, unknown> = { feed, ...prepForRSS(criteria) }
     // The server can now apply portfolio features (balancing + excluding loans
     // you've funded) using your lender id, which it rides in feed.lender_id.
@@ -1323,6 +1339,14 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
     if (includePortfolio && lenderId) params.set('lender', lenderId)
     return `https://www.kivalens.org/rss${readableSearch(params)}`
   }, [critRSS, rssName, rssLinkTo, includePortfolio, lenderId])
+  // The settings in the words the Saved tab's Criteria Summary uses (describeCriteria):
+  // the feed's own, then the search it carries, as the feed runs it. A feed starts with
+  // no portfolio, so with the portfolio included, leaving out loans already funded is said.
+  // Not memoized: a field partner's name may arrive after the page, from a list
+  // that is not React state.
+  const deps = kivaDescribeDeps(t, data, number)
+  const feedLines = describeFeed(critRSS.feed as FeedSettings, deps)
+  const searchLines = describeCriteria(critRSS as unknown as Criteria, deps, { sayExcludeOwnLoans: true })
 
   return (
     <Row className="ample-padding-top">
@@ -1341,8 +1365,9 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
           <Card.Header>{t('rss_feed_details')}</Card.Header>
           <Card.Body>
             <Form.Group>
-              <Form.Label>{t('name_appear_rss_feed_reader')}</Form.Label>
+              <Form.Label htmlFor={nameId}>{t('name_appear_rss_feed_reader')}</Form.Label>
               <Form.Control
+                id={nameId}
                 type="text"
                 style={{ height: 38, minWidth: 50 }}
                 value={rssName}
@@ -1350,8 +1375,8 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
               />
             </Form.Group>
             <Form.Group>
-              <Form.Label>{t('links_rss_go')}</Form.Label>
-              <Form.Select value={rssLinkTo} onChange={(e) => setRssLinkTo(e.target.value)}>
+              <Form.Label htmlFor={linkToId}>{t('links_rss_go')}</Form.Label>
+              <Form.Select id={linkToId} value={rssLinkTo} onChange={(e) => setRssLinkTo(e.target.value)}>
                 <option value="kiva">Kiva</option>
                 <option value="kivalens">KivaLens</option>
               </Form.Select>
@@ -1388,7 +1413,10 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
                 ? ` ${t('portfolio_settings_included')}`
                 : ` ${t('anything_related_portfolio_has_been')}`}
             </p>
-            <pre>{JSON.stringify(critRSS, null, 2)}</pre>
+            <CriteriaSummary lines={[...feedLines, ...searchLines]} />
+            {searchLines.length === 0 ? (
+              <p className="kl-criteria-summary-empty">{t('no_specific_criteria_set_matches')}</p>
+            ) : null}
           </Card.Body>
         </Card>
         <Card>

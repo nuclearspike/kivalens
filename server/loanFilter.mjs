@@ -12,6 +12,8 @@
  * when absent; dateMs() handles Date | string | number.
  */
 
+import { listModeDefault } from './criteriaFields.mjs'
+
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
   const map = new Map()
@@ -367,9 +369,9 @@ function buildPartnerTester(c, ctx) {
     else ct.testers.push((p) => (p.countries || []).some((c2) => codes.includes(c2.iso_code)))
   }
 
-  ct.addAnyAllNoneTester('region', null, 'any', (p) => p.kl_regions, true)
-  ct.addAnyAllNoneTester('social_performance', spArr, 'all', (p) => p.kl_sp, true)
-  ct.addAnyAllNoneTester('partners', partnersGiven, 'any', (p) => p.id)
+  ct.addAnyAllNoneTester('region', null, listModeDefault('region'), (p) => p.kl_regions, true)
+  ct.addAnyAllNoneTester('social_performance', spArr, listModeDefault('social_performance'), (p) => p.kl_sp, true)
+  ct.addAnyAllNoneTester('partners', partnersGiven, listModeDefault('partners'), (p) => p.id)
   ct.addRangeTesters('partner_default', (p) => p.default_rate)
   ct.addRangeTesters('partner_arrears', (p) => p.delinquency_rate)
   ct.addRangeTesters('portfolio_yield', (p) => p.portfolio_yield)
@@ -378,7 +380,8 @@ function buildPartnerTester(c, ctx) {
   ct.addRangeTesters('currency_exchange_loss_rate', (p) => p.currency_exchange_loss_rate)
   // No range on average_loan_size_percent_per_capita_income: Kiva sends 0 for
   // every partner (646 of 646, bar one closed in 2007), so a minimum saved in an
-  // old search or feed excluded every partner. Such criteria are ignored.
+  // old search or feed excluded every partner. Such criteria are ignored
+  // (INERT_FIELDS in criteriaFields.mjs, so no summary lists them either).
   ct.addRangeTesters('years_on_kiva', (p) => p.kl_years_on_kiva)
   ct.addRangeTesters('loans_posted', (p) => p.loans_posted)
 
@@ -397,7 +400,7 @@ function buildPartnerTester(c, ctx) {
     ct.addRangeTesters('social_rating', (p) => p.atheistScore?.socialRating, (p) => !p.atheistScore)
   }
 
-  ct.addAnyAllNoneTester('religion', null, 'any', (p) => p.normalizedReligions || ['Unknown'], true)
+  ct.addAnyAllNoneTester('religion', null, listModeDefault('religion'), (p) => p.normalizedReligions || ['Unknown'], true)
   ct.addBalancer(portfolioBalancer(portfolio.pb_partner, 'partner', ctx), (p) => p.id)
   ct.addRangeTesters(
     'partner_risk_rating',
@@ -508,11 +511,11 @@ export function filterLoans(c, ctx) {
 function buildLoanTester(criteria, ctx, withPartnerMembership) {
   const ct = new CritTester(criteria.loan)
 
-  ct.addAnyAllNoneTester('sector', null, 'any', (l) => l.sector)
-  ct.addAnyAllNoneTester('activity', null, 'any', (l) => l.activity)
-  ct.addAnyAllNoneTester('country_code', null, 'any', (l) => l.location.country_code)
-  ct.addAnyAllNoneTester('tags', null, 'all', (l) => l.kls_tags, true)
-  ct.addAnyAllNoneTester('themes', null, 'all', (l) => l.themes, true)
+  ct.addAnyAllNoneTester('sector', null, listModeDefault('sector'), (l) => l.sector)
+  ct.addAnyAllNoneTester('activity', null, listModeDefault('activity'), (l) => l.activity)
+  ct.addAnyAllNoneTester('country_code', null, listModeDefault('country_code'), (l) => l.location.country_code)
+  ct.addAnyAllNoneTester('tags', null, listModeDefault('tags'), (l) => l.kls_tags, true)
+  ct.addAnyAllNoneTester('themes', null, listModeDefault('themes'), (l) => l.themes, true)
 
   ct.addFieldContainsOneOfArrayTester(criteria.loan.repayment_interval, (l) => l.terms.repayment_interval ?? 'unknown')
   ct.addFieldContainsOneOfArrayTester(criteria.loan.currency_exchange_loss_liability, (l) => l.terms.loss_liability?.currency_exchange)
