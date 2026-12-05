@@ -28,7 +28,7 @@ import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
-import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, turnsOnRefusedBalancer } from '../lib/mfiOnlyPrompt'
+import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, activatesRefusedBalancer } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
@@ -1678,12 +1678,12 @@ export function CriteriaTabs() {
       setCriteria(opened)
     }
     // The dialog's text for a search, and whether it states counts (or says it is counting).
-    // No count is coming when the catalog failed to load, or when yes would turn on a
-    // balancer whose list Kiva refused (turning it on reads it again): it then just asks.
+    // No count is coming when the catalog failed to load, or when the switch makes a
+    // balancer apply whose list Kiva refused (it is then read again): it just asks.
     const promptFor = (current: Criteria) => {
       const kl = getKivaLoans()
       const ready = !!kl?.isReady()
-      const noCount = !kl || (!ready && kl.catalogFailed) || (ready && turnsOnRefusedBalancer(kl, current, alsoPortfolio))
+      const noCount = !kl || (!ready && kl.catalogFailed) || (ready && activatesRefusedBalancer(kl, current, alsoPortfolio))
       const counts = ready && !noCount
         ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
         : null

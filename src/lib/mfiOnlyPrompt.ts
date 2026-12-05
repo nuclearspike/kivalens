@@ -91,17 +91,17 @@ export function applyMfiOnly(current: Criteria, alsoPortfolio?: Criteria['portfo
 }
 
 /**
- * Whether yes turns on a balancer whose list Kiva refused when last asked. The dialog
- * counts it as not applying, but turning it on reads it again (the Portfolio tab's row
- * does), and if Kiva answers then, yes shows other results: no count can be stated.
+ * Whether switching to MFI Only makes a balancer apply whose list Kiva refused when last
+ * asked: one yes turns on (alsoPortfolio), or balance by partner kept from an earlier
+ * MFI search, which applies only in MFI Only. The dialog would count it as not applying,
+ * but once it applies its Portfolio tab row reads it again, and if Kiva answers then,
+ * yes shows other results: no count can be stated.
  */
-export function turnsOnRefusedBalancer(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): boolean {
-  const portfolio = current.portfolio as Record<string, { enabled?: boolean } | undefined>
-  return Object.entries(alsoPortfolio ?? {}).some(([key, value]) => {
-    if (!key.startsWith('pb_') || portfolio[key]?.enabled) return false
-    const include = (value as { allactive?: string } | undefined)?.allactive ?? 'all'
-    return kl.balancerRefused?.(key.slice(3), include) ?? false
-  })
+export function activatesRefusedBalancer(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): boolean {
+  const applying = new Set((balancersInUse(current) as [string, string][]).map(([slice, include]) => `${slice}|${include}`))
+  return (balancersInUse(mfiOnlySearch(current, alsoPortfolio)) as [string, string][]).some(
+    ([slice, include]) => !applying.has(`${slice}|${include}`) && (kl.balancerRefused?.(slice, include) ?? false),
+  )
 }
 
 /** The portfolio lists the search as it runs and the MFI Only search count with. */
@@ -174,7 +174,7 @@ export function countMfiOnlySwitch(
  * never has to subtract one count from another; then it asks. `counts` is null while
  * the counts cannot be settled: the dialog then says it is counting and states no
  * number, and the caller replaces the message once they settle. With `counting` false
- * (no count is coming: the catalog failed, or yes would read a refused list again) it
+ * (no count is coming: the catalog failed, or the switch would read a refused list again) it
  * states no number and asks.
  *
  * "That would leave N" is said only when MFI Only shows exactly the current results

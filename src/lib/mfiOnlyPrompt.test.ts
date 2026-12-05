@@ -12,7 +12,7 @@ import zhHans from '../i18n/locales/zh-Hans'
 import { filterLoans } from '../../server/loanFilter.mjs'
 import { LENDER_LOANS_FILTER_DEPENDENCY } from './filterReadiness'
 import type { Criteria } from '../types'
-import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, nextBalancerExpiry, turnsOnRefusedBalancer, type MfiOnlySwitch } from './mfiOnlyPrompt'
+import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, nextBalancerExpiry, activatesRefusedBalancer, type MfiOnlySwitch } from './mfiOnlyPrompt'
 
 const CATALOGS: Record<Locale, Record<string, string>> = {
   en, de, es, fr, it: it_, ja, nl, 'pt-BR': ptBR, 'zh-Hans': zhHans,
@@ -344,13 +344,19 @@ describe('what yes does, and when an open dialog counts again', () => {
   const crit = (partner: Record<string, unknown>, portfolio: Record<string, unknown> = {}) =>
     ({ loan: { sector: 'Retail' }, partner, portfolio }) as Criteria
 
-  it('knows when yes would turn on a balancer whose list Kiva refused', () => {
+  it('knows when the switch makes a balancer apply whose list Kiva refused', () => {
     const kl = { filter: () => [], balancerRefused: (slice: string, include: string) => slice === 'partner' && include === 'all' }
-    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: on })).toBe(true)
-    // Already on: yes turns nothing on, and the refused list counts as not applying, as it does now.
-    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'both' }, { pb_partner: on }), { pb_partner: on })).toBe(false)
-    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: { ...on, allactive: 'active' } })).toBe(false)
-    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }))).toBe(false)
+    // Turned on by yes.
+    expect(activatesRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: on })).toBe(true)
+    // Kept from an earlier MFI search: it applies only once MFI Only is chosen.
+    expect(activatesRefusedBalancer(kl, crit({ direct: 'direct' }, { pb_partner: on }))).toBe(true)
+    expect(activatesRefusedBalancer(kl, crit({ direct: 'both' }, { pb_partner: on }))).toBe(true)
+    // Another list, or nothing newly applying.
+    expect(activatesRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: { ...on, allactive: 'active' } })).toBe(false)
+    expect(activatesRefusedBalancer(kl, crit({ direct: 'direct' }))).toBe(false)
+    // A refused list that applies already, before and after the switch, is not read again by it.
+    const sectorRefused = { filter: () => [], balancerRefused: (slice: string) => slice === 'sector' }
+    expect(activatesRefusedBalancer(sectorRefused, crit({ direct: 'both' }, { pb_sector: on }))).toBe(false)
   })
 
   it('switches to MFI Only and turns on what the question named, keeping the rest of the search', () => {

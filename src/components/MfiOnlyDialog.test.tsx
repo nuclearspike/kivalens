@@ -383,6 +383,20 @@ describe('the open MFI Only dialog when it cannot go on', () => {
   })
 })
 
+describe('balancing kept from an earlier MFI search', () => {
+  const DEFAULTS = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
+  it('states no number when its list was refused, since the switch reads it again', async () => {
+    refused = new Set(['partner'])
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: { pb_partner: DEFAULTS } } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Your Portfolio' }))
+    fireEvent.click(screen.getAllByRole('button', { name: /Direct loans have no field partner/ })[0])
+    await settle()
+    expect(screen.queryByText(/Counting what switching|Switching to MFI Only would/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Would you like to switch to MFI Only\?/)).toBeInTheDocument()
+  })
+})
+
 describe('the catalog arriving', () => {
   it('shows the search as it stands then, not the one read when the app started', () => {
     ready = false
