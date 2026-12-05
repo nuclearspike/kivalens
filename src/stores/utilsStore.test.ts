@@ -232,4 +232,20 @@ describe('clearing the lender id lets go of what their portfolio put in', () => 
     expect(saved.pb_country.enabled).toBe(true)
     expect(saved.pb_country.values).toBeUndefined()
   })
+  it('drops them too when another lender is set in its place, and keeps them for the same lender set again', () => {
+    useCriteriaStore.setState((state) => ({
+      lastKnown: { ...state.lastKnown, portfolio: { ...state.lastKnown.portfolio, pb_partner: balancer() } },
+    }) as never)
+    store().setLenderId('somelender')
+    const live = () => useCriteriaStore.getState().lastKnown.portfolio as Record<string, { enabled: boolean; values?: unknown[] }>
+    useCriteriaStore.setState((state) => ({
+      lastKnown: { ...state.lastKnown, portfolio: { ...state.lastKnown.portfolio, pb_partner: balancer() } },
+    }) as never)
+    store().setLenderId('somelender')
+    expect(live().pb_partner.values).toEqual([123, 456])
+    store().setLenderId('otherlender')
+    expect(live().pb_partner.enabled).toBe(true)
+    expect(live().pb_partner.values).toBeUndefined()
+    store().setLenderId('')
+  })
 })

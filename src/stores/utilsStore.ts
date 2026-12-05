@@ -113,6 +113,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       setLenderId: (id: string, lenderObj: LenderObj | null = null) => {
         lenderAsk++
         const nextId = id.trim()
+        const previousId = get().lenderId
         set((state) => {
           state.lenderId = nextId
           state.lenderObj = nextId ? lenderObj as never : null
@@ -120,6 +121,11 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         })
         // lenderId is persisted by zustand ('kivalens-utils'); no legacy Options
         // write, and no synthetic 'storage' event — zustand re-renders consumers.
+
+        // Another lender's lists are that lender's: let go of them before this lender's are
+        // read, or the filter keeps standing in with them (a list is used until its slice
+        // arrives) and the search hides loans by a portfolio that is no longer the lender's.
+        if (nextId && previousId && previousId !== nextId) useCriteriaStore.getState().releasePortfolioBalancers()
 
         // Propagate to kivaloans singleton
         const kl = getKivaLoans()
