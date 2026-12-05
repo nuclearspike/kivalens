@@ -82,4 +82,17 @@ describe('a Portfolio-tab balancer row', () => {
     await settle()
     expect(listsWritten(onUpdate)).toEqual([['Peru']])
   })
+
+  it('shows no previous read’s time once the lender ID is cleared', async () => {
+    useCriteriaStore.setState({
+      fetchBalancerData: vi.fn(async () => ({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2, last_updated: '1796370869' })),
+    } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const { container } = renderRow(vi.fn())
+    await settle()
+    expect(container.textContent).toMatch(/Last updated/)
+    act(() => useUtilsStore.setState({ lenderId: '' }))
+    await settle()
+    expect(container.textContent).not.toMatch(/Last updated/)
+  })
 })

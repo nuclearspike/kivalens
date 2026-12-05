@@ -366,8 +366,9 @@ describe('a chart on its way', () => {
     await settle()
     const chart = container.querySelector<HTMLElement>('.recharts-responsive-container')
     const after = { height: chart?.style.height, notes: container.querySelectorAll('.kl-breakdown-note').length }
+    const room = container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight
     unmount()
-    return { before, after }
+    return { before, after, held: room }
   }
 
   it('holds the place of a full chart and its note at the size they will have', async () => {
@@ -382,13 +383,28 @@ describe('a chart on its way', () => {
     expect(before).toEqual(after)
   })
 
-  it('remembers a short chart’s size, so the next visit holds exactly that much room', async () => {
+  it('keeps the room it held when a chart comes in smaller, and remembers the chart’s size for the next visit', async () => {
     const first = await sizes('region')
     expect(first.after).toEqual({ height: '216px', notes: 0 })
-    // Before it has ever been seen: every region Kiva lists.
+    // Before it has ever been seen: every region Kiva lists, which this visit keeps.
     expect(first.before).toEqual({ height: '268px', notes: 0 })
+    expect(first.held).toBe('268px')
     const second = await sizes('region')
     expect(second.before).toEqual(second.after)
+    expect(second.held).toBe('216px')
+  })
+
+  it('keeps the room it held when the figures fail or are empty', async () => {
+    for (const answer of [Promise.reject(new Error('HTTP 502')), Promise.resolve({ slices: [], total_sum: 0 })]) {
+      answer.catch(() => {})
+      useCriteriaStore.setState({ fetchBalancerData: vi.fn(() => answer) } as never)
+      const { container, unmount } = render(<SliceChart sliceBy="activity" label="activity" />)
+      await settle()
+      const box = container.querySelector<HTMLElement>('.kl-breakdown-status')
+      expect(box?.style.minHeight).toBe('320px')
+      expect(container.querySelectorAll('.kl-breakdown-note')).toHaveLength(1)
+      unmount()
+    }
   })
 })
 

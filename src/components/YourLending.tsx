@@ -51,6 +51,10 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
+  // The room held while this chart's figures were on their way (expectedShape). It stays
+  // held for this visit whatever arrives, so a chart smaller than expected, an empty one
+  // or a failed one moves nothing below it; the next visit holds the shape it had.
+  const [reserved, setReserved] = useState(() => expectedShape(sliceBy))
   const [failed, setFailed] = useState(false)
 
   // Tracks every value the effect below re-runs for, so `generation` bumps
@@ -72,6 +76,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
     setBreakdown(null)
+    setReserved(expectedShape(sliceBy))
     setFailed(false)
   }
 
@@ -125,8 +130,24 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
   // The gender rule does not depend on the figures, so it is on the card from the start.
   const genderRule = sliceBy === 'gender' ? <p className="kl-breakdown-note">{t('gender_breakdown_rule', { unspecified: data('Unspecified') })}</p> : null
   // Each chart draws as soon as its own figures arrive. Until then it holds the room
-  // it will take (expectedShape), so the cards below do not move when it fills in.
-  const pendingShape = breakdown || failed ? null : expectedShape(sliceBy)
+  // it will take (reserved), so the cards below do not move when it fills in.
+  const pending = !breakdown && !failed
+  // The blank line held for a "Showing the top 12 of N." note that did not come.
+  const heldNote = (shown: boolean) =>
+    reserved.cut && !shown ? (
+      <p className="kl-breakdown-note" aria-hidden="true">
+        {'\u00a0'}
+      </p>
+    ) : null
+  const status = (text: string, className: string) => (
+    <div className="kl-breakdown">
+      <div className={`${className} text-muted`} style={{ minHeight: chartHeight(reserved.rows) }}>
+        {text}
+      </div>
+      {heldNote(false)}
+      {genderRule}
+    </div>
+  )
   // The chart is named by its card's title and described by its figures in words, which a
   // screen reader also reads in place (the drawn bars carry their numbers only in a tooltip).
   const headingId = useId()
@@ -136,23 +157,20 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
       <Card.Header id={headingId}>{label}</Card.Header>
       <Card.Body>
         {failed ? (
-          <div className="text-muted">{t('couldnt_load_breakdown')}</div>
-        ) : pendingShape ? (
+          status(t('couldnt_load_breakdown'), 'kl-breakdown-status')
+        ) : pending ? (
           <div className="kl-breakdown">
-            <div className="kl-breakdown-pending text-muted" style={{ height: chartHeight(pendingShape.rows) }}>
+            <div className="kl-breakdown-pending text-muted" style={{ height: chartHeight(reserved.rows) }}>
               {t('loading_ellipsis')}
             </div>
-            {pendingShape.cut ? (
-              <p className="kl-breakdown-note" aria-hidden="true">
-                {'\u00a0'}
-              </p>
-            ) : null}
+            {heldNote(false)}
             {genderRule}
           </div>
         ) : !breakdown || breakdown.rows.length === 0 ? (
-          <div className="text-muted">{t('no_data')}</div>
+          status(t('no_data'), 'kl-breakdown-status')
         ) : (
           <div className="kl-breakdown">
+            <div className="kl-breakdown-chart" style={{ minHeight: chartHeight(reserved.rows) }}>
             <ResponsiveContainer width="100%" height={chartHeight(breakdown.rows.length)}>
               <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN} aria-labelledby={headingId} aria-describedby={figuresId}>
                 <XAxis type="number" hide />
@@ -166,6 +184,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
                 <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            </div>
             <ul className="visually-hidden" id={figuresId}>
               {breakdown.rows.map((row) => (
                 <li key={row.id}>
@@ -179,6 +198,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
             {breakdown.sliceCount > breakdown.rows.length ? (
               <p className="kl-breakdown-note">{t('showing_top_of', { shown: number(breakdown.rows.length), count: number(breakdown.sliceCount) })}</p>
             ) : null}
+            {heldNote(breakdown.sliceCount > breakdown.rows.length)}
             {genderRule}
           </div>
         )}

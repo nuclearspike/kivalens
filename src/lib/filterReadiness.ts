@@ -51,13 +51,19 @@ export function getPendingFilterReasons(
   // counts only when what this search shows depends on that slice (balancersCounted: its
   // balancers, and balance by partner for Direct Only's count of MFI loans), for that lender:
   // Stats reads all six, and another lender's read finishing late changes nothing here. A
-  // Portfolio-tab row's own wait (portfolio-balancer:<name>) always counts.
+  // Portfolio-tab row's own wait (portfolio-balancer:pb_<slice>) counts for a slice in the
+  // same set; any other portfolio wait counts.
   const used = balancersCounted(criteria)
   const readPrefix = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:`
   if (
     pendingDependencies.some((key) => {
       if (!key.startsWith(PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX)) return false
-      if (!key.startsWith(readPrefix)) return true
+      if (!key.startsWith(readPrefix)) {
+        // A Portfolio-tab row (portfolio-balancer:pb_<slice>) counts only for a slice the
+        // results use: balance by partner kept on in Both waits on nothing here.
+        const row = /^pb_(\w+)$/.exec(key.slice(PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX.length))
+        return !row || used.some(([s]) => s === row[1])
+      }
       const [readFor, sliceBy, include] = key.slice(readPrefix.length).split(':')
       return (lenderId === undefined || readFor === lenderId) && used.some(([s, i]) => s === sliceBy && i === include)
     })

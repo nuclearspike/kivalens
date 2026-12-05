@@ -28,7 +28,12 @@ describe('a search waiting on the lender’s portfolio', () => {
     expect(getPendingFilterReasons(balancing(partner, 'both'), read, 'a')).toEqual([])
   })
 
-  it('still waits on a Portfolio-tab row’s own wait', () => {
+  it('waits on a Portfolio-tab row’s own read only for a slice what it shows depends on', () => {
+    const row = (slice: string) => [`${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}pb_${slice}`]
+    expect(getPendingFilterReasons(balancing(COUNTRIES), row('country'), 'a')).toEqual(['portfolio-balancing'])
+    const keptPartner = { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } }
+    expect(getPendingFilterReasons(balancing(keptPartner, 'both'), row('partner'), 'a')).toEqual([])
+    // Any other portfolio wait still counts.
     expect(getPendingFilterReasons(balancing({}), [`${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}Countries`], 'a')).toEqual(['portfolio-balancing'])
   })
 })

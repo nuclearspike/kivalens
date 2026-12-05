@@ -695,6 +695,7 @@ function BalancingRow({
       setLoading(true)
     } else {
       setSlices([])
+      setLastUpdated(undefined)
       setLoading(false)
     }
   }

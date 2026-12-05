@@ -91,7 +91,8 @@ describe('FilteringProgress', () => {
       lastKnown: {
         loan: { use: 'farmer' },
         partner: {},
-        portfolio: {},
+        // The Portfolio tab's row reads only for a balancer that is on.
+        portfolio: { pb_sector: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } },
       },
     })
     useLoanStore.setState({
