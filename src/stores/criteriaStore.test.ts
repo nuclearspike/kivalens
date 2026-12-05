@@ -295,6 +295,9 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
       } as unknown as KivaLoan
       // A Direct loan has no field partner, so a partner search cannot be about it.
       expect(store().getMatchingCriteria(direct)).not.toContain('test-both-with-a-partner')
+      // A loan-only import has no portfolio group, and still matches the loans it is about.
+      useCriteriaStore.setState((state) => ({ savedSearches: { ...state.savedSearches, 'loan-only': { loan: { sector: 'Retail' } } } }) as never)
+      expect(store().getMatchingCriteria(direct)).toContain('loan-only')
     } finally {
       ready.mockRestore()
     }
@@ -477,10 +480,59 @@ describe('the balancer lists stored with saved searches belong to the lender', (
     }
   })
 
+  it('are not read at all by a refresh whose lender changed before its turn came', async () => {
+    vi.useFakeTimers()
+    const fetchBalancerData = vi.fn(() => new Promise(() => {}))
+    const saved = useCriteriaStore.getState().fetchBalancerData
+    try {
+      useCriteriaStore.setState((state) => ({
+        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
+        fetchBalancerData,
+      }) as never)
+      useUtilsStore.setState({ lenderId: 'lender-a' })
+      useCriteriaStore.getState().updateBalancers()
+      useUtilsStore.setState({ lenderId: 'lender-b' })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(fetchBalancerData).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      useUtilsStore.setState({ lenderId: '' })
+      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
+    }
+  })
+
+  it('are written only onto the balancer they were worked out for', async () => {
+    vi.useFakeTimers()
+    const answers: Array<(r: unknown) => void> = []
+    const saved = useCriteriaStore.getState().fetchBalancerData
+    try {
+      useCriteriaStore.setState((state) => ({
+        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
+        fetchBalancerData: () => new Promise((resolve) => answers.push(resolve)),
+      }) as never)
+      useUtilsStore.setState({ lenderId: 'lender-a' })
+      useCriteriaStore.getState().updateBalancers()
+      await vi.advanceTimersByTimeAsync(1000)
+      // Saved over meanwhile, balancing active loans instead.
+      useCriteriaStore.setState((state) => ({
+        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: { ...balancer(), allactive: 'active' } } } },
+      }) as never)
+      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
+      await vi.advanceTimersByTimeAsync(0)
+      const after = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
+      expect(after.pb_country.values).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+      useUtilsStore.setState({ lenderId: '' })
+      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
+    }
+  })
+
   it('reach the Portfolio tab and the Saved tab for the lender they are: each reads again when the lender changes', () => {
     const tabs = readFileSync(path.join(process.cwd(), 'src/components/CriteriaTabs.tsx'), 'utf8')
     expect(tabs).toMatch(/const effectDeps = \[[^\]]*\blenderId\b[^\]]*\] as const/)
     const saved = readFileSync(path.join(process.cwd(), 'src/components/SavedSearches.tsx'), 'utf8')
     expect(saved).toMatch(/return countSavedSearch\(kl, crit\)\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\bsavedSearches\b[^\]]*\]\)/)
+    expect(saved).toMatch(/return counts\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\]\)/)
   })
 })

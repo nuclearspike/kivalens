@@ -662,7 +662,7 @@ function BalancingRow({
   // Seeded from v.enabled: mount already-enabled means the effect below fires
   // a fetch immediately, so the loading indicator must be true from this very
   // first render, not lag a render behind it.
-  const [loading, setLoading] = useState(() => v.enabled)
+  const [loading, setLoading] = useState(() => v.enabled && !!lenderId)
   const [lastUpdated, setLastUpdated] = useState<string | undefined>()
 
   // Tracks every value the effect below re-runs for — not just the config
@@ -688,7 +688,10 @@ function BalancingRow({
   if (effectDepsChanged) {
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
-    if (v.enabled) {
+    // Without a lender ID there is no portfolio to read: nothing is read or written,
+    // because an empty answer saved as the list would make a "show only" balancer hide
+    // every loan.
+    if (v.enabled && lenderId) {
       setLoading(true)
     } else {
       setSlices([])
@@ -708,7 +711,7 @@ function BalancingRow({
   const activeGenerationRef = useLatestRef(generation)
 
   useEffect(() => {
-    if (!v.enabled) {
+    if (!v.enabled || !lenderId) {
       setFilterDependencyLoading(dependencyKey, false)
       return
     }

@@ -630,11 +630,12 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
               const crit = state.savedSearches[name]
               if (!crit) continue
               // Matched in the mode it loads in, so a saved search means one thing.
+              // A loan-only import has no portfolio group: it has no balancer either.
               if (kl.filter(inSavedSearchMode(crit), false, [loan]).length) {
                 const BALANCER_SLICES = ['sector', 'activity', 'partner', 'country'] as const
                 const hasBalancer = BALANCER_SLICES.some(
                   (slice) =>
-                    crit.portfolio[`pb_${slice}` as keyof typeof crit.portfolio] &&
+                    crit.portfolio?.[`pb_${slice}` as keyof typeof crit.portfolio] &&
                     (crit.portfolio[`pb_${slice}` as keyof typeof crit.portfolio] as BalancerConfig)?.enabled,
                 )
                 if (!hasBalancer || (hasBalancer && lenderId)) {
@@ -704,6 +705,8 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
               // Delay to avoid blocking startup
               void wait(1000).then(async () => {
                 try {
+                  // Read for the lender it was asked for, or not at all.
+                  if (useUtilsStore.getState().lenderId !== lenderId) return
                   const result = await get().fetchBalancerData(slice, bal)
                   // Read for this lender: written only while they are still the lender, so a
                   // late answer never puts a previous lender's list into the search.
@@ -715,7 +718,16 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
                     const draftBal = draft.savedSearches[name]?.portfolio[
                       `pb_${slice}` as keyof typeof crit.portfolio
                     ] as (BalancerConfig & { values?: unknown[] }) | undefined
-                    if (draftBal) {
+                    // Only onto the balancer it was worked out for: a search saved over
+                    // meanwhile (an import of the same name) may balance another way.
+                    if (
+                      draftBal &&
+                      draftBal.enabled &&
+                      draftBal.hideshow === bal.hideshow &&
+                      draftBal.ltgt === bal.ltgt &&
+                      draftBal.percent === bal.percent &&
+                      (draftBal.allactive ?? 'all') === (bal.allactive ?? 'all')
+                    ) {
                       draftBal.values = values
                     }
                   })

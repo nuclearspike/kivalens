@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import { PortfolioCriteriaPanel } from './CriteriaTabs'
 import type { Criteria } from '../types'
+import { useCriteriaStore, useUtilsStore } from '../stores'
 
 /**
  * Paul, 2026-09-26: turning on partner balancing ("balance partner risk") must switch
@@ -122,12 +123,22 @@ describe('balancing by partner', () => {
   })
 
   it('a kept balancer refreshing its data never changes the mode by itself', async () => {
-    render(<Panel initial={withMode('both', KEPT)} ask={answer(true)} />)
-    await settle()
-    // The refresh did land (it writes the values it worked out)...
-    expect(balancer('pb_partner')?.values).toEqual([])
-    // ...and the lender's Both stands.
-    expect(partner().direct).toBe('both')
+    // A lender whose portfolio has one partner: the refresh reads it (with no lender
+    // nothing is read, so there would be no refresh to watch).
+    const saved = useCriteriaStore.getState().fetchBalancerData
+    useCriteriaStore.setState({ fetchBalancerData: vi.fn(async () => ({ slices: [{ id: '20', name: 'Juhudi', value: 1, percent: 100 }], total_sum: 1 })) } as never)
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    try {
+      render(<Panel initial={withMode('both', KEPT)} ask={answer(true)} />)
+      await settle()
+      // The refresh did land (it writes the values it worked out)...
+      expect(balancer('pb_partner')?.values).toEqual([20])
+      // ...and the lender's Both stands.
+      expect(partner().direct).toBe('both')
+    } finally {
+      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
+      useUtilsStore.setState({ lenderId: '' })
+    }
   })
 
   it('kept balancing, once MFI Only is chosen, applies exactly as the lender set it', async () => {

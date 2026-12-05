@@ -160,7 +160,7 @@ export function SavedSearches() {
       }
     }
     return counts
-  }, [searches, savedSearches, loanCount, balancerDataVersion])
+  }, [searches, savedSearches, loanCount, balancerDataVersion, lenderId])
 
   // A shared link (?import=) carries other lenders' searches. It asks first,
   // names what it would add, and is taken out of the address either way, so a

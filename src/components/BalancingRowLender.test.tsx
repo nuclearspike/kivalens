@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { I18nProvider } from '../i18n'
+import { PortfolioCriteriaPanel } from './CriteriaTabs'
+import { useCriteriaStore, useUtilsStore } from '../stores'
+import type { Criteria } from '../types'
+
+// A Portfolio-tab balancer row works its list out from the lender's portfolio. The
+// list is that lender's alone: with no lender nothing is read or written, and a
+// previous lender's answer landing late is never written into the search.
+
+const SHOW_COUNTRIES = {
+  loan: {},
+  partner: { direct: 'both' },
+  portfolio: { pb_country: { enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all' } },
+} as unknown as Criteria
+
+function held() {
+  let resolve!: (value: unknown) => void
+  const promise = new Promise((res) => (resolve = res))
+  return { promise, resolve }
+}
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+}
+
+function renderRow(onUpdate: (group: string, key: string, value: unknown) => void) {
+  return render(
+    <I18nProvider>
+      <MemoryRouter>
+        <PortfolioCriteriaPanel criteria={SHOW_COUNTRIES} onUpdate={onUpdate} onRequestMfiOnly={async () => false} />
+      </MemoryRouter>
+    </I18nProvider>,
+  )
+}
+
+const listsWritten = (onUpdate: ReturnType<typeof vi.fn>) =>
+  onUpdate.mock.calls.filter(([group, key, value]) => group === 'portfolio' && key === 'pb_country' && Array.isArray((value as { values?: unknown }).values)).map(([, , value]) => (value as { values: unknown[] }).values)
+
+describe('a Portfolio-tab balancer row', () => {
+  const saved = useCriteriaStore.getState().fetchBalancerData
+  afterEach(() => {
+    cleanup()
+    useCriteriaStore.setState({ fetchBalancerData: saved } as never)
+    useUtilsStore.setState({ lenderId: '' })
+  })
+
+  it('reads and writes nothing without a lender ID, so a "show only" balancer never hides every loan', async () => {
+    const fetchBalancerData = vi.fn(async () => ({ slices: [], total_sum: 0 }))
+    useCriteriaStore.setState({ fetchBalancerData } as never)
+    useUtilsStore.setState({ lenderId: '' })
+    const onUpdate = vi.fn()
+    renderRow(onUpdate)
+    await settle()
+    expect(fetchBalancerData).not.toHaveBeenCalled()
+    expect(listsWritten(onUpdate)).toEqual([])
+  })
+
+  it('writes the current lender’s list, never one the previous lender’s read brings back late', async () => {
+    const answers: Record<string, ReturnType<typeof held>> = {}
+    useCriteriaStore.setState({
+      fetchBalancerData: vi.fn(() => {
+        const lender = useUtilsStore.getState().lenderId
+        answers[lender] = held()
+        return answers[lender].promise
+      }),
+    } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const onUpdate = vi.fn()
+    renderRow(onUpdate)
+    await settle()
+    act(() => useUtilsStore.setState({ lenderId: 'lender-b' }))
+    await settle()
+    await act(async () => answers['lender-a'].resolve({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2 }))
+    await settle()
+    expect(listsWritten(onUpdate)).toEqual([])
+    await act(async () => answers['lender-b'].resolve({ slices: [{ id: 'PE', name: 'Peru', value: 3, percent: 100 }], total_sum: 3 }))
+    await settle()
+    expect(listsWritten(onUpdate)).toEqual([['Peru']])
+  })
+})
