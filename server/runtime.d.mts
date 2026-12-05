@@ -8,7 +8,8 @@ export interface RuntimeSnapshots {
   load(log?: (msg: string) => void): Promise<unknown | null>
 }
 export interface RuntimeUsage {
-  getSpend(month: string): Promise<number>
+  /** `strict`: throw rather than answer from a local stand-in when the shared counter cannot be read. */
+  getSpend(month: string, options?: { strict?: boolean }): Promise<number>
   addSpend(month: string, usd: number): Promise<void>
   pushLog(entry: Record<string, unknown>): Promise<void>
   dayLogs(day: string): Promise<Array<Record<string, unknown>>>
@@ -26,8 +27,11 @@ export interface RuntimeTranslations {
   get(loanId: number, lang: string): Promise<StoredTranslation | null>
   /** The entry and whether this claim is still held, in one read (for a process waiting on it). */
   slot(loanId: number, lang: string, slot: string): Promise<{ entry: StoredTranslation | null; claimed: boolean }>
-  /** False when refused: the loan was reported closed, or a translation of a newer reading is kept. */
-  put(loanId: number, lang: string, entry: StoredTranslation, keepUntil: number, maxEntries: number): Promise<boolean>
+  /**
+   * False when refused: the writer's claim (when given) is no longer held, the loan was
+   * reported closed, or a translation of a newer reading is kept.
+   */
+  put(loanId: number, lang: string, entry: StoredTranslation, keepUntil: number, maxEntries: number, claim?: { slot: string; token: string }): Promise<boolean>
   /**
    * Deletes these loans' entries written before `writtenBefore` (all when omitted);
    * with closedForMs, refuses new entries for them that long. Answers how many loans lost one.

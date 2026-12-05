@@ -33,6 +33,9 @@ const TTL_SECONDS = 7 * 24 * 60 * 60 // 7 days; refreshed on every save
 const REDIS_URL =
   process.env.REDISCLOUD_URL || process.env.REDIS_URL || process.env.REDIS_TLS_URL || null
 
+/** Whether Redis is configured: a client this process cannot get is then Redis failing, not absent. */
+export const redisConfigured = () => Boolean(REDIS_URL)
+
 // Lazily-created, shared client. The redis package is only imported when a
 // connection URL is configured, so local dev never loads it.
 let clientPromise = null

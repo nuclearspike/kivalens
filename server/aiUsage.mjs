@@ -104,6 +104,15 @@ export async function budgetExceeded() {
   return (await getMonthlySpend()) >= BUDGET_USD
 }
 
+/**
+ * Whether the month's budget is spent, read from the shared counter itself: it
+ * throws when the counter cannot be read, for a caller that must not spend on a
+ * guess (a translation). The chat's own check keeps answering from what it has.
+ */
+export async function budgetExceededExactly() {
+  return ((await usage.getSpend(monthKey(), { strict: true })) || 0) >= BUDGET_USD
+}
+
 export async function addSpend(usd) {
   if (!(usd > 0)) return
   try {

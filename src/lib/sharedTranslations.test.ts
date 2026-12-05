@@ -13,7 +13,7 @@ import { recorded } from '../test/upstream'
  * fetch the server calls; Kiva answers with recorded loans.
  */
 
-type Answer = { content?: string; finish_reason?: string; status?: number }
+type Answer = { content?: string; finish_reason?: string; status?: number; stalledBody?: boolean }
 type CompletionBody = { model: string; messages: Array<{ role: string; content: string }> }
 type Loan = { id: number; description: { texts: { en: string } }; [k: string]: unknown }
 
@@ -58,6 +58,8 @@ beforeAll(() => {
       // A call the client gives up on (its timeout) ends as a real fetch would.
       const abandoned = new Promise<never>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
       const answer = await Promise.race([provider(body), abandoned])
+      // An error status whose body never finishes arriving.
+      if (answer.stalledBody) return new Response(new ReadableStream({ start() {} }), { status: answer.status ?? 503, headers: { 'Content-Type': 'application/json' } })
       if (answer.status && answer.status !== 200)
         return Response.json({ error: { message: 'refused by the stand-in', type: 'server_error' } }, { status: answer.status })
       return Response.json({
@@ -278,6 +280,52 @@ describe("a loan's story, translated once for every reader", () => {
       expect(Date.now() - started).toBeLessThan(3000)
     })
     expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('a budget or allowance that cannot be read stops the call rather than waving it through', async () => {
+    const unreadable = { ...memoryUsage(), getSpend: async () => { throw new Error('Redis read failed') } }
+    const server = await startServer(memoryTranslations(), { usage: unreadable })
+    await quietly(async () => {
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+    })
+    const store = memoryTranslations()
+    const counting: RuntimeTranslations = { ...store, count: async (bucket, ms) => {
+      if (bucket.startsWith('new:')) throw new Error('Redis count failed')
+      return store.count(bucket, ms)
+    } }
+    const other = await startServer(counting)
+    await quietly(async () => {
+      expect(await other.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+    })
+    expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('a closure recorded while the call was being admitted still stops it', async () => {
+    const store = memoryTranslations()
+    const budget = gate()
+    const usage = { ...memoryUsage(), getSpend: vi.fn(async () => { await budget.promise; return 0 }) }
+    const server = await startServer(store, { usage })
+    const asking = server.ask(FIRST, 'de')
+    await vi.waitFor(() => expect(usage.getSpend).toHaveBeenCalled())
+    await store.forget([FIRST], { closedForMs: 60_000 }) // a lookup elsewhere hears Kiva report it funded
+    budget.release()
+    expect(await asking).toMatchObject({ status: 409, body: { error: 'not_fundraising' } })
+    expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('a model whose error answer stalls mid-body is given up on within the deadline', async () => {
+    vi.stubEnv('TRANSLATE_DEADLINE_MS', '8000')
+    try {
+      const server = await startServer(memoryTranslations())
+      provider.mockImplementation(() => ({ status: 503, stalledBody: true }))
+      await quietly(async () => {
+        const started = Date.now()
+        expect(await server.ask(THIRD, 'de')).toMatchObject({ status: 502 })
+        expect(Date.now() - started).toBeLessThan(8000)
+      })
+    } finally {
+      vi.stubEnv('TRANSLATE_DEADLINE_MS', undefined as unknown as string)
+    }
   })
 
   it('readers waiting on a translation that fails all hear it failed, nothing is kept, and only one call is made', async () => {
@@ -703,6 +751,16 @@ function storeContract(name: string, makeStore: () => Promise<RuntimeTranslation
       expect((await store.get(1, 'ja'))?.text).toBe('あと')
     })
 
+    it('takes a write that names its claim only while that claim is held', async () => {
+      const store = await makeStore()
+      const token = await store.claim('1:de:h', 40)
+      expect(await store.put(1, 'de', { hash: 'h', text: 'früh' }, until(), 100, { slot: '1:de:h', token: token! })).toBe(true)
+      expect(await store.put(1, 'fr', { hash: 'h', text: 'autre' }, until(), 100, { slot: '1:de:h', token: 'not-the-holder' })).toBe(false)
+      await new Promise((r) => setTimeout(r, 80)) // the claim runs out before a late write lands
+      expect(await store.put(1, 'ja', { hash: 'h', text: 'おそい' }, until(), 100, { slot: '1:de:h', token: token! })).toBe(false)
+      expect(await store.get(1, 'ja')).toBeNull()
+    })
+
     it('lets a translation of an older reading replace a newer one that has expired, while another language lives on', async () => {
       const store = await makeStore()
       await store.put(1, 'ja', { hash: 'h', text: 'ながい', sourceAt: 1 }, until(), 100)
@@ -937,6 +995,31 @@ describe.runIf(!!REDIS_SERVER)('the translations kept in Redis', () => {
     await a.forget([12], { closedForMs: 60_000 })
     expect(await b.isClosed(12)).toBe(true)
     expect(await b.put(12, 'de', { hash: 'h', text: 'zwölf' }, Date.now() + 60_000, 10)).toBe(false)
+  })
+
+  it('Redis configured but never connected is Redis failing, not a reason to work from memory', async () => {
+    const { redisTranslations } = await import('../../server/redisTranslations.mjs')
+    const store = redisTranslations(async () => null, { configured: true })
+    await expect(store.get(13, 'de')).rejects.toHaveProperty('name', 'StoreUnavailable')
+    const server = await startServer(redisTranslations(async () => null, { configured: true }))
+    await quietly(async () => {
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+    })
+    expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('the spend counter, read for a paid call, fails closed when Redis is configured but cannot be reached', async () => {
+    vi.stubEnv('REDISCLOUD_URL', 'not a redis url')
+    try {
+      vi.resetModules()
+      const { redisUsage } = await import('../../server/redisUsage.mjs')
+      const usage = redisUsage()
+      await expect(usage.getSpend('2026-12', { strict: true })).rejects.toThrow('configured but not connected')
+      expect(await usage.getSpend('2026-12')).toBe(0) // the chat's own read is unchanged
+    } finally {
+      vi.stubEnv('REDISCLOUD_URL', undefined as unknown as string)
+      vi.resetModules()
+    }
   })
 
   it('counts a client’s requests with the window’s end set in the same step', async () => {

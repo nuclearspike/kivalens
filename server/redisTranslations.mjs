@@ -25,7 +25,7 @@
  * no ZPOPMIN, no ZRANGE BYSCORE, no PEXPIRETIME, no multi-field HSET.
  *
  * Without REDISCLOUD_URL (a local run) everything is kept in memory. With it, the
- * store is Redis only: a call Redis fails or does not answer within REDIS_WAIT_MS
+ * store is Redis only, even when the connection never comes up: a call Redis fails or does not answer within REDIS_WAIT_MS
  * throws StoreUnavailable, and for REDIS_REST_MS after that calls throw at once,
  * so the route answers "try again" (503) and nothing is translated or charged
  * that other dynos could not see. A process-local copy would let two dynos each
@@ -37,7 +37,7 @@
  * it. A claim that lands after its caller gave up waiting is released when it does.
  */
 import zlib from 'node:zlib'
-import { getRedisClient } from './klCache.mjs'
+import { getRedisClient, redisConfigured } from './klCache.mjs'
 import { memoryTranslations, StoreUnavailable, storeUnavailable } from './runtime.mjs'
 
 /**
@@ -92,11 +92,14 @@ local function prune(now)
 end
 `
 
-// KEYS: written, expires, loan hash, closed marker.
-// ARGV: prefix, lang, packed, sourceAt, keepUntil, member, maxEntries, now, loanId.
-// 0 when refused (the loan is closed, or a newer reading's translation is kept).
+// KEYS: written, expires, loan hash, closed marker, the writer's claim.
+// ARGV: prefix, lang, packed, sourceAt, keepUntil, member, maxEntries, now, loanId, claim token.
+// 0 when refused: the writer no longer holds its claim (a write that landed late,
+// after the claim ran out and a closure's hold may have too), the loan is closed,
+// or a newer reading's translation is kept.
 const PUT = `${COMMON}
 prune(ARGV[8])
+if ARGV[10] ~= '' and redis.call('GET', KEYS[5]) ~= ARGV[10] then return 0 end
 if redis.call('EXISTS', KEYS[4]) == 1 then return 0 end
 local held = redis.call('HGET', KEYS[3], ARGV[2] .. '@')
 if held and redis.call('HEXISTS', KEYS[3], ARGV[2]) == 1 and tonumber(held) > tonumber(ARGV[4]) then return 0 end
@@ -164,9 +167,10 @@ const NO_REDIS = Symbol('Redis is not configured')
 
 /**
  * The Redis store; `getClient` is the shared connection, or a test's own, and
- * `waitMs` and `restMs` stand in for REDIS_WAIT_MS and REDIS_REST_MS.
+ * `waitMs` and `restMs` stand in for REDIS_WAIT_MS and REDIS_REST_MS, and
+ * `configured` for whether REDISCLOUD_URL is set.
  */
-export function redisTranslations(getClient = getRedisClient, { waitMs = REDIS_WAIT_MS, restMs = REDIS_REST_MS } = {}) {
+export function redisTranslations(getClient = getRedisClient, { waitMs = REDIS_WAIT_MS, restMs = REDIS_REST_MS, configured = redisConfigured() } = {}) {
   const mem = memoryTranslations() // only while Redis is not configured
   let restUntil = 0
   /**
@@ -179,7 +183,11 @@ export function redisTranslations(getClient = getRedisClient, { waitMs = REDIS_W
     if (!always && Date.now() < restUntil) throw new StoreUnavailable('Redis is resting after failing')
     const call = (async () => {
       const client = await getClient()
-      return client ? work(client) : NO_REDIS
+      if (client) return work(client)
+      // Configured but no client (it failed to connect, or the URL is wrong) is Redis
+      // failing: answering from memory would split what the dynos see.
+      if (configured) throw new StoreUnavailable('Redis is configured but not connected')
+      return NO_REDIS
     })()
     let timer
     try {
@@ -221,15 +229,15 @@ export function redisTranslations(getClient = getRedisClient, { waitMs = REDIS_W
         () => mem.slot(loanId, lang, slot),
       ),
 
-    put: (loanId, lang, entry, keepUntil, maxEntries) =>
+    put: (loanId, lang, entry, keepUntil, maxEntries, claim) =>
       run(
         async (r) =>
           Number(
-            await script(r, PUT, [WRITTEN, EXPIRES, loanKey(loanId), closedKey(loanId)], [
-              PREFIX, lang, pack(entry, keepUntil), Math.round(entry.sourceAt ?? 0), Math.round(keepUntil), `${loanId}:${lang}`, maxEntries, Date.now(), loanId,
+            await script(r, PUT, [WRITTEN, EXPIRES, loanKey(loanId), closedKey(loanId), claimKey(claim?.slot ?? '-')], [
+              PREFIX, lang, pack(entry, keepUntil), Math.round(entry.sourceAt ?? 0), Math.round(keepUntil), `${loanId}:${lang}`, maxEntries, Date.now(), loanId, claim?.token ?? '',
             ]),
           ) === 1,
-        () => mem.put(loanId, lang, entry, keepUntil, maxEntries),
+        () => mem.put(loanId, lang, entry, keepUntil, maxEntries, claim),
       ),
 
     forget: (loanIds, { closedForMs = 0, writtenBefore = Infinity } = {}) => {

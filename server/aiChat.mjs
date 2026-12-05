@@ -17,7 +17,7 @@ import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSe
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
 import {
-  budgetExceeded, addSpend, costOf, estimateInputTokens, estimateOutputTokens, logInteraction, getRecentLogs,
+  budgetExceeded, budgetExceededExactly, addSpend, costOf, estimateInputTokens, estimateOutputTokens, logInteraction, getRecentLogs,
   getMonthlySpend, monthKey, utf8Length, BUDGET_USD,
 } from './aiUsage.mjs'
 import { sendDigestNow } from './digest.mjs'
@@ -1895,12 +1895,28 @@ function clientOf(request) {
 
 const bucketOf = (client, kind, windowMs) => `${kind}:${client}:${Math.floor(Date.now() / windowMs)}`
 
-/** Counts this ask, and says whether this client has now asked more than `limit` times in the window. */
+/**
+ * Counts this ask, and says whether this client has now asked more than `limit`
+ * times in the window. A store that cannot count lets the ask through: these
+ * asks cost nothing yet, and anything that would is counted by usedUp.
+ */
 async function overLimit(client, kind, { limit, windowMs }) {
   try {
     return (await translationStore.count(bucketOf(client, kind, windowMs), windowMs)) > limit
   } catch {
-    return false // a store that cannot count does not stop a lender
+    return false
+  }
+}
+
+/**
+ * Counts a paid call against this client's allowance and says whether it is over.
+ * A store that cannot count throws: no call is made on a guess.
+ */
+async function usedUp(client, kind, { limit, windowMs }) {
+  try {
+    return (await translationStore.count(bucketOf(client, kind, windowMs), windowMs)) > limit
+  } catch (e) {
+    throw storeUnavailable(e) ? e : new StoreUnavailable(`the allowance could not be counted: ${e?.message || e}`)
   }
 }
 
@@ -1942,7 +1958,11 @@ async function translateWithModel(client, source, lang, answerBy, waitUntil) {
   const timeout = Math.min(MODEL_WAIT_MS, answerBy - Date.now() - STORE_MARGIN_MS)
   if (timeout < MODEL_MIN_MS) throw new TranslationFailed('translate_failed', 'no time left in the request for the model')
   const model = process.env.OPENAI_TRANSLATE_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini'
-  const completion = await client.chat.completions.create(
+  // The client's own timeout ends a call that sends nothing; it does not end one
+  // whose error answer stalls mid-body. This ends the whole call, body included.
+  const abort = new AbortController()
+  let timer
+  const call = client.chat.completions.create(
     {
       model,
       temperature: 0.2,
@@ -1955,8 +1975,23 @@ async function translateWithModel(client, source, lang, answerBy, waitUntil) {
         { role: 'user', content: source },
       ],
     },
-    { timeout, maxRetries: 0 },
+    { timeout, maxRetries: 0, signal: abort.signal },
   )
+  let completion
+  try {
+    completion = await Promise.race([
+      call,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          abort.abort()
+          reject(new TranslationFailed('translate_failed', 'the model did not finish answering in time'))
+        }, timeout)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+    call.catch(() => {}) // ended by the abort, after the answer above was settled
+  }
   // Charged whatever the answer: OpenAI bills a cut-off reply too. The write starts
   // here on every host; it is not awaited, as a slow spend write must not hold a
   // finished translation. It never rejects (aiUsage), and waitUntil keeps it going
@@ -1979,14 +2014,19 @@ function storyOf(loan) {
   return typeof english === 'string' ? english.trim() : ''
 }
 
-/** The budget read, or StoreUnavailable when it does not answer in BUDGET_WAIT_MS. */
+/**
+ * Whether the month's budget is spent, read from the shared counter itself;
+ * StoreUnavailable when it cannot be read, or not within BUDGET_WAIT_MS.
+ */
 async function budgetSpent() {
   let timer
   try {
     return await Promise.race([
-      budgetExceeded(),
+      budgetExceededExactly(),
       new Promise((_, reject) => (timer = setTimeout(() => reject(new StoreUnavailable('the budget could not be read in time')), BUDGET_WAIT_MS))),
     ])
+  } catch (e) {
+    throw storeUnavailable(e) ? e : new StoreUnavailable(`the budget could not be read: ${e?.message || e}`)
   } finally {
     clearTimeout(timer)
   }
@@ -2074,13 +2114,14 @@ async function handleTranslate(state, request, waitUntil) {
       loan,
       deadline: answerBy - STORE_MARGIN_MS,
       // Only the request about to make the call is asked, just before it: a waiting
-      // request costs nothing. The allowance is counted last, so a refusal for any
-      // other reason does not use it up.
+      // request costs nothing. Each check fails closed (a store that cannot answer
+      // refuses). Closure is checked last, closest to the call: a closure recorded
+      // while the budget or the allowance was being read still stops it.
       admit: async () => {
         if (answerBy - Date.now() < MODEL_MIN_MS + STORE_MARGIN_MS) throw new TranslationFailed('translate_failed', 'no time left in the request for the model')
-        if (await translationStore.isClosed(loanId)) throw new TranslationRefused(409, 'not_fundraising')
         if (await budgetSpent()) throw new TranslationRefused(429, 'budget_exceeded')
-        if (await overLimit(who, 'new', TRANSLATE_NEW)) throw new TranslationRefused(429, 'rate_limited', retryLater(TRANSLATE_NEW))
+        if (await usedUp(who, 'new', TRANSLATE_NEW)) throw new TranslationRefused(429, 'rate_limited', retryLater(TRANSLATE_NEW))
+        if (await translationStore.isClosed(loanId)) throw new TranslationRefused(409, 'not_fundraising')
       },
       translate: (s) => translateWithModel(client, s, lang, answerBy, waitUntil),
       log: (line) => console.error(line),

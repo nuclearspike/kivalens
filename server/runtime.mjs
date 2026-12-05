@@ -119,6 +119,8 @@ export const storeUnavailable = (e) => e?.name === 'StoreUnavailable'
  *   - an entry is { hash, text, sourceAt }: sourceAt is when the English it was
  *     made from was read, and an entry made from an older reading never replaces
  *     one made from a newer (put answers false);
+ *   - put given the writer's claim ({ slot, token }) is refused unless that claim
+ *     is still held, so a write that lands after its claim ran out is not kept;
  *   - forget(ids, { closedForMs, writtenBefore }) deletes those loans' entries
  *     written before `writtenBefore` (all, without it) and, given closedForMs,
  *     refuses new entries for them that long: a translation that was under way
@@ -157,7 +159,11 @@ export function memoryTranslations() {
       const held = claims.get(slot)
       return { entry: await this.get(loanId, lang), claimed: !!held && live(held.until) }
     },
-    async put(loanId, lang, { hash, text, sourceAt = 0 }, keepUntil, maxEntries) {
+    async put(loanId, lang, { hash, text, sourceAt = 0 }, keepUntil, maxEntries, claim) {
+      if (claim) {
+        const held = claims.get(claim.slot)
+        if (!held || !live(held.until) || held.token !== claim.token) return false
+      }
       if (live(closed.get(loanId) ?? 0)) return false
       const held = loans.get(loanId)?.get(lang)
       if (held && live(held.keepUntil) && held.sourceAt > sourceAt) return false
@@ -242,7 +248,7 @@ export const snapshots = {
 }
 
 export const usage = {
-  getSpend: async (month) => parts.usage.getSpend(month),
+  getSpend: async (month, options) => parts.usage.getSpend(month, options),
   addSpend: async (month, usd) => parts.usage.addSpend(month, usd),
   pushLog: async (entry) => parts.usage.pushLog(entry),
   dayLogs: async (day) => parts.usage.dayLogs(day),
@@ -253,7 +259,7 @@ export const usage = {
 
 export const translations = {
   get: async (loanId, lang) => parts.translations.get(loanId, lang),
-  put: async (loanId, lang, entry, keepUntil, maxEntries) => parts.translations.put(loanId, lang, entry, keepUntil, maxEntries),
+  put: async (loanId, lang, entry, keepUntil, maxEntries, claim) => parts.translations.put(loanId, lang, entry, keepUntil, maxEntries, claim),
   forget: async (loanIds, options) => parts.translations.forget(loanIds, options),
   isClosed: async (loanId) => parts.translations.isClosed(loanId),
   loanIds: async (writtenBefore) => parts.translations.loanIds(writtenBefore),

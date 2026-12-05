@@ -5,7 +5,7 @@
  * operation falls back to memory for the life of the process, so the assistant
  * keeps working and a restart forgets.
  */
-import { getRedisClient } from './klCache.mjs'
+import { getRedisClient, redisConfigured } from './klCache.mjs'
 import { memoryUsage } from './runtime.mjs'
 
 const LOG_CAP = 500
@@ -23,13 +23,19 @@ const parse = (r) => {
 export function redisUsage() {
   const mem = memoryUsage()
   return {
-    async getSpend(month) {
+    // `strict`: for a caller about to spend, which must not spend on a guess: a
+    // configured Redis that cannot be read throws rather than answering from memory.
+    async getSpend(month, { strict = false } = {}) {
       const client = await getRedisClient()
-      if (!client) return mem.getSpend(month)
+      if (!client) {
+        if (strict && redisConfigured()) throw new Error('Redis is configured but not connected')
+        return mem.getSpend(month)
+      }
       try {
         const v = await client.get(costKey(month))
         return v ? parseFloat(v) : 0
-      } catch {
+      } catch (e) {
+        if (strict) throw e
         return mem.getSpend(month)
       }
     },

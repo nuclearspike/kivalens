@@ -153,10 +153,11 @@ async function make({ loanId, lang, hash, slot, source, deadline, sourceAt = Dat
     job = (async () => {
       const text = await translate(source)
       // Stored before the claim is released, so a process waiting on the claim
-      // finds it. Refused for a loan Kiva reported closed meanwhile: the reader who
-      // asked while it raised money still gets it, and no one else does.
+      // finds it, and only while the claim is still this request's. Refused for a
+      // loan Kiva reported closed meanwhile: the reader who asked while it raised
+      // money still gets it, and no one else does.
       try {
-        await store.put(loanId, lang, { hash, text, sourceAt }, keepUntil(loan), MAX_ENTRIES)
+        await store.put(loanId, lang, { hash, text, sourceAt }, keepUntil(loan), MAX_ENTRIES, { slot, token })
       } catch (e) {
         log(`[translate] could not store a translation: ${reasonOf(e)}`)
       }

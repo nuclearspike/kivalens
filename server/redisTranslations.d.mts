@@ -9,5 +9,5 @@ export declare const REDIS_WAIT_MS: number
  */
 export declare function redisTranslations(
   getClient?: () => Promise<unknown>,
-  options?: { waitMs?: number; restMs?: number },
+  options?: { waitMs?: number; restMs?: number; configured?: boolean },
 ): RuntimeTranslations
