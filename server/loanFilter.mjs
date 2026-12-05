@@ -825,6 +825,23 @@ function countMatching(criteria, ctx) {
   return n
 }
 
+/**
+ * The balancers whose figures what the search shows depends on: those it applies
+ * (balancersInUse), and in Direct Only those of the MFI Only search the count bar measures
+ * (partnerModeGaps' MFI loans not shown), where balance by partner applies. The page waits
+ * on these (getPendingFilterReasons) and filters again when one arrives (applyBalancerData);
+ * balance by partner kept on in Both changes neither the list nor a count.
+ */
+export function balancersCounted(c) {
+  const used = balancersInUse(c)
+  if (resolvePartnerMode(c) !== 'direct') return used
+  const asMfi = { ...c, partner: { ...(c?.partner ?? {}), direct: 'mfi' } }
+  for (const [sliceBy, include] of balancersInUse(asMfi)) {
+    if (!used.some(([s, i]) => s === sliceBy && i === include)) used.push([sliceBy, include])
+  }
+  return used
+}
+
 export function partnerModeGaps(c, ctx) {
   const criteria = withResolvedMode(c)
   const mode = criteria.partner.direct

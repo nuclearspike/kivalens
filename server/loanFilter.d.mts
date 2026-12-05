@@ -125,6 +125,7 @@ export declare function portfolioBalancer<T extends { enabled?: boolean; allacti
 ): T
 /** The balancers the search applies, as [slice, all-or-active] pairs (balance by partner only in MFI Only). */
 export declare function balancersInUse(criteria: unknown): Array<[string, string]>
+export declare function balancersCounted(criteria: unknown): Array<[string, string]>
 /** How many loans per group "Limit to N per ..." keeps: a whole number of at least one. */
 export declare function limitToCount(limitTo: unknown): number
 /** The search filters on the A+ Team's data (a score or a religion), in MFI Only. */

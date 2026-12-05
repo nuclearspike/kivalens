@@ -1,5 +1,5 @@
 import type { Criteria } from '../types'
-import { balancersInUse } from '../../server/loanFilter.mjs'
+import { balancersCounted } from '../../server/loanFilter.mjs'
 
 export const LENDER_LOANS_FILTER_DEPENDENCY = 'lender-loans'
 export const LOAN_DESCRIPTIONS_FILTER_DEPENDENCY = 'loan-descriptions'
@@ -48,10 +48,11 @@ export function getPendingFilterReasons(
   }
 
   // A read of the lender's portfolio (balancerDependency: read:<lender>:<slice>:<include>)
-  // counts only when this search balances by that slice, for that lender: Stats reads all
-  // six, and another lender's read finishing late changes nothing here. A Portfolio-tab
-  // row's own wait (portfolio-balancer:<name>) always counts.
-  const used = balancersInUse(criteria)
+  // counts only when what this search shows depends on that slice (balancersCounted: its
+  // balancers, and balance by partner for Direct Only's count of MFI loans), for that lender:
+  // Stats reads all six, and another lender's read finishing late changes nothing here. A
+  // Portfolio-tab row's own wait (portfolio-balancer:<name>) always counts.
+  const used = balancersCounted(criteria)
   const readPrefix = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:`
   if (
     pendingDependencies.some((key) => {

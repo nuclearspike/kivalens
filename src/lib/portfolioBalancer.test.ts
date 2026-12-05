@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { filterLoans, portfolioBalancer, rangeCounter, resolveBalancerValues } from '../../server/loanFilter.mjs'
+import { balancersCounted, balancersInUse, filterLoans, portfolioBalancer, rangeCounter, resolveBalancerValues } from '../../server/loanFilter.mjs'
 import { balancingState, enabledBalancers } from './balancingStatus'
 import type { Criteria } from '../types'
 
@@ -153,5 +153,18 @@ describe('what a balancer that is on is doing', () => {
 
   it('has nothing to say when no balancer is on', () => {
     expect(balancingState({ portfolio: {} } as Criteria, '', failed('country', 'all'), missing)).toBeNull()
+  })
+})
+
+describe('the balancers what a search shows depends on', () => {
+  const partner = { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } }
+  const country = { pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'active' } }
+  const search = (direct: string, portfolio: Record<string, unknown>) => ({ partner: { direct }, portfolio, loan: {} })
+
+  it('are those it applies, and in Direct Only balance by partner for its count of MFI loans', () => {
+    expect(balancersCounted(search('mfi', { ...partner, ...country }))).toEqual(balancersInUse(search('mfi', { ...partner, ...country })))
+    const pairs = (c: unknown) => new Set(balancersCounted(c).map(([sliceBy, include]) => `${sliceBy}:${include}`))
+    expect(pairs(search('direct', { ...partner, ...country }))).toEqual(new Set(['country:active', 'partner:all']))
+    expect(balancersCounted(search('both', { ...partner, ...country }))).toEqual([['country', 'active']])
   })
 })

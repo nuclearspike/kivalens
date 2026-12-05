@@ -73,6 +73,15 @@ describe('the count of what Direct Only leaves out', () => {
     applyBalancerData({ balancerFailures: () => [] }, { sliceBy: 'partner', include: 'all' })
     expect(filterLoans).toHaveBeenCalledTimes(1)
   })
+  it('is not counted again for balance by partner kept on in Both, which changes neither the list nor a count', () => {
+    const both = {
+      partner: { direct: 'both' },
+      portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } },
+    } as unknown as Criteria
+    useCriteriaStore.setState({ getLastCriteria: () => both } as never)
+    applyBalancerData({ balancerFailures: () => [] }, { sliceBy: 'partner', include: 'all' })
+    expect(filterLoans).not.toHaveBeenCalled()
+  })
 })
 
 describe('the portfolio state published when the app starts listening, or the lender changes', () => {
@@ -92,5 +101,11 @@ describe('the portfolio state published when the app starts listening, or the le
     const init = readFileSync(path.join(process.cwd(), 'src/lib/useKivaLensInit.ts'), 'utf8')
     expect(init).toMatch(/if \(msg\.lender_loans_event\) publishBalancerState\(kl\)/)
     expect(init).toMatch(/\n {4}publishBalancerState\(kl\)\n/)
+  })
+
+  it('filters the list for a new lender as soon as the lender is set, as the status line follows it', () => {
+    const init = readFileSync(path.join(process.cwd(), 'src/lib/useKivaLensInit.ts'), 'utf8')
+    const started = init.slice(init.indexOf("if (msg.lender_loans_event === 'started') {"))
+    expect(started.slice(0, started.indexOf('}'))).toContain('store.filterLoans()')
   })
 })

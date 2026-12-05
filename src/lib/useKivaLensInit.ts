@@ -176,6 +176,9 @@ export function useKivaLensInit() {
       // exclusion is pending instead of silently showing already-funded loans.
       if (msg.lender_loans_event === 'started') {
         store.setLenderLoansLoading(true)
+        // The list follows the new lender's portfolio at once, as its status line does,
+        // not the previous lender's until this lender's own loans are read.
+        store.filterLoans()
       }
       if (msg.lender_loans_event === 'done') {
         store.setLenderLoansLoading(false)

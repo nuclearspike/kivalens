@@ -1,18 +1,7 @@
 import type { Loans } from '../api/kiva'
 import { useLoanStore } from '../stores/loanStore'
 import { useCriteriaStore } from '../stores/criteriaStore'
-import { BALANCER_SLICES } from '../../server/loanFilter.mjs'
-import type { Criteria } from '../types'
-
-/**
- * Every balancer the search has on, as [slice, all-or-active], in every partner mode: the
- * count bar's figure for MFI Only from Direct Only (partnerModeGaps) applies balance by
- * partner even while the search itself does not, so its arrival must filter again too.
- */
-function balancersOn(criteria: Criteria): Array<[string, string]> {
-  const portfolio = (criteria.portfolio ?? {}) as Record<string, { enabled?: boolean; allactive?: string } | undefined>
-  return BALANCER_SLICES.filter((slice) => portfolio[`pb_${slice}`]?.enabled).map((slice) => [slice, portfolio[`pb_${slice}`]?.allactive ?? 'all'])
-}
+import { balancersCounted } from '../../server/loanFilter.mjs'
 
 /**
  * The lender's portfolio distribution arrived, or could not be read
@@ -36,8 +25,8 @@ export function publishBalancerState(kl: Pick<Loans, 'balancerFailures' | 'balan
 
 export function applyBalancerData(kl: Pick<Loans, 'balancerFailures'>, arrived?: { sliceBy: string; include: string }): void {
   useLoanStore.setState((s) => ({ balancerFailures: kl.balancerFailures(), balancerDataVersion: s.balancerDataVersion + 1 }))
-  // A slice the search does not balance by (Stats reads all six) cannot change its results,
-  // so it is not filtered again for it.
-  if (arrived && !balancersOn(useCriteriaStore.getState().getLastCriteria()).some(([s, i]) => s === arrived.sliceBy && i === arrived.include)) return
+  // A slice what the search shows does not depend on (Stats reads all six) cannot change it,
+  // so it is not filtered again for it (balancersCounted).
+  if (arrived && !balancersCounted(useCriteriaStore.getState().getLastCriteria()).some(([s, i]) => s === arrived.sliceBy && i === arrived.include)) return
   useLoanStore.getState().filterLoans()
 }

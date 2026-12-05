@@ -20,10 +20,12 @@ describe('a search waiting on the lender’s portfolio', () => {
     expect(getPendingFilterReasons(balancing(COUNTRIES), [balancerDependency('b', 'country', 'all')], 'a')).toEqual([])
   })
 
-  it('waits on balance by partner only where the search applies it, in MFI Only', () => {
+  it('waits on balance by partner where what it shows depends on it: in MFI Only, and in Direct Only for its count of MFI loans', () => {
     const partner = { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } }
-    expect(getPendingFilterReasons(balancing(partner, 'mfi'), [balancerDependency('a', 'partner', 'all')], 'a')).toEqual(['portfolio-balancing'])
-    expect(getPendingFilterReasons(balancing(partner, 'direct'), [balancerDependency('a', 'partner', 'all')], 'a')).toEqual([])
+    const read = [balancerDependency('a', 'partner', 'all')]
+    expect(getPendingFilterReasons(balancing(partner, 'mfi'), read, 'a')).toEqual(['portfolio-balancing'])
+    expect(getPendingFilterReasons(balancing(partner, 'direct'), read, 'a')).toEqual(['portfolio-balancing'])
+    expect(getPendingFilterReasons(balancing(partner, 'both'), read, 'a')).toEqual([])
   })
 
   it('still waits on a Portfolio-tab row’s own wait', () => {
