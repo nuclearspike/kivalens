@@ -50,6 +50,7 @@ import {
   type BasketRepaymentSeries,
 } from '../lib/basketRepayments'
 import { MONTH_FORMAT } from '../../server/repaymentSchedule.mjs'
+import { pluralCategory } from '../lib/pluralCategory'
 
 // ---------------------------------------------------------------------------
 // BasketRepaymentChart - combined repayment forecast across all basket items
@@ -132,7 +133,7 @@ function BasketRepaymentChart({
   entries: BasketEntry[]
   onSelectLoan: (loanId: number) => void
 }) {
-  const { t, date, currency } = useI18n()
+  const { t, date, currency, number, locale } = useI18n()
   const [byLoan, setByLoan] = useBreakDownByLoan()
   // Not state: see src/lib/pointerStore.ts. Pointing at a band must not
   // re-render the chart, or the band being pressed is replaced mid-click.
@@ -174,7 +175,7 @@ function BasketRepaymentChart({
     <div className="card mb-3">
       <div className="card-body p-2">
         <div className="d-flex align-items-baseline justify-content-between flex-wrap gap-2">
-          <h4 className="mb-0">{t('repayments')}: {t('count_months', { count: data.length })}</h4>
+          <h4 className="mb-0">{t('repayments')}: {t(pluralCategory(locale, data.length) === 'one' ? 'count_months_one' : 'count_months', { count: number(data.length) })}</h4>
           {/* The breakdown is off by default: one bar per month is the question
               most lenders are asking. The choice is remembered. */}
           <label className="kl-inline-check">

@@ -31,7 +31,7 @@ import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLi
 import { criteriaFromParams } from './criteriaUrl.mjs'
 import { DEFAULT_FEED_NAME, RSS_RESULT_CAP } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
-import { repaymentSchedule, monthsUntil } from './repaymentSchedule.mjs'
+import { repaymentFields, monthsUntil } from './repaymentSchedule.mjs'
 import { lastAgeAnswers, resolveAmbiguousAges } from './borrowerAgeAI.mjs'
 
 // ---------------------------------------------------------------------------
@@ -523,20 +523,7 @@ export function processLoan(raw) {
   loan.kls_age = ageFrom(readAge(descrText, loan.name, loan.posted_date))
 
   // Months, milestones and the final repayment: server/repaymentSchedule.mjs, shared with the browser.
-  const schedule = repaymentSchedule(loan.terms?.scheduled_payments, loan.loan_amount)
-  loan.kl_repayments = schedule?.months ?? []
-  if (schedule) {
-    if (schedule.halfBack) {
-      loan.kls_half_back = schedule.halfBack
-      loan.kls_half_back_actual = schedule.halfBackPercent
-    }
-    if (schedule.seventyFiveBack) {
-      loan.kls_75_back = schedule.seventyFiveBack
-      loan.kls_75_back_actual = schedule.seventyFiveBackPercent
-    }
-    loan.kls_final_repayment = schedule.finalRepayment
-    loan.kls_repaid_in = monthsUntil(schedule.finalRepayment, now)
-  }
+  Object.assign(loan, repaymentFields(loan.terms?.scheduled_payments, loan.loan_amount, now))
 
   loan.kl_planned_expiration_date = new Date(loan.planned_expiration_date)
   loan.kl_expiring_in_days = (loan.kl_planned_expiration_date.getTime() - now) / DAY_MS
@@ -581,6 +568,11 @@ export function compressLoan(loan) {
 
   delete l.kls_use_or_descr_arr
   if (!l.kls_age) delete l.kls_age
+  // A fact the schedule does not have is left out, as it always was: a page loaded
+  // before processLoan set them to null would revive a null date as 1970.
+  for (const key of ['kls_half_back', 'kls_half_back_actual', 'kls_75_back', 'kls_75_back_actual', 'kls_final_repayment']) {
+    if (l[key] == null) delete l[key]
+  }
 
   const borrowers = loan.borrowers || []
   const klb = { M: 0, F: 0 }
@@ -768,9 +760,11 @@ function rehydrateCompressedLoan(l, words, detail) {
   if (!l.kls_tags) l.kls_tags = []
   // Word arrays for the use/description search live in the parallel keyword pages.
   l.kls_use_or_descr_arr = words || []
-  for (const k of ['kls_half_back', 'kls_75_back', 'kls_final_repayment', 'kls_half_back_actual']) {
+  for (const k of ['kls_half_back', 'kls_75_back', 'kls_final_repayment']) {
     if (typeof l[k] === 'string') l[k] = new Date(l[k])
   }
+  // The snapshot's count was made when it was saved, perhaps last month.
+  if (l.kls_final_repayment) l.kls_repaid_in = monthsUntil(l.kls_final_repayment)
   if (detail) {
     if (detail.description) l.description = detail.description
     if (detail.kl_repayments) l.kl_repayments = detail.kl_repayments

@@ -29,4 +29,3 @@ export function isAfter(date: Date, other: Date): boolean {
 export function isBefore(date: Date, other: Date): boolean {
   return date.getTime() < other.getTime()
 }
-

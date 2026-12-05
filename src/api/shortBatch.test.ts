@@ -144,6 +144,7 @@ beforeEach(() => {
   ;(globalThis as { reportError?: (e: unknown) => void }).reportError = (e) => reported.push(e as Error)
 })
 afterEach(() => {
+  vi.useRealTimers()
   kl?.kill()
   globalThis.fetch = originalFetch
   delete (globalThis as { reportError?: unknown }).reportError
@@ -153,6 +154,8 @@ afterEach(() => {
 // while one is in flight (req.ts), across the catalogs of two tests as well.
 describe('a batch from the server that holds loans without their details', () => {
   it('loads at once with every other loan, and never falls back to fetching the catalog from Kiva', async () => {
+    // December 2026: a final repayment in September 2027 is 9 months off, where the server said 11.
+    vi.useFakeTimers({ now: new Date('2026-12-05T06:30:00Z'), toFake: ['Date'] })
     const { fetchStub, asked } = fakeNetwork([[served(11), withoutDetails(12), served(13)], [withoutDetails(14), served(15)]])
     const { until } = load(fetchStub as unknown as typeof fetch)
     await until((m) => m.loans_loaded)
@@ -160,7 +163,10 @@ describe('a batch from the server that holds loans without their details', () =>
     // The loans with details are all there the moment the batch is in.
     expect(kl.isReady()).toBe(true)
     expect([11, 13, 15].every((id) => kl.hasLoan(id))).toBe(true)
-    expect(kl.getById(11)).toMatchObject({ status: 'fundraising', kls_repaid_in: 11, borrower_count: 1 })
+    // Its schedule's dates arrive as Dates again, and the months left are counted from
+    // today: the server's 11 was counted when its batch was made.
+    expect(kl.getById(11)).toMatchObject({ status: 'fundraising', borrower_count: 1,
+      kls_final_repayment: new Date('2027-09-01T07:00:00.000Z'), kls_repaid_in: 9 })
     // The fast path went on to its next step, the changes since the batch.
     await vi.waitFor(() => expect(asked.some((u) => u.includes('/api/since/7'))).toBe(true))
     await until((m) => m.new_loans)

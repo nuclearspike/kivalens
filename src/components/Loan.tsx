@@ -21,7 +21,7 @@ import { humanize } from '../lib/utils'
 import { useI18n } from '../i18n'
 import { useMountedRef } from '../lib/useMountedRef'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
-import { MONTH_FORMAT, monthWhenBack } from '../../server/repaymentSchedule.mjs'
+import { MONTH_FORMAT, monthWhenBack, monthsUntilMonth } from '../../server/repaymentSchedule.mjs'
 import { pluralCategory } from '../lib/pluralCategory'
 
 // ---------------------------------------------------------------------------
@@ -74,7 +74,8 @@ function RepaymentGraphs({ loan }: { loan: KivaLoan }) {
         {halfBack && (
           <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(halfBack.percent) })}:</span> <b>{date(halfBack.date, MONTH_FORMAT)}</b></div>
         )}
-        {threeQuartersBack && (
+        {/* A schedule that passes 50% and 75% in the same month (one payment) says it once. */}
+        {threeQuartersBack && threeQuartersBack.date.getTime() !== halfBack?.date.getTime() && (
           <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(threeQuartersBack.percent) })}:</span> <b>{date(threeQuartersBack.date, MONTH_FORMAT)}</b></div>
         )}
         {finalMonth && (
@@ -253,6 +254,11 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   const tags = loan.kls_tags ?? []
   const themes = loan.themes ?? []
   const descriptionText = loan.description?.texts?.en
+  // Counted from the last month the repayment chart draws once its months are here, so
+  // "Final Repayment In" and the chart always describe the same schedule; the catalog's
+  // count until then.
+  const lastMonth = loan.kl_repayments?.length ? loan.kl_repayments[loan.kl_repayments.length - 1] : null
+  const monthsLeft = lastMonth?.date ? monthsUntilMonth(lastMonth.date) : loan.kls_repaid_in
   const handleTranslate = async () => {
     if (!descriptionText || translating) return
     const ask = ++translationAsk.current
@@ -516,10 +522,10 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
                   </div>
                 )}
 
-                {loan.status === 'fundraising' && loan.kls_repaid_in != null && (
+                {loan.status === 'fundraising' && monthsLeft != null && (
                   <div>
                     <div className="detail-label">{t('final_repayment')}</div>
-                    <div>{t(pluralCategory(locale, loan.kls_repaid_in) === 'one' ? 'count_months_one' : 'count_months', { count: number(loan.kls_repaid_in) })}</div>
+                    <div>{t(pluralCategory(locale, monthsLeft) === 'one' ? 'count_months_one' : 'count_months', { count: number(monthsLeft) })}</div>
                   </div>
                 )}
 

@@ -1,6 +1,6 @@
 import { today } from '../../lib/dateUtils'
 import { percentWhere } from '../../lib/arrayUtils'
-import { repaymentSchedule, monthsUntil } from '../../../server/repaymentSchedule.mjs'
+import { repaymentFields, monthsUntil } from '../../../server/repaymentSchedule.mjs'
 import { read as readAge, ageFrom } from '../../../server/borrowerAge.mjs'
 import { reportProblem } from '../../lib/reportProblem'
 // Types used implicitly via the loan/partner objects passed to processing methods
@@ -37,6 +37,24 @@ export class LoanWithoutDetails extends Error {
 /** Tells the error collector, once for a batch, that loans were left out of it (src/lib/reportProblem.ts). */
 function reportLeftOut(error: unknown): void {
   reportProblem(`Loans left out of a batch: ${error instanceof Error ? error.message : String(error)}`)
+}
+
+/**
+ * A loan's schedule facts as the KivaLens server sends them (dates as ISO strings),
+ * made Dates again, with the months left to its final repayment counted from today.
+ * Each date is revived on its own: a schedule that never reaches 75% has no 75% date,
+ * and `new Date(null)` would make it 1970. Used for a loan in the catalog and for one
+ * whose details the loan page refreshed (kiva.ts fetchDescrAndRepayments).
+ */
+export function reviveRepaymentFacts<T extends object>(loan: T): T {
+  const l = loan as Record<string, unknown>
+  for (const key of ['kls_half_back', 'kls_75_back', 'kls_final_repayment']) {
+    if (typeof l[key] === 'string') l[key] = new Date(l[key] as string)
+  }
+  if (l.kls_final_repayment instanceof Date) l.kls_repaid_in = monthsUntil(l.kls_final_repayment)
+  // A schedule with no final repayment has no months left either; null would read as 0.
+  else if (l.kls_final_repayment === null) l.kls_repaid_in = undefined
+  return loan
 }
 
 export class ResultProcessors {
@@ -146,6 +164,9 @@ export class ResultProcessors {
     // came without its details: processLoans leaves it out, and the catalog asks
     // Kiva for it (Loans.loadFromKL).
     if (loan.kls && !loan.terms) throw new LoanWithoutDetails()
+    // A loan from the KivaLens server's batch, whose schedule facts the server worked
+    // out; every other loan here is Kiva's own answer. (kls is cleared further down.)
+    const fromKivaLensServer = loan.kls === true
 
     loan.kl_processed = new Date()
     loan.kl_name_arr = loan.name.toUpperCase().match(/(\w+)/g)
@@ -194,12 +215,8 @@ export class ResultProcessors {
       loan.kls = false
     }
 
-    // Parse date strings from kl api
-    if (typeof loan.kls_half_back === 'string') {
-      loan.kls_half_back = new Date(loan.kls_half_back)
-      loan.kls_75_back = new Date(loan.kls_75_back)
-      loan.kls_final_repayment = new Date(loan.kls_final_repayment)
-    }
+    // Dates from the KL api arrive as strings.
+    reviveRepaymentFacts(loan)
 
     if (loan.description.texts) {
       // Detail result - full processing
@@ -219,21 +236,12 @@ export class ResultProcessors {
       )
 
       // Months, milestones and the final repayment, the way the server works them
-      // out for its batch (server/repaymentSchedule.mjs).
-      const schedule = repaymentSchedule(loan.terms.scheduled_payments, loan.loan_amount)
-      loan.kl_repayments = schedule?.months ?? []
-      if (schedule) {
-        if (schedule.halfBack) {
-          loan.kls_half_back = schedule.halfBack
-          loan.kls_half_back_actual = schedule.halfBackPercent
-        }
-        if (schedule.seventyFiveBack) {
-          loan.kls_75_back = schedule.seventyFiveBack
-          loan.kls_75_back_actual = schedule.seventyFiveBackPercent
-        }
-        loan.kls_final_repayment = schedule.finalRepayment
-        loan.kls_repaid_in = monthsUntil(schedule.finalRepayment)
-      }
+      // out for its batch (server/repaymentSchedule.mjs), for Kiva's own answer, which
+      // states its whole schedule: no scheduled_payments means no schedule. A loan from
+      // the server's batch brings the facts the server worked out instead, and no
+      // payments: its months come with its details.
+      if (!fromKivaLensServer) Object.assign(loan, repaymentFields(loan.terms?.scheduled_payments, loan.loan_amount))
+      else loan.kl_repayments = []
 
       // Memory clean up: delete all non-english descriptions
       if (loan.description.languages) {

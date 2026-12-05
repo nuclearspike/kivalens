@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   MONTH_FORMAT,
+  kivaInstant,
   kivaMonth,
   monthLabel,
   monthWhenBack,
@@ -34,8 +35,29 @@ describe('kivaMonth', () => {
     }
   })
 
-  it('is NaN for a value that is not a date', () => {
-    expect(kivaMonth('not a date')).toBeNaN()
+  it('is NaN for a value that is not a date, a missing one included', () => {
+    for (const missing of ['not a date', null, undefined, '']) expect(kivaMonth(missing as string), String(missing)).toBeNaN()
+  })
+
+  it('is NaN for a written date that does not exist, rather than the date it rolls over to', () => {
+    for (const impossible of ['2027-13-01', '2027-02-31', '2027-00-10', '2027-02-01T24:00:00', '2027-02-01T99:99:99', '2027-02-29T08:00:00Z', '2027-02-29t08:00:00z']) {
+      expect(kivaMonth(impossible), impossible).toBeNaN()
+    }
+  })
+
+  it('reads a date written with a time zone as that instant', () => {
+    expect(kivaInstant('2027-02-28T08:00:00Z')).toBe(Date.UTC(2027, 1, 28, 8))
+    expect(kivaInstant('2027-04-01T07:00:00+00:00')).toBe(Date.UTC(2027, 3, 1, 7))
+    expect(kivaMonth('2027-04-01T00:00:00-07:00')).toBe(APR)
+  })
+
+  it('reads a date written without a time zone by its own digits, in any zone', () => {
+    for (const zone of ['Pacific/Honolulu', 'Asia/Tokyo', 'UTC']) {
+      process.env.TZ = zone
+      expect(kivaMonth('2027-04-01'), zone).toBe(APR)
+      expect(kivaMonth('2027-04-01T00:00:00'), zone).toBe(APR)
+      expect(kivaMonth(kivaInstant('2027-04-01')), zone).toBe(APR) // its instant reads the same month
+    }
   })
 })
 
@@ -81,6 +103,12 @@ describe('repaymentSchedule', () => {
     expect(s.months.map((m) => m.display)).toEqual(['Feb-2027', 'Mar-2027', 'Apr-2027'])
   })
 
+  it('leaves out a payment with no due date, rather than dating it 1970', () => {
+    const { amount, payments } = kiva()
+    const s = repaymentSchedule([{ due_date: null as unknown as string, amount: 5 }, ...payments], amount)!
+    expect(s.months.map((m) => m.display)).toEqual(['Feb-2027', 'Mar-2027', 'Apr-2027'])
+  })
+
   it('is null for a schedule without a due date', () => {
     expect(repaymentSchedule([], 100)).toBeNull()
     expect(repaymentSchedule(undefined, 100)).toBeNull()
@@ -108,7 +136,7 @@ describe('monthsUntil', () => {
     expect(monthsUntil(FINAL, new Date('2027-04-20T12:00:00Z'))).toBe(0)
   })
 
-  it('is never negative: a final repayment two months past counts 2', () => {
-    expect(monthsUntil(FINAL, new Date('2027-06-15T12:00:00Z'))).toBe(2)
+  it('is 0 for a final repayment already past, not the months since it', () => {
+    expect(monthsUntil(FINAL, new Date('2027-06-15T12:00:00Z'))).toBe(0)
   })
 })

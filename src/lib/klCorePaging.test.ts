@@ -331,11 +331,11 @@ describe('loansFilterable — warm start must not look like an empty result set'
  */
 describe('rehydrateWarmCache — filter straight from the cache, no waiting', () => {
   /** A state as it looks after hydrateFromCache: pages + partners, no live data. */
-  async function warmStartState() {
+  async function warmStartState(first: Record<string, unknown> = {}) {
     // partner_id matters: a loan with no partner is “Direct”, which the default
     // MFI-only filter hides — partnerless fixtures would look like a broken filter.
     globalThis.fetch = fakeKiva(() => [[
-      loan(1, { partner_id: 10, sector: 'Agriculture', location: { country_code: 'KE', country: 'Kenya' } }),
+      loan(1, { partner_id: 10, sector: 'Agriculture', location: { country_code: 'KE', country: 'Kenya' }, ...first }),
       loan(2, { partner_id: 10, sector: 'Retail', location: { country_code: 'PE', country: 'Peru' } }),
       loan(3, { partner_id: 10, sector: 'Retail', location: { country_code: 'KE', country: 'Kenya' } }),
     ]]) as unknown as typeof fetch
@@ -401,6 +401,22 @@ describe('rehydrateWarmCache — filter straight from the cache, no waiting', ()
     expect(l.status).toBe('fundraising')
     expect(Array.isArray(l.kl_name_arr)).toBe(true)
     expect(Array.isArray(l.kls_tags)).toBe(true)
+  })
+
+  it('counts the months left to a final repayment from the restart, not from when the snapshot was saved', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-05T06:30:00Z'), toFake: ['Date'] })
+    try {
+      // Loan 3283697's recorded schedule: its final repayment is due 1 April 2027.
+      const { terms } = recorded('kiva-loan-3283697.json').loans![0] as { terms: Record<string, unknown> }
+      const warm = await warmStartState({ terms })
+      vi.setSystemTime(new Date('2027-02-10T12:00:00Z')) // the snapshot is read back in February
+      rehydrateWarmCache(warm, silent)
+      const l = warm.allLoans.find((x: { id: number }) => x.id === 1) as Record<string, unknown>
+      expect(l.kls_final_repayment).toEqual(new Date('2027-04-01T07:00:00Z'))
+      expect(l.kls_repaid_in).toBe(2) // February to April, not the 4 it was in December
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('does NOT stamp kl_processed, or /api/since would replay the whole dataset', async () => {

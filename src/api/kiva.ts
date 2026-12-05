@@ -31,7 +31,7 @@ import { LOAN_DESCRIPTIONS_FILTER_DEPENDENCY, PORTFOLIO_BALANCER_FILTER_DEPENDEN
 import type { BalancerResult } from '../stores/criteriaStore'
 import type { BalancerSlice, FilterContext } from '../../server/loanFilter.mjs'
 import { setAPIOptions, getUrl, HttpStatusError } from './kivajs/kivaBase'
-import { ResultProcessors } from './kivajs/ResultProcessors'
+import { ResultProcessors, reviveRepaymentFacts } from './kivajs/ResultProcessors'
 import { req } from './kivajs/req'
 import { LoansSearch } from './kivajs/LoansSearch'
 import { LoanBatch } from './kivajs/LoanBatch'
@@ -195,6 +195,16 @@ function csvToPartnerScores(csv: string): Array<Record<string, string>> {
 // ---------------------------------------------------------------------------
 // Loans class
 // ---------------------------------------------------------------------------
+
+/**
+ * What searches read of a loan's schedule (the repaid-in range, the repayment sorts), as
+ * one string, to tell whether a refresh changed it. Not its months: a basket's first
+ * refresh brings every loan's months, and that alone moves nothing in a search.
+ */
+function scheduleKey(loan: KivaLoan): string {
+  const ms = (d: unknown) => (d instanceof Date ? d.getTime() : d == null ? '' : String(d))
+  return [loan.kls_repaid_in, ms(loan.kls_final_repayment), ms(loan.kls_half_back), loan.kls_half_back_actual, ms(loan.kls_75_back), loan.kls_75_back_actual].join('|')
+}
 
 export class Loans {
   // ---- State ----
@@ -375,16 +385,8 @@ export class Loans {
 
     this.setLender(baseOptions.kiva_lender_id)
 
-    // Recalculate repaid_in daily (field changes over time but isn't a function)
-    this.repaidInRecalcHandle = window.setInterval(() => {
-      for (const loan of this.loansFromKiva) {
-        if (loan.kls_final_repayment) {
-          loan.kls_repaid_in = monthsUntil(loan.kls_final_repayment)
-        } else {
-          loan.kls_repaid_in = 0
-        }
-      }
-    }, 6 * 60 * 60_000)
+    // Count the months left again every six hours: the count changes with the date.
+    this.repaidInRecalcHandle = window.setInterval(() => this.recountMonthsLeft(), 6 * 60 * 60_000)
 
     // ---- Partner loading ----
     const fetchPartnersFromKiva = async () => {
@@ -662,6 +664,22 @@ export class Loans {
     this.startGettingLoansHandle = window.setInterval(startGettingLoans, 10_000)
   }
 
+  /**
+   * Counts every loan's months left to its final repayment from today, and tells the page
+   * when a count changed: a new month moves loans in and out of a "repaid within N months"
+   * search. A loan without a schedule keeps no count: 0 would read as "repaid this month".
+   */
+  recountMonthsLeft(): void {
+    let changed = 0
+    for (const loan of this.loansFromKiva) {
+      if (!loan.kls_final_repayment) continue
+      const monthsLeft = monthsUntil(loan.kls_final_repayment)
+      if (monthsLeft !== loan.kls_repaid_in) changed++
+      loan.kls_repaid_in = monthsLeft
+    }
+    if (changed && !this.killed) this.notify({ background_updated: changed })
+  }
+
   // ---- GraphQL description + repayment fetch ----
 
   async fetchDescrAndRepayments(loans: KivaLoan | KivaLoan[]): Promise<void> {
@@ -678,6 +696,7 @@ export class Loans {
     const found = new Map((Array.isArray(data?.loans) ? data.loans : []).map(loan => [loan.id, loan]))
     const queue = [...loanArr]
     const failures: unknown[] = []
+    let schedulesChanged = 0
     await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
       // A killed catalog's workers take no further loan.
       while (queue.length && !this.killed) {
@@ -694,7 +713,9 @@ export class Loans {
           }
           if (detail.id !== existing.id || !['fundraising', 'funded', 'expired', 'unavailable'].includes(detail.status ?? ''))
             throw new Error('Unverified loan details')
-          this.mergeLoanAndNotify(existing, detail, undefined, true)
+          const before = scheduleKey(existing)
+          this.mergeLoanAndNotify(existing, reviveRepaymentFacts(detail), undefined, true)
+          if (scheduleKey(existing) !== before) schedulesChanged++
         } catch (error) {
           // An ID/timestamp-only recent-funding marker can still explain why a
           // loan closed, even if Kiva is temporarily unable to return its story.
@@ -706,7 +727,10 @@ export class Loans {
       }
     }))
     // A killed catalog checked nothing, so it announces nothing.
-    if (!Array.isArray(loans) && !this.killed) this.notify({ background_updated: loanArr.length })
+    // One loan's refresh always tells the page; a basket's only when a schedule it holds
+    // changed, which can move a loan in or out of a repayment search or along its sort.
+    if (!this.killed && (!Array.isArray(loans) || schedulesChanged))
+      this.notify({ background_updated: Array.isArray(loans) ? schedulesChanged : loanArr.length })
     if (failures.length) {
       // Reported here and rethrown, so its callers do not report it again.
       reportProblem(`Checking loan details with Kiva failed: ${reasonOf(failures[0])}`)
@@ -1347,10 +1371,13 @@ export class Loans {
       const batchInstance = new LoanBatch(loanIdArr)
       const loans = await batchInstance.start()
       const newLoans: KivaLoan[] = []
+      let schedulesChanged = 0
       for (const loan of loans as KivaLoan[]) {
         const existing = this.indexedLoans[loan.id]
         if (existing) {
+          const before = scheduleKey(existing)
           this.mergeLoanAndNotify(existing, loan)
+          if (scheduleKey(existing) !== before) schedulesChanged++
         } else {
           this.runningTotals.funded_amount += 25
           this.notify({ running_totals_change: this.runningTotals })
@@ -1360,6 +1387,8 @@ export class Loans {
       if (newLoans.length) {
         this.setKivaLoans(newLoans, false)
       }
+      // A changed schedule can move a loan in or out of a repayment search or along its sort.
+      if (schedulesChanged && !this.killed) this.notify({ background_updated: schedulesChanged })
     } catch (e) {
       this.fail('Refreshing loans from Kiva', e)
     }
