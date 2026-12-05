@@ -48,6 +48,8 @@ describe('a balancer list the MFI Only dialog may count with', () => {
     })
     await kl.loadBalancerData('country', 'all').catch(() => {})
     expect(kl.balancerSettled('country', 'all')).toBe(true)
+    expect(kl.balancerRefused('country', 'all')).toBe(true)
+    expect(kl.balancerRefused('sector', 'all')).toBe(false)
   })
 })
 

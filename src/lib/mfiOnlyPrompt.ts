@@ -67,6 +67,8 @@ interface LoanSource {
   balancerSettled?: (sliceBy: string, include: string) => boolean
   /** Loans.balancerExpiresAt: when a held list goes stale. */
   balancerExpiresAt?: (sliceBy: string, include: string) => number | null
+  /** Loans.balancerRefused: Kiva would not return the slice when last asked. */
+  balancerRefused?: (sliceBy: string, include: string) => boolean
 }
 
 /** The search yes would run: `current` in MFI Only, with what the yes also turns on. */
@@ -86,6 +88,20 @@ export function applyMfiOnly(current: Criteria, alsoPortfolio?: Criteria['portfo
     if (!(portfolio[key] as { enabled?: boolean } | undefined)?.enabled) portfolio[key] = value
   }
   return { ...current, partner: { ...current.partner, direct: 'mfi' }, portfolio: portfolio as Criteria['portfolio'] }
+}
+
+/**
+ * Whether yes turns on a balancer whose list Kiva refused when last asked. The dialog
+ * counts it as not applying, but turning it on reads it again (the Portfolio tab's row
+ * does), and if Kiva answers then, yes shows other results: no count can be stated.
+ */
+export function turnsOnRefusedBalancer(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): boolean {
+  const portfolio = current.portfolio as Record<string, { enabled?: boolean } | undefined>
+  return Object.entries(alsoPortfolio ?? {}).some(([key, value]) => {
+    if (!key.startsWith('pb_') || portfolio[key]?.enabled) return false
+    const include = (value as { allactive?: string } | undefined)?.allactive ?? 'all'
+    return kl.balancerRefused?.(key.slice(3), include) ?? false
+  })
 }
 
 /** The portfolio lists the search as it runs and the MFI Only search count with. */
@@ -157,7 +173,9 @@ export function countMfiOnlySwitch(
  * removes from the current results, and what MFI Only would return, so the lender
  * never has to subtract one count from another; then it asks. `counts` is null while
  * the counts cannot be settled: the dialog then says it is counting and states no
- * number, and the caller replaces the message once they settle.
+ * number, and the caller replaces the message once they settle. With `counting` false
+ * (no count is coming: the catalog failed, or yes would read a refused list again) it
+ * states no number and asks.
  *
  * "That would leave N" is said only when MFI Only shows exactly the current results
  * less the removed loans; "would show N MFI loans instead" when every current loan is

@@ -12,7 +12,7 @@ import zhHans from '../i18n/locales/zh-Hans'
 import { filterLoans } from '../../server/loanFilter.mjs'
 import { LENDER_LOANS_FILTER_DEPENDENCY } from './filterReadiness'
 import type { Criteria } from '../types'
-import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, nextBalancerExpiry, type MfiOnlySwitch } from './mfiOnlyPrompt'
+import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, nextBalancerExpiry, turnsOnRefusedBalancer, type MfiOnlySwitch } from './mfiOnlyPrompt'
 
 const CATALOGS: Record<Locale, Record<string, string>> = {
   en, de, es, fr, it: it_, ja, nl, 'pt-BR': ptBR, 'zh-Hans': zhHans,
@@ -343,6 +343,15 @@ describe('what yes does, and when an open dialog counts again', () => {
   const on = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
   const crit = (partner: Record<string, unknown>, portfolio: Record<string, unknown> = {}) =>
     ({ loan: { sector: 'Retail' }, partner, portfolio }) as Criteria
+
+  it('knows when yes would turn on a balancer whose list Kiva refused', () => {
+    const kl = { filter: () => [], balancerRefused: (slice: string, include: string) => slice === 'partner' && include === 'all' }
+    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: on })).toBe(true)
+    // Already on: yes turns nothing on, and the refused list counts as not applying, as it does now.
+    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'both' }, { pb_partner: on }), { pb_partner: on })).toBe(false)
+    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }), { pb_partner: { ...on, allactive: 'active' } })).toBe(false)
+    expect(turnsOnRefusedBalancer(kl, crit({ direct: 'direct' }))).toBe(false)
+  })
 
   it('switches to MFI Only and turns on what the question named, keeping the rest of the search', () => {
     expect(applyMfiOnly(crit({ direct: 'direct' }), { pb_partner: on })).toEqual(

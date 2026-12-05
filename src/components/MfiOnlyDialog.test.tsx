@@ -52,6 +52,8 @@ let filterPasses = 0
 let expiry: Record<string, number> = {}
 let failed = new Set<string>()
 let settledFor = Infinity
+// Slices Kiva refused when last asked.
+let refused = new Set<string>()
 // The catalog's own announcements (Loans.onNotify), which the open dialog listens to.
 let listeners: Array<(msg: Record<string, unknown>) => void> = []
 const announce = (msg: Record<string, unknown>) => listeners.forEach((l) => l(msg))
@@ -70,6 +72,8 @@ kiva.kl = {
     return failed.has(slice) || expiry[slice] == null || Date.now() < expiry[slice]
   },
   balancerExpiresAt: (slice: string) => expiry[slice] ?? null,
+  balancerRefused: (slice: string) => refused.has(slice),
+  catalogFailed: false,
   onNotify: (cb: (msg: Record<string, unknown>) => void) => {
     listeners.push(cb)
     return () => {
@@ -105,6 +109,8 @@ beforeEach(() => {
   expiry = {}
   failed = new Set()
   settledFor = Infinity
+  refused = new Set()
+  ;(kiva.kl as { catalogFailed: boolean }).catalogFailed = false
   ctx.loans = [...loans]
   listeners = []
   useCriteriaStore.getState().setCriteria(both)
@@ -328,17 +334,40 @@ describe('the open MFI Only dialog when the question settles or changes', () => 
 })
 
 describe('the open MFI Only dialog when it cannot go on', () => {
-  it('stops saying it is counting when the catalog fails to load, and still asks', async () => {
+  it('stops saying it is counting when the catalog fails to load, and still asks, opened again too', async () => {
     ready = false
     render(<Search />)
     fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
     fireEvent.click(greyedPartnerSection())
     await settle()
     expect(screen.getByText(/Counting what switching/)).toBeInTheDocument()
+    // Another step failing (partners, say) is not the catalog failing: still counting.
+    act(() => announce({ failed: new Error('HTTP 503') }))
+    await settle()
+    expect(screen.getByText(/Counting what switching/)).toBeInTheDocument()
+    // The catalog failing, as Loans records it.
+    ;(kiva.kl as { catalogFailed: boolean }).catalogFailed = true
     act(() => announce({ failed: new Error('HTTP 503') }))
     await settle()
     expect(screen.queryByText(/Counting what switching/)).not.toBeInTheDocument()
     expect(screen.getByText(/Your current search includes both MFI and Direct loans\.\s+Would you like to switch to MFI Only\?/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep MFI and Direct' }))
+    await settle()
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.queryByText(/Counting what switching/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Would you like to switch to MFI Only\?/)).toBeInTheDocument()
+  })
+
+  it('states no number when yes would turn on a balancer whose list Kiva refused, and still asks', async () => {
+    refused = new Set(['partner'])
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Your Portfolio' }))
+    fireEvent.click(screen.getByRole('button', { name: /Direct loans have no field partner/ }))
+    await settle()
+    expect(screen.queryByText(/Counting what switching|Switching to MFI Only would/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Your current search shows Direct loans only\.\s+Would you like to switch to MFI Only\?/)).toBeInTheDocument()
   })
 
   it('closes unanswered when the lender leaves the search, and changes nothing', async () => {

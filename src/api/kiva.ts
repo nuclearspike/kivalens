@@ -209,6 +209,8 @@ export class Loans {
   lenderLoans: Record<string, number[]> = {}
   allDescriptionsLoaded = false
   isReadyFlag = false
+  /** The catalog's first load failed and no catalog has arrived since: no count of it is coming. */
+  catalogFailed = false
   lenderLoansMessage = 'Lender ID not set'
   lenderLoansState: (typeof LenderLoansState)[keyof typeof LenderLoansState] = LenderLoansState.Unknown
   indexedLoans: Record<number, KivaLoan> = {}
@@ -366,7 +368,10 @@ export class Loans {
         await wait(1000)
         this.backgroundResync()
       })
-      .catch((e) => this.fail('Loading the catalog', e))
+      .catch((e) => {
+        this.catalogFailed = !this.isReadyFlag
+        this.fail('Loading the catalog', e)
+      })
 
     this.setLender(baseOptions.kiva_lender_id)
 
@@ -453,6 +458,7 @@ export class Loans {
           this.resolveLoansProcessed()
         }
       } catch (e) {
+        this.catalogFailed = !this.isReadyFlag
         this.fail('Loading the catalog from Kiva', e)
       }
     }
@@ -898,6 +904,7 @@ export class Loans {
     }
 
     this.isReadyFlag = true
+    this.catalogFailed = false
   }
 
   // ---- Teardown ----
@@ -1022,6 +1029,10 @@ export class Loans {
     this.readBalancerSoon(sliceBy, include)
     return false
   }
+
+  /** Kiva would not return this slice when last asked (until something reads it again). */
+  balancerRefused = (sliceBy: string, include: string): boolean =>
+    !!this.lenderId && this.balancerFailed.has(this.balancerKey(sliceBy, include))
 
   /** When the held copy of a slice goes stale (ms since the epoch), or null with none held. */
   balancerExpiresAt = (sliceBy: string, include: string): number | null => {
