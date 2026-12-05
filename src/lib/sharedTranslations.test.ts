@@ -300,6 +300,20 @@ describe("a loan's story, translated once for every reader", () => {
     expect(provider).not.toHaveBeenCalled()
   })
 
+  it('a loan already known closed uses none of the reader\'s allowance', async () => {
+    vi.stubEnv('TRANSLATE_MAX_NEW_PER_HOUR', '1')
+    try {
+      const store = memoryTranslations()
+      const server = await startServer(store)
+      await store.forget([FIRST], { closedForMs: 60_000 })
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 409 })
+      expect((await server.ask(SECOND, 'de')).status).toBe(200)
+      expect(provider).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.stubEnv('TRANSLATE_MAX_NEW_PER_HOUR', undefined as unknown as string)
+    }
+  })
+
   it('a closure recorded while the call was being admitted still stops it', async () => {
     const store = memoryTranslations()
     const budget = gate()

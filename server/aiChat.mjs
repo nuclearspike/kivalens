@@ -2115,10 +2115,12 @@ async function handleTranslate(state, request, waitUntil) {
       deadline: answerBy - STORE_MARGIN_MS,
       // Only the request about to make the call is asked, just before it: a waiting
       // request costs nothing. Each check fails closed (a store that cannot answer
-      // refuses). Closure is checked last, closest to the call: a closure recorded
-      // while the budget or the allowance was being read still stops it.
+      // refuses). Closure is checked before the allowance is counted, so a loan
+      // already closed uses none of it, and again last, closest to the call, so a
+      // closure recorded while the budget or the allowance was read still stops it.
       admit: async () => {
         if (answerBy - Date.now() < MODEL_MIN_MS + STORE_MARGIN_MS) throw new TranslationFailed('translate_failed', 'no time left in the request for the model')
+        if (await translationStore.isClosed(loanId)) throw new TranslationRefused(409, 'not_fundraising')
         if (await budgetSpent()) throw new TranslationRefused(429, 'budget_exceeded')
         if (await usedUp(who, 'new', TRANSLATE_NEW)) throw new TranslationRefused(429, 'rate_limited', retryLater(TRANSLATE_NEW))
         if (await translationStore.isClosed(loanId)) throw new TranslationRefused(409, 'not_fundraising')
