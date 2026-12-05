@@ -102,9 +102,16 @@ export function expectedShape(sliceBy: LendingBreakdown): BreakdownShape {
 /** Keeps a chart's shape for the next visit. Storage that cannot be written only costs that. */
 export function rememberShape(sliceBy: LendingBreakdown, shape: BreakdownShape): void {
   try {
-    const shapes = JSON.parse(localStorage.getItem(SHAPES_KEY) ?? '{}') as Record<string, unknown>
+    let shapes: Record<string, unknown> = {}
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(SHAPES_KEY) ?? '{}')
+      // Anything else under the key (unreadable, or not an object) is replaced, not kept forever.
+      if (stored && typeof stored === 'object' && !Array.isArray(stored)) shapes = stored as Record<string, unknown>
+    } catch {
+      // Unreadable: start again from this shape.
+    }
     localStorage.setItem(SHAPES_KEY, JSON.stringify({ ...shapes, [sliceBy]: shape }))
   } catch {
-    // Not remembered: the next visit holds the first-visit shape.
+    // Storage that cannot be written: the next visit holds the first-visit shape.
   }
 }

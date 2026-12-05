@@ -10,7 +10,7 @@ import { recorded, recordedResponse } from '../test/upstream'
 import { translate, translateData, type Locale } from '../i18n'
 import en from '../i18n/locales/en'
 import de from '../i18n/locales/de'
-import { BREAKDOWN_ROWS, DIRECT_PARTNER_ID, LENDING_BREAKDOWNS, lendingBreakdown } from './lendingBreakdown'
+import { BREAKDOWN_ROWS, DIRECT_PARTNER_ID, FIRST_SHAPES, LENDING_BREAKDOWNS, expectedShape, lendingBreakdown, rememberShape } from './lendingBreakdown'
 
 let kl: Loans
 let originalFetch: typeof globalThis.fetch
@@ -123,5 +123,24 @@ describe('a breakdown with more slices than a chart has bars', () => {
     expect(values).toEqual([...values].sort((a, b) => b - a))
     expect(values[0]).toBe(Math.max(...slices.map((s) => s.value)))
     expect(Math.min(...values)).toBeGreaterThanOrEqual([...slices.map((s) => s.value)].sort((a, b) => b - a)[BREAKDOWN_ROWS - 1])
+  })
+})
+
+describe('the shapes remembered for the next visit', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('are written afresh over anything unreadable stored under their key', () => {
+    for (const stored of ['not json', '[1,2]', 'null', '"text"']) {
+      localStorage.setItem('kl_your_lending_shapes', stored)
+      expect(expectedShape('gender')).toEqual(FIRST_SHAPES.gender)
+      rememberShape('gender', { rows: 2, cut: false })
+      expect(expectedShape('gender'), stored).toEqual({ rows: 2, cut: false })
+    }
+  })
+
+  it('keep the other charts’ shapes when one is written', () => {
+    rememberShape('region', { rows: 8, cut: false })
+    rememberShape('gender', { rows: 3, cut: false })
+    expect(expectedShape('region')).toEqual({ rows: 8, cut: false })
   })
 })

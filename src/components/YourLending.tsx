@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Row, Col, Card } from '../ui'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Text } from 'recharts'
 import type { ComponentProps } from 'react'
@@ -127,9 +127,13 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
   // Each chart draws as soon as its own figures arrive. Until then it holds the room
   // it will take (expectedShape), so the cards below do not move when it fills in.
   const pendingShape = breakdown || failed ? null : expectedShape(sliceBy)
+  // The chart is named by its card's title and described by its figures in words, which a
+  // screen reader also reads in place (the drawn bars carry their numbers only in a tooltip).
+  const headingId = useId()
+  const figuresId = useId()
   return (
     <Card>
-      <Card.Header>{label}</Card.Header>
+      <Card.Header id={headingId}>{label}</Card.Header>
       <Card.Body>
         {failed ? (
           <div className="text-muted">{t('couldnt_load_breakdown')}</div>
@@ -150,7 +154,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
         ) : (
           <div className="kl-breakdown">
             <ResponsiveContainer width="100%" height={chartHeight(breakdown.rows.length)}>
-              <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN}>
+              <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN} aria-labelledby={headingId} aria-describedby={figuresId}>
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="name" width={LABEL_WIDTH} tick={(props: ComponentProps<typeof BreakdownLabel>) => <BreakdownLabel {...props} fontSize={12} />} />
                 <Tooltip
@@ -162,6 +166,16 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
                 <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            <ul className="visually-hidden" id={figuresId}>
+              {breakdown.rows.map((row) => (
+                <li key={row.id}>
+                  {t('breakdown_figure', {
+                    name: row.name,
+                    figures: t('count_loans_percent_percent', { count: number(row.value), percent: percent(row.percent, 1) }),
+                  })}
+                </li>
+              ))}
+            </ul>
             {breakdown.sliceCount > breakdown.rows.length ? (
               <p className="kl-breakdown-note">{t('showing_top_of', { shown: number(breakdown.rows.length), count: number(breakdown.sliceCount) })}</p>
             ) : null}

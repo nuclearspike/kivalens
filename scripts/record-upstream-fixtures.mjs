@@ -26,7 +26,7 @@ const opt = (name, fallback) => { const i = process.argv.indexOf(name); return i
 // The maintainer's public lender page: lifetime figures for every slice, and an empty active portfolio (its loans have ended).
 const LENDER = opt('--lender', 'nuclearspike')
 const TEAM = opt('--team', '1')
-const ONLY = opt('--only', '').split(',').map((n) => n.trim()).filter(Boolean)
+const ONLY = process.argv.includes('--only') ? String(opt('--only', '') ?? '').split(',').map((n) => n.trim()).filter(Boolean) : []
 const wanted = (name) => ONLY.length === 0 || ONLY.includes(name)
 const recordedAt = new Date().toISOString()
 const written = []
@@ -42,6 +42,27 @@ const CASE_LOANS = [
   // 3283697: its repayment chart named each month one month early in the Americas (2026-12-04).
   3283697,
 ]
+
+// The Stats tab's breakdowns recorded whole (see below).
+const BREAKDOWN_SLICES = ['sector', 'country', 'activity', 'region', 'gender']
+
+// Every file a full run writes, so --only refuses a name it would never record rather than
+// reporting success with nothing refreshed.
+const KNOWN = [
+  'kiva-supergraph-partner-all.json',
+  'kiva-supergraph-country-active-empty.json',
+  ...BREAKDOWN_SLICES.map((sliceBy) => `kiva-supergraph-${sliceBy}-all.json`),
+  'kiva-graphdata-team.json',
+  'kiva-search-page.json',
+  'kiva-loan-details.json',
+  ...CASE_LOANS.map((id) => `kiva-loan-${id}.json`),
+  'google-sheet-export.json',
+]
+if (process.argv.includes('--only')) {
+  if (!ONLY.length) throw new Error('--only needs the names of the files to record, separated by commas')
+  const unknown = ONLY.filter((name) => !KNOWN.includes(name))
+  if (unknown.length) throw new Error(`--only names files this script does not record: ${unknown.join(', ')} (it records ${KNOWN.join(', ')})`)
+}
 
 async function recordLoan(id) {
   const [loan] = await fetchDetailBatch([id])
@@ -82,7 +103,7 @@ await kivaAjax('kiva-supergraph-country-active-empty.json', `ajax/getSuperGraphD
 // Whole answers for the Stats tab's breakdowns: every sector, country and activity (more than a chart shows), and
 // region and gender, whose names and buckets are Kiva's own (gender's "unspecified" is a group with as many women
 // as men).
-for (const sliceBy of ['sector', 'country', 'activity', 'region', 'gender']) {
+for (const sliceBy of BREAKDOWN_SLICES) {
   await kivaAjax(`kiva-supergraph-${sliceBy}-all.json`, `ajax/getSuperGraphData?sliceBy=${sliceBy}&include=all&measure=count&subject_id=${LENDER}&type=lender&granularity=cumulative`)
 }
 await kivaAjax('kiva-graphdata-team.json', `ajax/getGraphData?graphName=team_loan_count&id=${encodeURIComponent(TEAM)}`, (body) => {

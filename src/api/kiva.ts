@@ -258,6 +258,9 @@ export class Loans {
   // reads, and so does a paged read of Kiva already under way (the catalog's search, a lender's
   // loans): those classes have no way to be stopped.
   private killed = false
+  // Set once init() starts. A catalog made before that (getKivaLoans before the app's startup
+  // effect) is the one startup replaces, and the portfolio reads made through it are kept.
+  private initStarted = false
   // Each read of a lender's own loans, so one that finishes after another lender ID was set is
   // dropped instead of being taken for the new lender's.
   private lenderRead = 0
@@ -346,6 +349,7 @@ export class Loans {
     getOptions: () => Record<string, any>,
     apiOptions?: Record<string, any>,
   ): Promise<void> {
+    this.initStarted = true
     if (apiOptions) setAPIOptions(apiOptions)
     crit = { ...crit }
     this.getOptions = getOptions
@@ -1084,7 +1088,8 @@ export class Loans {
     const pending = this.balancerLoads.get(key)
     if (pending) return pending
 
-    const dependency = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:${sliceBy}:${include}`
+    // Per lender: one lender's read finishing must not end another's wait.
+    const dependency = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:${lenderId}:${sliceBy}:${include}`
     this.notify({ filter_dependency_event: { key: dependency, state: 'started' } })
     const load = this.fetchSuperGraphData({
       sliceBy,
@@ -1133,6 +1138,50 @@ export class Loans {
       })
     this.balancerLoads.set(key, load)
     return load
+  }
+
+  /**
+   * Takes over the portfolio figures `from` holds or is reading. createKivaLoans hands them on
+   * from the catalog a page made before the app's startup effect (Stats reads in its own
+   * effects, which run first): without this the search read the same slices again, and a read
+   * that failed the second time left the search saying Kiva did not return what Stats showed.
+   * Figures are kept per lender, so another lender's are never taken for this one's.
+   */
+  adoptBalancerReads(from: Loans): void {
+    for (const [key, held] of from.balancerData) if (!this.balancerData.has(key)) this.balancerData.set(key, held)
+    for (const key of from.balancerFailed) if (!this.balancerData.has(key)) this.balancerFailed.add(key)
+    for (const [key, load] of from.balancerLoads) {
+      if (this.balancerData.has(key) || this.balancerLoads.has(key)) continue
+      const [lenderId, sliceBy, include] = key.split('|')
+      // The read already reports its own failure (loadBalancerData); this only keeps the books.
+      const adopted = load
+        .then((value) => {
+          this.balancerData.set(key, { at: Date.now(), value })
+          this.balancerFailed.delete(key)
+          return value
+        })
+        .catch((e) => {
+          this.balancerFailed.add(key)
+          throw e
+        })
+        .finally(() => {
+          this.balancerLoads.delete(key)
+          if (lenderId === this.lenderId && !this.killed) {
+            this.notify({ balancer_data_event: { sliceBy, include, failed: this.balancerFailed.has(key) } })
+          }
+        })
+      adopted.catch(() => {})
+      this.balancerLoads.set(key, adopted)
+    }
+  }
+
+  /** Whether init() has started: until then this is a catalog the app's startup will replace. */
+  hasStarted(): boolean {
+    return this.initStarted
+  }
+
+  isKilled(): boolean {
+    return this.killed
   }
 
   /**
@@ -1559,10 +1608,12 @@ export function getKivaLoans(): Loans {
 }
 
 export function createKivaLoans(updateInterval?: number): Loans {
-  if (_instance) {
-    _instance.kill()
-  }
+  const previous = _instance
   _instance = new Loans(updateInterval)
+  // A catalog made before startup (a page's own effects run before the app's) and never
+  // started hands on the lender's portfolio figures it read; a running one hands on nothing.
+  if (previous && !previous.isKilled() && !previous.hasStarted()) _instance.adoptBalancerReads(previous)
+  previous?.kill()
   exposeForDebugging(_instance)
   return _instance
 }

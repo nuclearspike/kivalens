@@ -391,3 +391,94 @@ describe('a chart on its way', () => {
     expect(second.before).toEqual(second.after)
   })
 })
+
+describe('each chart draws on its own answer', () => {
+  let originalFetch: typeof globalThis.fetch
+  beforeEach(() => {
+    originalFetch = globalThis.fetch
+  })
+  afterEach(() => {
+    cleanup()
+    globalThis.fetch = originalFetch
+    getKivaLoans().kill()
+  })
+
+  it('in whatever order the answers come, none waiting for another', async () => {
+    createKivaLoans()
+    const answers = new Map<string, ReturnType<typeof deferred<Response>>>()
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const sliceBy = new URL(String(input)).searchParams.get('sliceBy')!
+      const answer = deferred<Response>()
+      answers.set(sliceBy, answer)
+      return answer.promise
+    }) as unknown as typeof fetch
+    useCriteriaStore.setState({ fetchBalancerData: storeFetchBalancerData })
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+    const { container } = render(<YourLending />)
+    await settle()
+    const order = ['gender', 'partner', 'sector', 'region', 'activity', 'country']
+    const drawn = () => cardStates(container).filter(([, state]) => state === 'chart').map(([title]) => title)
+    const titles: Record<string, string> = { sector: en.by_sector, country: en.by_country, activity: en.by_activity, region: en.by_region, gender: en.by_gender, partner: en.by_field_partner }
+    expect(drawn()).toEqual([])
+    for (const [i, sliceBy] of order.entries()) {
+      await act(async () => {
+        answers.get(sliceBy)!.resolve(recordedResponse(`kiva-supergraph-${sliceBy}-all.json`))
+      })
+      await settle()
+      expect(new Set(drawn())).toEqual(new Set(order.slice(0, i + 1).map((s) => titles[s])))
+    }
+  })
+})
+
+describe('a chart’s figures in words', () => {
+  afterEach(cleanup)
+
+  it('lists each bar’s name, count and share, for a screen reader, and labels the chart with its title', async () => {
+    const kl = createKivaLoans()
+    kl.lenderId = 'examplelender'
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => recordedResponse('kiva-supergraph-gender-all.json')) as unknown as typeof fetch
+    const result = await kl.loadBalancerData('gender', 'all')
+    globalThis.fetch = originalFetch
+    kl.kill()
+    useCriteriaStore.setState({ fetchBalancerData: vi.fn(async () => result) } as never)
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+    const { container } = render(<SliceChart sliceBy="gender" label={en.by_gender} />)
+    await settle()
+    const list = container.querySelector('ul.visually-hidden')!
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'Female: 3,021 loans (77.5%)',
+      'Male: 850 loans (21.8%)',
+      'Unspecified: 26 loans (0.7%)',
+    ])
+    const heading = container.querySelector('.card-header')!
+    expect(heading.id).toBeTruthy()
+    expect(list.id).toBeTruthy()
+  })
+})
+
+describe('Kiva’s answer for a slice with no loans', () => {
+  afterEach(cleanup)
+
+  it('reads as no data, which it is, and is not reported as a failure', async () => {
+    const reported: string[] = []
+    vi.stubGlobal('reportError', (e: unknown) => reported.push((e as Error).message))
+    const originalFetch = globalThis.fetch
+    try {
+      const kl = createKivaLoans()
+      kl.lenderId = 'examplelender'
+      globalThis.fetch = vi.fn(async () => recordedResponse('kiva-supergraph-country-active-empty.json')) as unknown as typeof fetch
+      const result = await kl.loadBalancerData('country', 'active')
+      kl.kill()
+      useCriteriaStore.setState({ fetchBalancerData: vi.fn(async () => result) } as never)
+      useUtilsStore.setState({ lenderId: 'examplelender' })
+      render(<SliceChart sliceBy="country" label={en.by_country} />)
+      await settle()
+      expect(screen.getByText(en.no_data)).toBeInTheDocument()
+      expect(reported).toEqual([])
+    } finally {
+      globalThis.fetch = originalFetch
+      vi.unstubAllGlobals()
+    }
+  })
+})

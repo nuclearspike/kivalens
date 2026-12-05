@@ -176,7 +176,7 @@ export function useKivaLensInit() {
         store.filterLoans()
       }
 
-      if (msg.balancer_data_event) applyBalancerData(kl)
+      if (msg.balancer_data_event) applyBalancerData(kl, msg.balancer_data_event)
     })
 
     // If the singleton already has data (strict-mode re-mount race), sync now

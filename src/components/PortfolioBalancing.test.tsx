@@ -55,8 +55,8 @@ describe('the lender’s portfolio distribution: one copy, read on demand', () =
       { id: '2', name: 'Kenya', value: 6, percent: 60 },
       { id: '5', name: 'Uganda', value: 4, percent: 40 },
     ])
-    expect(events).toContainEqual({ filter_dependency_event: { key: 'portfolio-balancer:read:country:all', state: 'started' } })
-    expect(events).toContainEqual({ filter_dependency_event: { key: 'portfolio-balancer:read:country:all', state: 'done' } })
+    expect(events).toContainEqual({ filter_dependency_event: { key: 'portfolio-balancer:read:a:country:all', state: 'started' } })
+    expect(events).toContainEqual({ filter_dependency_event: { key: 'portfolio-balancer:read:a:country:all', state: 'done' } })
     expect(events).toContainEqual({ balancer_data_event: { sliceBy: 'country', include: 'all', failed: false } })
   })
 
@@ -313,7 +313,7 @@ describe('a search that arrives without its balancer list', () => {
 
   it('is wired into the app: the search is filtered again when the portfolio arrives', () => {
     const init = readFileSync(path.join(process.cwd(), 'src/lib/useKivaLensInit.ts'), 'utf8')
-    expect(init).toMatch(/if \(msg\.balancer_data_event\) applyBalancerData\(kl\)/)
+    expect(init).toMatch(/if \(msg\.balancer_data_event\) applyBalancerData\(kl, msg\.balancer_data_event\)/)
     const search = readFileSync(path.join(process.cwd(), 'src/components/Search.tsx'), 'utf8')
     expect(search).toContain('<BalancingNote />')
   })
