@@ -49,6 +49,7 @@ import {
   type BasketRepaymentMonth,
   type BasketRepaymentSeries,
 } from '../lib/basketRepayments'
+import { MONTH_FORMAT } from '../../server/repaymentSchedule.mjs'
 
 // ---------------------------------------------------------------------------
 // BasketRepaymentChart - combined repayment forecast across all basket items
@@ -141,8 +142,9 @@ function BasketRepaymentChart({
     createPointerStore<HoveredBand>((a, b) => a.key === b.key && a.month === b.month && a.amount === b.amount),
   )
 
+  // A repayment month is 00:00 UTC on its first day, shown in UTC (server/repaymentSchedule.mjs).
   const formatMonth = useCallback(
-    (when: number) => date(when, { month: 'short', year: 'numeric' }),
+    (when: number) => date(when, MONTH_FORMAT),
     [date],
   )
   const { months: data, series, skippedCount } = useMemo(

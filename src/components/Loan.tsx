@@ -21,6 +21,8 @@ import { humanize } from '../lib/utils'
 import { useI18n } from '../i18n'
 import { useMountedRef } from '../lib/useMountedRef'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
+import { MONTH_FORMAT, monthWhenBack } from '../../server/repaymentSchedule.mjs'
+import { pluralCategory } from '../lib/pluralCategory'
 
 // ---------------------------------------------------------------------------
 // RepaymentGraphs sub-component
@@ -38,19 +40,29 @@ interface RepaymentChartDatum {
 
 function RepaymentGraphs({ loan }: { loan: KivaLoan }) {
   const { t, data: dataLabel, date, currency, percent } = useI18n()
-  const data: RepaymentChartDatum[] = useMemo(() => {
-    if (!loan.kl_repayments?.length) return []
-    const maxAmount = Math.max(...loan.kl_repayments.map((p) => p.amount), 1)
-    return loan.kl_repayments.map((p) => ({
-      label: p.date ? date(p.date, { month: 'short', year: 'numeric' }) : p.display,
-      amount: p.amount,
-      amountPct: (p.amount * 100) / maxAmount,
-      percent: p.percent ?? 0,
-    }))
+  // The lines above the chart are read from the months the chart draws, so the two
+  // always describe the same schedule. A month is 00:00 UTC on its first day and is
+  // shown in UTC (MONTH_FORMAT); in the reader's own zone it is the month before
+  // everywhere west of Greenwich (server/repaymentSchedule.mjs).
+  const { data, halfBack, threeQuartersBack, finalMonth } = useMemo(() => {
+    const months = loan.kl_repayments ?? []
+    const maxAmount = Math.max(...months.map((p) => p.amount), 1)
+    return {
+      data: months.map((p): RepaymentChartDatum => ({
+        label: p.date ? date(p.date, MONTH_FORMAT) : p.display,
+        amount: p.amount,
+        amountPct: (p.amount * 100) / maxAmount,
+        percent: p.percent ?? 0,
+      })),
+      halfBack: monthWhenBack(months, 50),
+      threeQuartersBack: monthWhenBack(months, 75),
+      finalMonth: months.length ? months[months.length - 1] : null,
+    }
   }, [loan.kl_repayments, date])
 
   if (!data.length) return null
   const chartHeight = Math.max(300, Math.min(data.length * 25, 600))
+  const monthOf = (m: { date: Date | string; display: string }) => (m.date ? date(m.date, MONTH_FORMAT) : m.display)
 
   return (
     <div style={{ marginTop: 8 }}>
@@ -59,14 +71,14 @@ function RepaymentGraphs({ loan }: { loan: KivaLoan }) {
         {loan.terms.repayment_interval && (
           <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('interval')}:</span> <b>{dataLabel(loan.terms.repayment_interval)}</b></div>
         )}
-        {loan.kls_half_back && loan.kls_half_back_actual != null && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(loan.kls_half_back_actual) })}:</span> <b>{date(loan.kls_half_back, { month: 'short', year: 'numeric' })}</b></div>
+        {halfBack && (
+          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(halfBack.percent) })}:</span> <b>{date(halfBack.date, MONTH_FORMAT)}</b></div>
         )}
-        {loan.kls_75_back && loan.kls_75_back_actual != null && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(loan.kls_75_back_actual) })}:</span> <b>{date(loan.kls_75_back, { month: 'short', year: 'numeric' })}</b></div>
+        {threeQuartersBack && (
+          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(threeQuartersBack.percent) })}:</span> <b>{date(threeQuartersBack.date, MONTH_FORMAT)}</b></div>
         )}
-        {loan.kls_final_repayment && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('final')}:</span> <b>{date(loan.kls_final_repayment, { month: 'short', year: 'numeric' })}</b></div>
+        {finalMonth && (
+          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('final')}:</span> <b>{monthOf(finalMonth)}</b></div>
         )}
       </div>
 
@@ -507,7 +519,7 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
                 {loan.status === 'fundraising' && loan.kls_repaid_in != null && (
                   <div>
                     <div className="detail-label">{t('final_repayment')}</div>
-                    <div>{t('count_months', { count: number(loan.kls_repaid_in, 1) })}</div>
+                    <div>{t(pluralCategory(locale, loan.kls_repaid_in) === 'one' ? 'count_months_one' : 'count_months', { count: number(loan.kls_repaid_in) })}</div>
                   </div>
                 )}
 

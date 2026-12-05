@@ -1,0 +1,333 @@
+{
+  "recordedAt": "2026-12-05T06:38:45.728Z",
+  "source": "https://api.kivaws.org/v1/loans/3283697.json",
+  "how": "the server's fetchDetailBatch for this one loan; body only",
+  "loans": [
+    {
+      "id": 3283697,
+      "name": "Mujeres Valientes Group",
+      "description": {
+        "languages": [
+          "es",
+          "en"
+        ],
+        "texts": {
+          "es": "El comité Mujeres Valientes reúne a mujeres trabajadoras que se apoyan mutuamente con el objetivo de mejorar sus condiciones de vida. Con esfuerzo y solidaridad, participan activamente en el programa de comités, demostrando compromiso y deseos de superación.\n\nEntre ellas se encuentra la señora Maria Liliana, quien se dedica a la elaboración y venta de remedios naturales para mate. Con dedicación ha logrado sostener su emprendimiento y, en esta ocasión, solicita el crédito para la compra de especias y envoltorios, lo que le permitirá fortalecer su negocio, mejorar sus ingresos y continuar progresando.",
+          "en": "The Mujeres Valientes committee brings together working women who support one another with the goal of improving their living conditions. Through effort and solidarity, they actively participate in the committee program, demonstrating both commitment and a desire to get ahead.\n\nAmong them is Maria Liliana, who prepares and sells natural herbal blends for *mate*. Through her dedication, she has managed to sustain her small business; she is now seeking a loan to purchase spices and packaging materials, which will allow her to strengthen her enterprise, increase her income, and continue making progress."
+        }
+      },
+      "status": "fundraising",
+      "funded_amount": 5100,
+      "basket_amount": 25,
+      "image": {
+        "id": 6404629,
+        "template_id": 1
+      },
+      "activity": "Natural Medicines",
+      "sector": "Health",
+      "themes": [
+        "Vulnerable Groups"
+      ],
+      "use": "to purchase of spices and packaging materials for the preparation and sale of natural remedies for making mate.",
+      "location": {
+        "country_code": "PY",
+        "country": "Paraguay",
+        "town": "Caacupe",
+        "geo": {
+          "level": "town",
+          "pairs": "-25.383333 -57.15",
+          "type": "point"
+        }
+      },
+      "partner_id": 58,
+      "posted_date": "2026-12-04T21:58:58Z",
+      "planned_expiration_date": "2027-01-18T21:58:58Z",
+      "loan_amount": 9400,
+      "lender_count": 5,
+      "bonus_credit_eligibility": true,
+      "tags": [
+        {
+          "name": "#Woman-Owned Business",
+          "id": "6"
+        },
+        {
+          "name": "#Unique",
+          "id": "22"
+        },
+        {
+          "name": "#Health and Sanitation",
+          "id": "27"
+        }
+      ],
+      "borrowers": [
+        {
+          "first_name": "Maria Liliana",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Norma",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Carmen Marisol",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Alma Maria",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Analia",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Claudia Magdalena",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Elida",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Liz Noelia",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Lidia  Ignacia",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Yamila Belen",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Eugenia",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Rose Marie",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Liz Araceli",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Nancy Lorena",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Luz Marina",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Liz Karina",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Magdalena",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Lizzie Raquel",
+          "last_name": "",
+          "gender": "F",
+          "pictured": true
+        },
+        {
+          "first_name": "Mirta",
+          "last_name": "",
+          "gender": "F",
+          "pictured": false
+        }
+      ],
+      "terms": {
+        "disbursal_date": "2026-10-27T07:00:00Z",
+        "disbursal_currency": "PYG",
+        "disbursal_amount": 60260650,
+        "repayment_interval": "Monthly",
+        "repayment_term": 6,
+        "loan_amount": 9400,
+        "local_payments": [
+          {
+            "due_date": "2026-11-03T08:00:00Z",
+            "amount": 3638218
+          },
+          {
+            "due_date": "2026-11-10T08:00:00Z",
+            "amount": 3654929
+          },
+          {
+            "due_date": "2026-11-17T08:00:00Z",
+            "amount": 3671716
+          },
+          {
+            "due_date": "2026-11-24T08:00:00Z",
+            "amount": 3688580
+          },
+          {
+            "due_date": "2026-12-01T08:00:00Z",
+            "amount": 3705523
+          },
+          {
+            "due_date": "2026-12-08T08:00:00Z",
+            "amount": 3722543
+          },
+          {
+            "due_date": "2026-12-15T08:00:00Z",
+            "amount": 3739640
+          },
+          {
+            "due_date": "2026-12-22T08:00:00Z",
+            "amount": 3756817
+          },
+          {
+            "due_date": "2026-12-29T08:00:00Z",
+            "amount": 3774073
+          },
+          {
+            "due_date": "2027-01-05T08:00:00Z",
+            "amount": 3791407
+          },
+          {
+            "due_date": "2027-01-12T08:00:00Z",
+            "amount": 3808821
+          },
+          {
+            "due_date": "2027-01-19T08:00:00Z",
+            "amount": 3826316
+          },
+          {
+            "due_date": "2027-01-26T08:00:00Z",
+            "amount": 3843890
+          },
+          {
+            "due_date": "2027-02-02T08:00:00Z",
+            "amount": 3861546
+          },
+          {
+            "due_date": "2027-02-09T08:00:00Z",
+            "amount": 3879283
+          },
+          {
+            "due_date": "2027-02-16T08:00:00Z",
+            "amount": 3897348
+          }
+        ],
+        "scheduled_payments": [
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 567.52
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 570.13
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 572.75
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 575.38
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 578.02
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 580.68
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 583.34
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 586.02
+          },
+          {
+            "due_date": "2027-02-01T08:00:00Z",
+            "amount": 588.71
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 591.42
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 594.13
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 596.86
+          },
+          {
+            "due_date": "2027-03-01T08:00:00Z",
+            "amount": 599.61
+          },
+          {
+            "due_date": "2027-04-01T07:00:00Z",
+            "amount": 602.36
+          },
+          {
+            "due_date": "2027-04-01T07:00:00Z",
+            "amount": 605.13
+          },
+          {
+            "due_date": "2027-04-01T07:00:00Z",
+            "amount": 607.94
+          }
+        ],
+        "loss_liability": {
+          "nonpayment": "lender",
+          "currency_exchange": "lender",
+          "currency_exchange_coverage_rate": "0"
+        }
+      },
+      "payments": [],
+      "journal_totals": {
+        "entries": 0,
+        "bulkEntries": 0
+      },
+      "translator": {
+        "byline": "Ellen Wuertz"
+      }
+    }
+  ]
+}

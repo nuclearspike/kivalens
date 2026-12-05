@@ -80,8 +80,11 @@ export interface ScheduledPayment {
   amount: number
 }
 
+/** One month of a loan's repayment schedule (server/repaymentSchedule.mjs). */
 export interface Repayment {
+  /** 00:00 UTC on the month's first day; show it with MONTH_FORMAT, which formats in UTC. */
   date: Date
+  /** 'Feb-2027'. */
   display: string
   amount: number
   percent?: number

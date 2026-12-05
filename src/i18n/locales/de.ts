@@ -423,6 +423,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': '{count} Kredite wurden nach dem Bezahlen aus Ihrem Warenkorb entfernt.',
   'count_matching_loans': '{count} passende Kredite',
   'count_months': '{count} Monate',
+  'count_months_one': '{count} Monat',
   'count_percent_percent_female': '{count} ({percent}% weiblich)',
   'count_stars': '{count} Sterne',
   'countries': 'Länder',

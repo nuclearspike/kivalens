@@ -31,6 +31,7 @@ import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLi
 import { criteriaFromParams } from './criteriaUrl.mjs'
 import { DEFAULT_FEED_NAME } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
+import { repaymentSchedule, monthsUntil } from './repaymentSchedule.mjs'
 import { lastAgeAnswers, resolveAmbiguousAges } from './borrowerAgeAI.mjs'
 
 // ---------------------------------------------------------------------------
@@ -65,11 +66,6 @@ const DETAIL_RETRIES_PER_REFRESH = 8
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Whole months between today and a date, whichever comes first: how long until a loan is repaid. */
-function monthsFromNow(date) {
-  const today = new Date()
-  return Math.abs((date.getFullYear() - today.getFullYear()) * 12 + (date.getMonth() - today.getMonth()))
-}
-
 // Resident set size + live heap in MB — for diagnosing the dyno's R14 memory
 // pressure (RSS is what Heroku's 512MB quota measures; heapUsed is live JS).
 const memMB = () => Math.round(process.memoryUsage().rss / 1048576)
@@ -191,7 +187,7 @@ export function carryOver(previous, listed) {
   loan.kl_disbursal_in_days = loan.terms.disbursal_date
     ? (new Date(loan.terms.disbursal_date).getTime() - now) / DAY_MS
     : 0
-  if (loan.kls_final_repayment) loan.kls_repaid_in = monthsFromNow(new Date(loan.kls_final_repayment))
+  if (loan.kls_final_repayment) loan.kls_repaid_in = monthsUntil(loan.kls_final_repayment, now)
 
   return { loan, keywords: { id: loan.id, t: loan.kls_use_or_descr_arr || [] } }
 }
@@ -526,62 +522,20 @@ export function processLoan(raw) {
   // as the borrower's.
   loan.kls_age = ageFrom(readAge(descrText, loan.name, loan.posted_date))
 
-  loan.kl_repayments = []
-  const schedPayments = loan.terms?.scheduled_payments
-  if (schedPayments && schedPayments.length) {
-    const grouped = {}
-    for (const p of schedPayments) {
-      const d = new Date(p.due_date)
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-      if (!grouped[key]) grouped[key] = { date: d, amount: 0 }
-      grouped[key].amount += p.amount
+  // Months, milestones and the final repayment: server/repaymentSchedule.mjs, shared with the browser.
+  const schedule = repaymentSchedule(loan.terms?.scheduled_payments, loan.loan_amount)
+  loan.kl_repayments = schedule?.months ?? []
+  if (schedule) {
+    if (schedule.halfBack) {
+      loan.kls_half_back = schedule.halfBack
+      loan.kls_half_back_actual = schedule.halfBackPercent
     }
-    const repayments = Object.values(grouped).sort((a, b) => a.date.getTime() - b.date.getTime())
-
-    if (repayments.length > 0) {
-      const filled = []
-      const startDate = new Date(Math.min(new Date().getTime(), repayments[0].date.getTime()))
-      let cur = new Date(startDate.getFullYear(), startDate.getMonth(), 1)
-      const lastDate = repayments[repayments.length - 1].date
-
-      while (cur <= lastDate) {
-        const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`
-        const existing = grouped[key]
-        filled.push({ date: new Date(cur), amount: existing?.amount ?? 0 })
-        cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1)
-      }
-
-      const trimmed = filled.slice(filled.findIndex((r) => r.amount > 0))
-
-      let runningTotal = 0
-      const amount50 = loan.loan_amount * 0.5
-      const amount75 = loan.loan_amount * 0.75
-
-      for (const r of trimmed) {
-        runningTotal += r.amount
-        const percent = (runningTotal * 100) / loan.loan_amount
-
-        if (!loan.kls_half_back && runningTotal >= amount50) {
-          loan.kls_half_back = r.date
-          loan.kls_half_back_actual = parseFloat(percent.toFixed(2))
-        }
-        if (!loan.kls_75_back && runningTotal >= amount75) {
-          loan.kls_75_back = r.date
-          loan.kls_75_back_actual = parseFloat(percent.toFixed(2))
-        }
-
-        loan.kl_repayments.push({
-          date: r.date,
-          // 'MMM-yyyy' with a dash, matching the client-side ResultProcessors format
-          display: `${r.date.toLocaleDateString('en-US', { month: 'short' })}-${r.date.getFullYear()}`,
-          amount: r.amount,
-          percent,
-        })
-      }
-
-      loan.kls_final_repayment = new Date(schedPayments[schedPayments.length - 1].due_date)
-      loan.kls_repaid_in = loan.kls_final_repayment ? monthsFromNow(loan.kls_final_repayment) : 0
+    if (schedule.seventyFiveBack) {
+      loan.kls_75_back = schedule.seventyFiveBack
+      loan.kls_75_back_actual = schedule.seventyFiveBackPercent
     }
+    loan.kls_final_repayment = schedule.finalRepayment
+    loan.kls_repaid_in = monthsUntil(schedule.finalRepayment, now)
   }
 
   loan.kl_planned_expiration_date = new Date(loan.planned_expiration_date)

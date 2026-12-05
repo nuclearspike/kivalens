@@ -423,6 +423,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': '结账后已从您的购物篮中移除 {count} 笔贷款。',
   'count_matching_loans': '{count} 笔匹配的贷款',
   'count_months': '{count} 个月',
+  'count_months_one': '{count} 个月',
   'count_percent_percent_female': '{count}（女性占 {percent}%）',
   'count_stars': '{count} 星',
   'countries': '国家',

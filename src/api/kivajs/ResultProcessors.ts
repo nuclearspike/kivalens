@@ -1,5 +1,6 @@
-import { formatDate, today, startOfNextMonth, clearTime, monthsBetween } from '../../lib/dateUtils'
-import { groupBy, percentWhere } from '../../lib/arrayUtils'
+import { today } from '../../lib/dateUtils'
+import { percentWhere } from '../../lib/arrayUtils'
+import { repaymentSchedule, monthsUntil } from '../../../server/repaymentSchedule.mjs'
 import { read as readAge, ageFrom } from '../../../server/borrowerAge.mjs'
 import { reportProblem } from '../../lib/reportProblem'
 // Types used implicitly via the loan/partner objects passed to processing methods
@@ -217,114 +218,22 @@ export class ResultProcessors {
         (b: any) => b.gender === 'F'
       )
 
-      // REPAYMENT STUFF: START
-      const amount50 = loan.loan_amount * 0.5
-      const amount75 = loan.loan_amount * 0.75
-      let runningTotal = 0
-      loan.kl_repayments = []
-
-      if (
-        loan.terms.scheduled_payments &&
-        loan.terms.scheduled_payments.length
-      ) {
-        // Group by due_date and sum amounts
-        if (!loan.kls) {
-          const groups = groupBy(
-            loan.terms.scheduled_payments,
-            (p: any) => p.due_date
-          )
-          loan.terms.scheduled_payments = groups.map((g) => ({
-            due_date: g[0].due_date,
-            amount: g.reduce((sum: number, p: any) => sum + p.amount, 0),
-          }))
+      // Months, milestones and the final repayment, the way the server works them
+      // out for its batch (server/repaymentSchedule.mjs).
+      const schedule = repaymentSchedule(loan.terms.scheduled_payments, loan.loan_amount)
+      loan.kl_repayments = schedule?.months ?? []
+      if (schedule) {
+        if (schedule.halfBack) {
+          loan.kls_half_back = schedule.halfBack
+          loan.kls_half_back_actual = schedule.halfBackPercent
         }
-
-        let repayments = loan.terms.scheduled_payments.map((p: any) => {
-          const date = new Date(p.due_date)
-          return {
-            date,
-            display: formatDate(date, 'MMM-yyyy'),
-            amount: p.amount,
-          }
-        })
-
-        // Merge payments that fall in the same display month
-        const displayGroups = groupBy(repayments, (r: any) => r.display)
-        repayments = displayGroups.map((g) => ({
-          date: g[g.length - 1].date,
-          display: g[0].display,
-          amount: g.reduce((sum: number, r: any) => sum + r.amount, 0),
-        }))
-
-        // Fill in gaps for months with no payments
-        const nextMonthStart = startOfNextMonth()
-        let nextDate = clearTime(
-          new Date(Math.min(nextMonthStart.getTime(), repayments[0].date.getTime()))
-        )
-        const lastDate = clearTime(
-          new Date(repayments[repayments.length - 1].date.getTime())
-        )
-
-        while (nextDate <= lastDate) {
-          const displayToTest = formatDate(nextDate, 'MMM-yyyy')
-          const existing = repayments.find(
-            (r: any) => r.display === displayToTest
-          )
-          if (!existing) {
-            repayments.push({
-              date: new Date(nextDate.getTime()),
-              display: displayToTest,
-              amount: 0,
-            })
-          }
-          // Advance to 1st of next month
-          nextDate = clearTime(
-            new Date(nextDate.getFullYear(), nextDate.getMonth() + 1, 1)
-          )
+        if (schedule.seventyFiveBack) {
+          loan.kls_75_back = schedule.seventyFiveBack
+          loan.kls_75_back_actual = schedule.seventyFiveBackPercent
         }
-
-        // Sort and skip leading zero-payment months
-        repayments = repayments.toSorted(
-          (a: any, b: any) => a.date.getTime() - b.date.getTime()
-        )
-        // skipWhile: remove leading entries where amount === 0
-        const firstNonZero = repayments.findIndex(
-          (p: any) => p.amount !== 0
-        )
-        if (firstNonZero > 0) {
-          repayments = repayments.slice(firstNonZero)
-        }
-        loan.kl_repayments = repayments
-
-        // Add running percentage and track 50%/75% milestones
-        loan.kl_repayments.forEach((payment: any) => {
-          runningTotal += payment.amount
-          payment.percent = (runningTotal * 100) / loan.loan_amount
-          if (!loan.kls_half_back && runningTotal >= amount50) {
-            loan.kls_half_back = payment.date
-            loan.kls_half_back_actual = parseFloat(
-              ((runningTotal * 100) / loan.loan_amount).toFixed(2)
-            )
-          }
-          if (!loan.kls_75_back && runningTotal >= amount75) {
-            loan.kls_75_back = payment.date
-            loan.kls_75_back_actual = parseFloat(
-              ((runningTotal * 100) / loan.loan_amount).toFixed(2)
-            )
-          }
-        })
-
-        loan.kls_final_repayment = new Date(
-          loan.terms.scheduled_payments[
-            loan.terms.scheduled_payments.length - 1
-          ].due_date
-        )
-        const todayDate = today()
-        loan.kls_repaid_in = loan.kls_final_repayment
-          ? monthsBetween(loan.kls_final_repayment, todayDate)
-          : 0
+        loan.kls_final_repayment = schedule.finalRepayment
+        loan.kls_repaid_in = monthsUntil(schedule.finalRepayment)
       }
-      // REPAYMENT STUFF: END
 
       // Memory clean up: delete all non-english descriptions
       if (loan.description.languages) {

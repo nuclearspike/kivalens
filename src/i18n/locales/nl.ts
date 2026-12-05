@@ -423,6 +423,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': '{count} leningen verwijderd uit uw winkelmandje na het afrekenen.',
   'count_matching_loans': '{count} overeenkomende leningen',
   'count_months': '{count} maanden',
+  'count_months_one': '{count} maand',
   'count_percent_percent_female': '{count} ({percent}% vrouw)',
   'count_stars': '{count} sterren',
   'countries': 'Landen',

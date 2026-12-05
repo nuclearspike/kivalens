@@ -25,6 +25,7 @@ import type {
 import { chunk, distinct } from '../lib/arrayUtils'
 import { filterLoans, filterPartners as sharedFilterPartners } from '../../server/loanFilter.mjs'
 import { today } from '../lib/dateUtils'
+import { monthsUntil } from '../../server/repaymentSchedule.mjs'
 import { cl, wait } from '../lib/utils'
 import { LOAN_DESCRIPTIONS_FILTER_DEPENDENCY, PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX } from '../lib/filterReadiness'
 import type { BalancerResult } from '../stores/criteriaStore'
@@ -371,13 +372,9 @@ export class Loans {
 
     // Recalculate repaid_in daily (field changes over time but isn't a function)
     this.repaidInRecalcHandle = window.setInterval(() => {
-      const now = today()
       for (const loan of this.loansFromKiva) {
         if (loan.kls_final_repayment) {
-          loan.kls_repaid_in = Math.abs(
-            (loan.kls_final_repayment.getFullYear() - now.getFullYear()) * 12 +
-            (loan.kls_final_repayment.getMonth() - now.getMonth()),
-          )
+          loan.kls_repaid_in = monthsUntil(loan.kls_final_repayment)
         } else {
           loan.kls_repaid_in = 0
         }

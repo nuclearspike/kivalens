@@ -7,6 +7,9 @@
 //
 // Run it whenever code that talks to Kiva or Google changes, and commit what changed:
 //   node scripts/record-upstream-fixtures.mjs [--lender <public id>] [--team <id>]
+// A loan a lender reported a problem with is kept as Kiva describes it, in kiva-loan-<id>.json (CASE_LOANS
+// below), and a full run records those too. To record only one of them:
+//   node scripts/record-upstream-fixtures.mjs --loan <id>
 // It asks the way the app itself asks: the proxy's own headers for Kiva's graph calls, the server's own
 // fetchSearchPage and fetchDetailBatch for Kiva's loan API (their bodies only), plain requests for Google.
 // Nothing here is paid. A file whose source answered with an error status is not written: the run stops and
@@ -28,6 +31,26 @@ function save(name, record) {
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(path.join(OUT, name), JSON.stringify({ recordedAt, ...record }, null, 2) + '\n')
   written.push(name)
+}
+
+// Loans a lender reported a problem with. Each one's test reads Kiva's own answer for it.
+const CASE_LOANS = [
+  // 3283697: its repayment chart named each month one month early in the Americas (2026-12-04).
+  3283697,
+]
+
+async function recordLoan(id) {
+  const [loan] = await fetchDetailBatch([id])
+  if (!loan || loan.id !== id) throw new Error(`Kiva sent no details for loan ${id}: not recorded`)
+  save(`kiva-loan-${id}.json`, { source: `https://api.kivaws.org/v1/loans/${id}.json`, how: 'the server\'s fetchDetailBatch for this one loan; body only', loans: [loan] })
+}
+
+if (process.argv.includes('--loan')) {
+  const id = Number(opt('--loan'))
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('--loan needs a loan id')
+  await recordLoan(id)
+  console.log(`recorded ${written.join(', ')} in ${path.relative(process.cwd(), OUT)}`)
+  process.exit(0)
 }
 
 const KEPT_HEADERS = ['content-type', 'location', 'cache-control']
@@ -62,6 +85,7 @@ const listed = page.loans.slice(0, 3)
 const details = await fetchDetailBatch(listed.map((l) => l.id))
 save('kiva-search-page.json', { source: 'https://api.kivaws.org/v1/loans/search.json?status=fundraising&page=1', how: 'the server\'s fetchSearchPage(1); body only', loans: listed, cut: `the first ${listed.length} of ${page.loans.length} loans` })
 save('kiva-loan-details.json', { source: 'https://api.kivaws.org/v1/loans/<ids>.json', how: 'the server\'s fetchDetailBatch for the loans in kiva-search-page.json; body only', loans: details })
+for (const id of CASE_LOANS) await recordLoan(id)
 
 // The research sheet: Google redirects to a content host, which sends CSV.
 {

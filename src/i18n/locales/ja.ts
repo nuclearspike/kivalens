@@ -423,6 +423,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': 'チェックアウト後に{count}件のローンがバスケットから削除されました。',
   'count_matching_loans': '{count}件の一致するローン',
   'count_months': '{count}か月',
+  'count_months_one': '{count}か月',
   'count_percent_percent_female': '{count}（女性 {percent}%）',
   'count_stars': '{count}つ星',
   'countries': '国',

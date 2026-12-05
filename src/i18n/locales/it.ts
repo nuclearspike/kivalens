@@ -423,6 +423,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': '{count} prestiti rimossi dal carrello dopo il pagamento.',
   'count_matching_loans': '{count} prestiti corrispondenti',
   'count_months': '{count} mesi',
+  'count_months_one': '{count} mese',
   'count_percent_percent_female': '{count} ({percent}% Donne)',
   'count_stars': '{count} stelle',
   'countries': 'Paesi',

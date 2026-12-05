@@ -426,6 +426,7 @@ const catalog: Record<string, string> = {
   'count_loans_removed_basket_after': '{count} loans removed from your basket after checkout.',
   'count_matching_loans': '{count} matching loans',
   'count_months': '{count} months',
+  'count_months_one': '{count} month',
   'count_percent_percent_female': '{count} ({percent}% Female)',
   'count_stars': '{count} stars',
   'countries': 'Countries',
