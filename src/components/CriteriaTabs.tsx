@@ -27,7 +27,7 @@ import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
-import { mfiOnlyPrompt } from '../lib/mfiOnlyPrompt'
+import { mfiOnlyPrompt, mfiOnlySwitch } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
@@ -1596,8 +1596,9 @@ export function CriteriaTabs() {
   )
 
   // Reaching for a partner filter that cannot apply (Both, Direct Only) asks whether to
-  // switch to MFI Only, and says what that search would return: the full search with
-  // MFI Only chosen, kept partner filters included, since switching applies them.
+  // switch to MFI Only, and says what switching does to the results: how many Direct
+  // loans it removes, and what that search would return (the full search with MFI Only
+  // chosen, kept partner filters included, since switching applies them).
   // One question at a time: a fast double-click must not queue a second dialog.
   const askingMfiOnlyRef = useRef(false)
   const handleRequestMfiOnly = useCallback(async (): Promise<boolean> => {
@@ -1606,10 +1607,13 @@ export function CriteriaTabs() {
     if (mode === 'mfi') return true
     if (askingMfiOnlyRef.current) return false
     const kl = getKivaLoans()
-    const mfiCount = kl?.isReady()
-      ? kl.filter({ loan: { ...current.loan }, partner: { ...current.partner, direct: 'mfi' }, portfolio: { ...current.portfolio } }, false).length
+    const counts = kl?.isReady()
+      ? mfiOnlySwitch(
+          kl.filter(current, false),
+          kl.filter({ loan: { ...current.loan }, partner: { ...current.partner, direct: 'mfi' }, portfolio: { ...current.portfolio } }, false),
+        )
       : null
-    const prompt = mfiOnlyPrompt(mode, mfiCount, t, locale, number)
+    const prompt = mfiOnlyPrompt(mode, counts, t, locale, number)
     askingMfiOnlyRef.current = true
     try {
       const ok = await showConfirm(prompt.message, {
