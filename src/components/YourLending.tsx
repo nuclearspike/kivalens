@@ -1,38 +1,59 @@
 import { useEffect, useState } from 'react'
 import { Row, Col, Card } from '../ui'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts'
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Text } from 'recharts'
+import type { ComponentProps } from 'react'
 import { useCriteriaStore, useUtilsStore } from '../stores'
 import { useI18n } from '../i18n'
 import { useLatestRef } from '../lib/useLatestRef'
-import { localizeSliceName } from '../lib/localizeSliceName'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
+import { LENDING_BREAKDOWNS, lendingBreakdown, type Breakdown, type BreakdownRow, type LendingBreakdown } from '../lib/lendingBreakdown'
 import LenderIdPitch from './LenderIdPitch'
 
 // "Your Lending" — charts of how the signed-in lender's past loans break down,
 // from Kiva's SuperGraph data (the same source the portfolio balancers use).
 
-type Slice = { id: string; name: string; value: number; percent: number }
+// Every chart gives each bar the same height and its labels the same column, so
+// the six read as one set whatever number of bars each one has.
+const BAR_ROW_PX = 26
+const CHART_MARGIN = { left: 8, right: 16, top: 4, bottom: 4 }
+const LABEL_WIDTH = 130
 
-const SLICES = ['sector', 'country', 'activity'] as const
+/**
+ * A bar's label: up to two lines in the label column, then cut short with "…", with
+ * the whole name on hover. Long field-partner names would otherwise run into the
+ * next bar's label.
+ */
+export function BreakdownLabel({ payload, ...props }: ComponentProps<typeof Text> & { payload?: { value?: unknown } }) {
+  const name = String(payload?.value ?? '')
+  return (
+    <g>
+      <title>{name}</title>
+      <Text {...props} maxLines={2}>
+        {name}
+      </Text>
+    </g>
+  )
+}
 
 /** `label` is the chart's title, already in the lender's language. */
-export function SliceChart({ sliceBy, label }: { sliceBy: string; label: string }) {
+export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; label: string }) {
   const { t, data, number, percent } = useI18n()
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const lenderId = useUtilsStore((s) => s.lenderId)
-  const [slices, setSlices] = useState<Slice[] | null>(null)
+  const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
   const [failed, setFailed] = useState(false)
 
   // Tracks every value the effect below re-runs for, so `generation` bumps
   // for EVERY trigger that starts a new fetch — an exact proxy for "the
   // effect is about to re-run." Same pattern as BalancingRow in
   // CriteriaTabs.tsx (see that file for the fuller writeup of why).
-  const effectDeps = [sliceBy, fetchBalancerData, lenderId, data] as const
+  const effectDeps = [sliceBy, fetchBalancerData, lenderId, data, t] as const
   const [prevEffectDeps, setPrevEffectDeps] = useState<readonly unknown[]>(effectDeps)
   // Object.is, not !==, to mirror what React itself uses to decide whether a
   // dependency changed.
   const effectDepsChanged = effectDeps.length !== prevEffectDeps.length || effectDeps.some((d, i) => !Object.is(d, prevEffectDeps[i]))
 
-  // Resets to the loading state (slices === null is the loading sentinel;
+  // Resets to the loading state (breakdown === null is the loading sentinel;
   // see the render below) the moment a refetch-worthy trigger is seen,
   // rather than one render behind it via the effect — the "adjust during
   // render" pattern (https://react.dev/learn/you-might-not-need-an-effect).
@@ -40,7 +61,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: string; label: string 
   if (effectDepsChanged) {
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
-    setSlices(null)
+    setBreakdown(null)
     setFailed(false)
   }
 
@@ -63,14 +84,22 @@ export function SliceChart({ sliceBy, label }: { sliceBy: string; label: string 
     // above is for effectDepsChanged, which compares the raw dependency
     // VALUES (lenderId, data, etc.), where those cases are reachable.
     fetchBalancerData(sliceBy, { enabled: true, allactive: 'all' })
-      .then((r) => {
-        if (cancelled || activeGenerationRef.current !== myGeneration) return
-        const top = [...(r.slices as Slice[])].sort((a, b) => b.value - a.value).slice(0, 12)
-        setSlices(top.map((item) => ({ ...item, name: localizeSliceName(sliceBy, item.name, data) })))
-      })
-      .catch(() => {
-        if (!cancelled && activeGenerationRef.current === myGeneration) setFailed(true)
-      })
+      .then(
+        (r) => {
+          if (cancelled || activeGenerationRef.current !== myGeneration) return
+          // A read that fails is reported where it is read (KivaLoans.loadBalancerData).
+          // One that arrives but cannot be shown is reported here.
+          try {
+            setBreakdown(lendingBreakdown(sliceBy, r.slices, { data, direct: t('direct_loans_no_partner') }))
+          } catch (e) {
+            reportProblem(`Showing a Your Lending chart failed: ${reasonOf(e)}`)
+            setFailed(true)
+          }
+        },
+        () => {
+          if (!cancelled && activeGenerationRef.current === myGeneration) setFailed(true)
+        },
+      )
     return () => {
       cancelled = true
     }
@@ -82,29 +111,35 @@ export function SliceChart({ sliceBy, label }: { sliceBy: string; label: string 
   }, [...effectDeps])
 
   return (
-    <Card className="mb-3">
+    <Card>
       <Card.Header>{label}</Card.Header>
       <Card.Body>
         {failed ? (
           <div className="text-muted">{t('couldnt_load_breakdown')}</div>
-        ) : !slices ? (
+        ) : !breakdown ? (
           <div className="text-muted">{t('loading_ellipsis')}</div>
-        ) : slices.length === 0 ? (
+        ) : breakdown.rows.length === 0 ? (
           <div className="text-muted">{t('no_data')}</div>
         ) : (
-          <ResponsiveContainer width="100%" height={Math.max(170, slices.length * 26)}>
-            <BarChart data={slices} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-              <XAxis type="number" hide />
-              <YAxis type="category" dataKey="name" width={130} tick={{ fontSize: 12 }} />
-              <Tooltip
-                formatter={(value, _name, item) => {
-                  const p = (item as unknown as { payload?: Slice }).payload
-                  return [t('count_loans_percent_percent', { count: number(value), percent: percent(p?.percent ?? 0, 1) }), p?.name ?? '']
-                }}
-              />
-              <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="kl-breakdown">
+            <ResponsiveContainer width="100%" height={breakdown.rows.length * BAR_ROW_PX + CHART_MARGIN.top + CHART_MARGIN.bottom}>
+              <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN}>
+                <XAxis type="number" hide />
+                <YAxis type="category" dataKey="name" width={LABEL_WIDTH} tick={(props: ComponentProps<typeof BreakdownLabel>) => <BreakdownLabel {...props} fontSize={12} />} />
+                <Tooltip
+                  formatter={(value, _name, item) => {
+                    const p = (item as unknown as { payload?: BreakdownRow }).payload
+                    return [t('count_loans_percent_percent', { count: number(value), percent: percent(p?.percent ?? 0, 1) }), p?.name ?? '']
+                  }}
+                />
+                <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+            {breakdown.sliceCount > breakdown.rows.length ? (
+              <p className="kl-breakdown-note">{t('showing_top_of', { shown: number(breakdown.rows.length), count: number(breakdown.sliceCount) })}</p>
+            ) : null}
+            {sliceBy === 'gender' ? <p className="kl-breakdown-note">{t('gender_breakdown_rule', { unspecified: data('Unspecified') })}</p> : null}
+          </div>
         )}
       </Card.Body>
     </Card>
@@ -119,14 +154,21 @@ export default function YourLending() {
     return <LenderIdPitch title={t('pitch_your_lending_title')}>{t('pitch_your_lending_body')}</LenderIdPitch>
   }
   // Literal keys, so the catalog check can see each title is translated.
-  const titles = { sector: t('by_sector'), country: t('by_country'), activity: t('by_activity') }
+  const titles: Record<LendingBreakdown, string> = {
+    sector: t('by_sector'),
+    country: t('by_country'),
+    activity: t('by_activity'),
+    region: t('by_region'),
+    gender: t('by_gender'),
+    partner: t('by_field_partner'),
+  }
   return (
     <div className="mb-4">
       <h2>{t('lending')}</h2>
       <p className="text-muted">{t('how_past_kiva_loans_break')}</p>
-      <Row>
-        {SLICES.map((sliceBy) => (
-          <Col md={4} key={sliceBy}>
+      <Row className="kl-lending-grid">
+        {LENDING_BREAKDOWNS.map((sliceBy) => (
+          <Col md={6} lg={4} key={sliceBy}>
             <SliceChart sliceBy={sliceBy} label={titles[sliceBy]} />
           </Col>
         ))}

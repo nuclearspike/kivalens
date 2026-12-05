@@ -27,7 +27,7 @@ describe('localizeSliceName', () => {
   })
 
   it('names the Stats charts in the catalog, not in English', () => {
-    for (const key of ['by_sector', 'by_country', 'by_activity']) {
+    for (const key of ['by_sector', 'by_country', 'by_activity', 'by_region', 'by_gender', 'by_field_partner']) {
       expect(zhHans[key], key).toBeTruthy()
       expect(ja[key], key).toBeTruthy()
       expect(zhHans[key]).not.toMatch(/^By /)

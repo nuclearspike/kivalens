@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-12-05T06:42:52.715Z",
+  "source": "https://www.kiva.org/ajax/getSuperGraphData?sliceBy=region&include=all&measure=count&subject_id=<lender>&type=lender&granularity=cumulative",
+  "how": "fetched with the proxy's own request headers (KIVA_AJAX_HEADERS)",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store"
+  },
+  "body": "{\"lookup\":{\"North America\":\"North America\",\"Central America\":\"Central America\",\"South America\":\"South America\",\"Africa\":\"Africa\",\"Middle East\":\"Middle East\",\"Eastern Europe\":\"Eastern Europe\",\"Asia\":\"Asia\",\"Western Europe\":\"Western Europe\",\"Australia\\/New Zealand\":\"Australia\\/New Zealand\",\"Oceania\":\"Oceania\"},\"data\":[{\"name\":\"South America\",\"value\":\"1527\"},{\"name\":\"Africa\",\"value\":\"1116\"},{\"name\":\"North America\",\"value\":\"498\"},{\"name\":\"Asia\",\"value\":\"473\"},{\"name\":\"Central America\",\"value\":\"215\"},{\"name\":\"Middle East\",\"value\":\"40\"},{\"name\":\"Eastern Europe\",\"value\":\"22\"},{\"name\":\"Oceania\",\"value\":\"6\"}],\"last_updated\":1796370869}"
+}

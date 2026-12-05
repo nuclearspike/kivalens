@@ -1362,6 +1362,31 @@ ul.spacedList li {
   color: var(--kl-text) !important;
 }
 
+// Your Lending on the Stats tab (YourLending.tsx): six breakdown cards, three to a
+// row on a wide screen, two on a tablet, one on a phone. The grid owns the space
+// between the cards, so a card carries no margin of its own. Each card is as tall
+// as its bars: a chart with three bars is a short card, not a tall one with a gap.
+.kl-lending-grid {
+  row-gap: $kl-spacing-lg;
+
+  > * > .card {
+    margin-bottom: 0;
+  }
+}
+
+// A chart and the notes under it ("Showing the top 12 of 153.", how gender counts).
+.kl-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: $kl-spacing-sm;
+}
+
+.kl-breakdown-note {
+  margin: 0;
+  font-size: 85%;
+  color: var(--kl-text-muted);
+}
+
 // The distribution histogram behind a range slider (RangeHistogram.tsx). It
 // spans the rail exactly — the slider is inset 13px each side, above — and
 // stands on the rail's top edge (the rail starts 21px down a 27px slider), so it

@@ -23,12 +23,24 @@ describe('recorded upstream answers', () => {
   })
 
   it('Kiva sends the JSON of its graph calls labelled text/html', () => {
-    for (const name of ['kiva-supergraph-partner-all.json', 'kiva-supergraph-country-active-empty.json', 'kiva-graphdata-team.json']) {
+    for (const name of [
+      'kiva-supergraph-partner-all.json',
+      'kiva-supergraph-country-active-empty.json',
+      'kiva-supergraph-activity-all.json',
+      'kiva-supergraph-region-all.json',
+      'kiva-supergraph-gender-all.json',
+      'kiva-graphdata-team.json',
+    ]) {
       const r = recorded(name)
       expect(r.status, name).toBe(200)
       expect(r.headers?.['content-type'], name).toMatch(/^text\/html/)
       expect(() => JSON.parse(r.body ?? ''), name).not.toThrow()
     }
+  })
+
+  it('Kiva names a portfolio’s genders female, male and unspecified, and its loans without a field partner as partner -1 with no name', () => {
+    expect(JSON.parse(recorded('kiva-supergraph-gender-all.json').body!).lookup).toEqual({ unspecified: 'Unspecified', male: 'Male', female: 'Female' })
+    expect(JSON.parse(recorded('kiva-supergraph-partner-all.json').body!).lookup['-1']).toBeNull()
   })
 
   it('Kiva answers a slice the lender has no loans in with an error object, as JSON', () => {

@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-12-05T06:42:52.715Z",
+  "source": "https://www.kiva.org/ajax/getSuperGraphData?sliceBy=gender&include=all&measure=count&subject_id=<lender>&type=lender&granularity=cumulative",
+  "how": "fetched with the proxy's own request headers (KIVA_AJAX_HEADERS)",
+  "status": 200,
+  "headers": {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store"
+  },
+  "body": "{\"lookup\":{\"unspecified\":\"Unspecified\",\"male\":\"Male\",\"female\":\"Female\"},\"data\":[{\"name\":\"female\",\"value\":\"3021\"},{\"name\":\"male\",\"value\":\"850\"},{\"name\":\"unspecified\",\"value\":\"26\"}],\"last_updated\":1796370869}"
+}

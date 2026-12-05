@@ -6,7 +6,9 @@
 // files hold the real answers instead, status and headers included, and the tests read them.
 //
 // Run it whenever code that talks to Kiva or Google changes, and commit what changed:
-//   node scripts/record-upstream-fixtures.mjs [--lender <public id>] [--team <id>]
+//   node scripts/record-upstream-fixtures.mjs [--lender <public id>] [--team <id>] [--only <file,file>]
+// --only records just the named files and leaves the others as they are, so adding one recording does not
+// re-record (and change) every other answer the tests already rely on.
 // A loan a lender reported a problem with is kept as Kiva describes it, in kiva-loan-<id>.json (CASE_LOANS
 // below), and a full run records those too. To record only one of them:
 //   node scripts/record-upstream-fixtures.mjs --loan <id>
@@ -24,6 +26,8 @@ const opt = (name, fallback) => { const i = process.argv.indexOf(name); return i
 // The maintainer's public lender page: lifetime figures for every slice, and an empty active portfolio (its loans have ended).
 const LENDER = opt('--lender', 'nuclearspike')
 const TEAM = opt('--team', '1')
+const ONLY = opt('--only', '').split(',').map((n) => n.trim()).filter(Boolean)
+const wanted = (name) => ONLY.length === 0 || ONLY.includes(name)
 const recordedAt = new Date().toISOString()
 const written = []
 
@@ -57,6 +61,7 @@ const KEPT_HEADERS = ['content-type', 'location', 'cache-control']
 const headersOf = (res) => Object.fromEntries(KEPT_HEADERS.filter((h) => res.headers.get(h) != null).map((h) => [h, res.headers.get(h)]))
 
 async function kivaAjax(name, pathAndQuery, cut) {
+  if (!wanted(name)) return
   const url = `https://www.kiva.org/${pathAndQuery}`
   const res = await fetch(url, { headers: KIVA_AJAX_HEADERS, signal: AbortSignal.timeout(20_000) })
   let body = await res.text()
@@ -74,21 +79,28 @@ await kivaAjax('kiva-supergraph-partner-all.json', `ajax/getSuperGraphData?slice
   return { body: JSON.stringify({ ...j, lookup, data: keep }), note: `the ${keep.length} largest of ${j.data.length} partners, re-serialised` }
 })
 await kivaAjax('kiva-supergraph-country-active-empty.json', `ajax/getSuperGraphData?sliceBy=country&include=active&measure=count&subject_id=${LENDER}&type=lender&granularity=cumulative`)
+// Whole answers for the Stats tab's breakdowns: every activity (more than a chart shows), and region and gender,
+// whose names and buckets are Kiva's own (gender's "unspecified" is a group with as many women as men).
+for (const sliceBy of ['activity', 'region', 'gender']) {
+  await kivaAjax(`kiva-supergraph-${sliceBy}-all.json`, `ajax/getSuperGraphData?sliceBy=${sliceBy}&include=all&measure=count&subject_id=${LENDER}&type=lender&granularity=cumulative`)
+}
 await kivaAjax('kiva-graphdata-team.json', `ajax/getGraphData?graphName=team_loan_count&id=${encodeURIComponent(TEAM)}`, (body) => {
   const j = JSON.parse(body)
   return { body: JSON.stringify({ ...j, graphData: j.graphData.slice(0, 12) }), note: `the first 12 of ${j.graphData.length} points, re-serialised` }
 })
 
 // Kiva's loan API, through the server's own functions: a listing entry and the same loan's detail.
-const page = await fetchSearchPage(1)
-const listed = page.loans.slice(0, 3)
-const details = await fetchDetailBatch(listed.map((l) => l.id))
-save('kiva-search-page.json', { source: 'https://api.kivaws.org/v1/loans/search.json?status=fundraising&page=1', how: 'the server\'s fetchSearchPage(1); body only', loans: listed, cut: `the first ${listed.length} of ${page.loans.length} loans` })
-save('kiva-loan-details.json', { source: 'https://api.kivaws.org/v1/loans/<ids>.json', how: 'the server\'s fetchDetailBatch for the loans in kiva-search-page.json; body only', loans: details })
-for (const id of CASE_LOANS) await recordLoan(id)
+if (wanted('kiva-search-page.json') || wanted('kiva-loan-details.json')) {
+  const page = await fetchSearchPage(1)
+  const listed = page.loans.slice(0, 3)
+  const details = await fetchDetailBatch(listed.map((l) => l.id))
+  save('kiva-search-page.json', { source: 'https://api.kivaws.org/v1/loans/search.json?status=fundraising&page=1', how: 'the server\'s fetchSearchPage(1); body only', loans: listed, cut: `the first ${listed.length} of ${page.loans.length} loans` })
+  save('kiva-loan-details.json', { source: 'https://api.kivaws.org/v1/loans/<ids>.json', how: 'the server\'s fetchDetailBatch for the loans in kiva-search-page.json; body only', loans: details })
+}
+for (const id of CASE_LOANS) if (wanted(`kiva-loan-${id}.json`)) await recordLoan(id)
 
 // The research sheet: Google redirects to a content host, which sends CSV.
-{
+if (wanted('google-sheet-export.json')) {
   const url = `https://docs.google.com/spreadsheets/d/${RESEARCH_SHEET_ID}/export?gid=1&format=csv`
   const first = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20_000) })
   await first.body?.cancel().catch(() => {})
