@@ -162,7 +162,7 @@ describe('countMfiOnlySwitch on the real search engine', () => {
     const counts = count(crit({ direct: 'both' }, { ...perCountry, limit_results: 1 }), { ctxLoans: tied })
     expect(counts).toEqual({ shown: 1, direct: 0, partnerFiltered: 0, mfi: 1, unchanged: false, leaves: false })
     expect(counted('both', counts)).toBe(
-      'Your current results include no Direct loans to remove. MFI Only would show 1 loan. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results. MFI Only would show 1 loan. Would you like to switch to MFI Only?',
     )
   })
 
@@ -170,7 +170,7 @@ describe('countMfiOnlySwitch on the real search engine', () => {
     const counts = count(crit({ direct: 'direct' }))
     expect(counts).toEqual({ shown: 2, direct: 2, partnerFiltered: 0, mfi: 3, unchanged: false, leaves: false })
     expect(counted('direct', counts)).toBe(
-      'Switching to MFI Only would remove 2 Direct loans from your results. MFI Only would show 3 loans. Would you like to switch to MFI Only?',
+      'Switching to MFI Only would remove 2 Direct loans from your results. MFI Only would show 3 MFI loans instead. Would you like to switch to MFI Only?',
     )
   })
 
@@ -186,6 +186,12 @@ describe('countMfiOnlySwitch on the real search engine', () => {
     expect(count(crit({ direct: 'both' }, {}, { pb_partner: partnerBalancer }), { pending: true })).toBeNull()
     expect(count(crit({ direct: 'both' }, {}, { pb_sector: { ...partnerBalancer } }), { pending: true })).toBeNull()
     expect(count(crit({ direct: 'both' }), { pending: true })).not.toBeNull()
+  })
+
+  it('is not held back by a read of the lender\'s portfolio that neither search uses', () => {
+    // The Your Portfolio tab reading country exposure, with every balancer off.
+    const reads = ['portfolio-balancer:read:country:all', 'portfolio-balancer:Countries']
+    expect(count(crit({ direct: 'both' }), {}, reads)).toMatchObject({ shown: 5, direct: 2, mfi: 3 })
   })
 
   it('states no number while the lender\'s own loans are still loading for "exclude my loans"', () => {
@@ -213,7 +219,7 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
   it('in Direct Only: says the search is Direct loans only, and the other choice keeps that', () => {
     const p = prompt('direct', sw(12, 12, 5991))
     expect(p.message).toContain('Your current search shows Direct loans only.')
-    expect(p.message).toContain('Switching to MFI Only would remove 12 Direct loans from your results. MFI Only would show 5,991 loans.')
+    expect(p.message).toContain('Switching to MFI Only would remove 12 Direct loans from your results. MFI Only would show 5,991 MFI loans instead.')
     expect(p.confirmLabel).toBe('Only Search MFIs')
     expect(p.cancelLabel).toBe('Keep Direct Only')
   })
@@ -224,28 +230,28 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
     )
     expect(counted('both', sw(5, 3, 1, 1))).toContain('would also remove 1 MFI loan.')
     expect(counted('direct', sw(1, 1, 1))).toBe(
-      'Switching to MFI Only would remove 1 Direct loan from your results. MFI Only would show 1 loan. Would you like to switch to MFI Only?',
+      'Switching to MFI Only would remove 1 Direct loan from your results. MFI Only would show 1 MFI loan instead. Would you like to switch to MFI Only?',
     )
   })
 
   it('with no Direct loans in the results and nothing else removed: says MFI Only shows the same loans, and how many', () => {
     expect(counted('both', sw(5991, 0, 5991))).toBe(
-      'Your current results include no Direct loans, so MFI Only would show the same 5,991 loans. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results, so MFI Only would show the same 5,991 loans. Would you like to switch to MFI Only?',
     )
     expect(counted('both', sw(1, 0, 1))).toBe(
-      'Your current results include no Direct loans, so MFI Only would show the same loan. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results, so MFI Only would show the same loan. Would you like to switch to MFI Only?',
     )
   })
 
   it('with no Direct loans but a limit that reorders or refills the list: never claims the same loans', () => {
     expect(counted('both', sw(9, 0, 9, 0, { unchanged: false }))).toBe(
-      'Your current results include no Direct loans to remove. MFI Only would show 9 loans. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results. MFI Only would show 9 loans. Would you like to switch to MFI Only?',
     )
   })
 
   it('with no Direct loans but kept partner filters: says no Direct loans go, and how many MFI loans do', () => {
     expect(counted('both', sw(5991, 0, 5000, 991))).toBe(
-      'Your current results include no Direct loans to remove. ' +
+      'Your search allows Direct loans, but none are in your current results. ' +
         'The partner filters already in your search take effect in MFI Only and would also remove 991 MFI loans. ' +
         'That would leave 5,000 MFI loans. Would you like to switch to MFI Only?',
     )
@@ -253,17 +259,30 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
 
   it('with nothing shown at all: never claims the results stay the same', () => {
     expect(counted('both', sw(0, 0, 0))).toBe(
-      'Your current results include no Direct loans to remove. MFI Only would show 0 loans. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results. MFI Only would show 0 loans. Would you like to switch to MFI Only?',
     )
     expect(counted('direct', sw(0, 0, 5991))).toBe(
-      'Your current results include no Direct loans to remove. MFI Only would show 5,991 loans. Would you like to switch to MFI Only?',
+      'Your search allows Direct loans, but none are in your current results. MFI Only would show 5,991 loans. Would you like to switch to MFI Only?',
     )
   })
 
-  it('states no number while the loans are still loading', () => {
+  it('states no number while the counts cannot be settled, and says it is counting', () => {
     const p = prompt('both', null)
-    expect(p.message).toBe(`${en.mfi_only_filters_body_both}\n\nWould you like to switch to MFI Only?`)
+    expect(p.message).toBe(
+      `${en.mfi_only_filters_body_both}\n\nCounting what switching to MFI Only would change… Would you like to switch to MFI Only?`,
+    )
     expect(p.message).not.toMatch(/\d/)
+  })
+
+  it('says the MFI loans come instead when switching removes every loan shown', () => {
+    // Both, where partner filters reject every MFI loan shown and the Direct ones go too.
+    expect(counted('both', sw(5, 2, 4, 3, { leaves: false }))).toBe(
+      'Switching to MFI Only would remove 2 Direct loans from your results. ' +
+        'The partner filters already in your search take effect in MFI Only and would also remove 3 MFI loans. ' +
+        'MFI Only would show 4 MFI loans instead. Would you like to switch to MFI Only?',
+    )
+    // Everything goes and nothing comes: what is left is said, not "instead".
+    expect(counted('direct', sw(3, 3, 0))).toContain('That would leave 0 MFI loans.')
   })
 
   it('formats large numbers the way the language writes them', () => {

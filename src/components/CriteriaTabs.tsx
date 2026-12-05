@@ -1628,7 +1628,8 @@ export function CriteriaTabs() {
   // switch to MFI Only, and says what switching does to the results: how many Direct
   // loans it removes, and what that search would return (the full search with MFI Only
   // chosen, kept partner filters included, since switching applies them, and anything
-  // the yes also turns on, passed as alsoPortfolio).
+  // the yes also turns on, passed as alsoPortfolio). Counts that wait for data (the
+  // catalog, a balancer list, the lender's own loans) fill in when it arrives.
   // One question at a time: a fast double-click must not queue a second dialog.
   const askingMfiOnlyRef = useRef(false)
   const handleRequestMfiOnly = useCallback(async (alsoPortfolio?: Criteria['portfolio']): Promise<boolean> => {
@@ -1636,11 +1637,20 @@ export function CriteriaTabs() {
     const mode = resolvePartnerMode(current)
     if (mode === 'mfi') return true
     if (askingMfiOnlyRef.current) return false
-    const kl = getKivaLoans()
-    const counts = kl?.isReady()
-      ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
-      : null
-    const prompt = mfiOnlyPrompt(mode, counts, t, locale, number)
+    // The dialog counts the results of the search the lender set. A change still waiting
+    // for the debounce goes to the list now, so the list behind the dialog is that search.
+    if (lastPushedRef.current !== current) {
+      lastPushedRef.current = current
+      setCriteria(current)
+    }
+    const promptNow = () => {
+      const kl = getKivaLoans()
+      const counts = kl?.isReady()
+        ? countMfiOnlySwitch(kl, current, useLoanStore.getState().pendingFilterDependencies, alsoPortfolio)
+        : null
+      return mfiOnlyPrompt(mode, counts, t, locale, number)
+    }
+    const prompt = promptNow()
     askingMfiOnlyRef.current = true
     try {
       const ok = await showConfirm(prompt.message, {
@@ -1648,13 +1658,24 @@ export function CriteriaTabs() {
         confirmLabel: prompt.confirmLabel,
         cancelLabel: prompt.cancelLabel,
         focusConfirm: true,
+        live: (setMessage) =>
+          useLoanStore.subscribe((s, prev) => {
+            if (
+              s.filteredLoans === prev.filteredLoans &&
+              s.balancerDataVersion === prev.balancerDataVersion &&
+              s.pendingFilterDependencies === prev.pendingFilterDependencies &&
+              s.lenderLoansLoading === prev.lenderLoansLoading
+            )
+              return
+            setMessage(promptNow().message)
+          }),
       })
       if (ok) handleUpdate('partner', 'direct', 'mfi')
       return ok
     } finally {
       askingMfiOnlyRef.current = false
     }
-  }, [criteriaRef, handleUpdate, locale, number, t])
+  }, [criteriaRef, handleUpdate, locale, number, setCriteria, t])
 
   const handleInspectSelect = useCallback(
     (group: 'loan' | 'partner', key: string, canAll = false) => {

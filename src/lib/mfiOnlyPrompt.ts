@@ -70,10 +70,12 @@ interface LoanSource {
  * The counts for the dialog: the search as it runs, and the same search in MFI Only
  * with `alsoPortfolio` applied (what a yes also turns on, such as balance by partner
  * from Direct Only). Null while either search still waits for data that can change
- * it (a balancer's list from the lender's portfolio, the lender's own loans for
- * "exclude", loan descriptions for a text search): a count made then is not what the
- * search gives. Filtering first asks for a balancer list not yet read, as
- * countSavedSearch does.
+ * it (a balancer list either search applies, the lender's own loans for "exclude",
+ * loan descriptions for a text search): a count made then is not what the search
+ * gives. Filtering first asks for a balancer list not yet read, as countSavedSearch
+ * does. Balancers are judged by the ones these searches apply (balancersInUse), not
+ * by getPendingFilterReasons, whose portfolio-balancing reason counts any read of the
+ * lender's portfolio, wanted by these searches or not.
  */
 export function countMfiOnlySwitch(
   kl: LoanSource,
@@ -95,7 +97,7 @@ export function countMfiOnlySwitch(
       : mfi
   const searches = [current, mfiCriteria]
   if (searches.some((c) => balancersInUse(c).some(([slice, include]: [string, string]) => kl.balancerPending?.(slice, include)))) return null
-  if (searches.some((c) => getPendingFilterReasons(c, pendingDependencies).length > 0)) return null
+  if (searches.some((c) => getPendingFilterReasons(c, pendingDependencies).some((reason) => reason !== 'portfolio-balancing'))) return null
   return mfiOnlySwitch(shown, mfi, passing)
 }
 
@@ -104,11 +106,12 @@ export function countMfiOnlySwitch(
  * cannot apply in Both or Direct Only. It says why, how many Direct loans switching
  * removes from the current results, and what MFI Only would return, so the lender
  * never has to subtract one count from another; then it asks. `counts` is null while
- * the counts cannot be settled, and then the dialog states no number.
+ * the counts cannot be settled: the dialog then says it is counting and states no
+ * number, and the caller replaces the message once they settle.
  *
  * "That would leave N" is said only when MFI Only shows exactly the current results
- * less the removed loans; when a result limit refills or reorders the list it says
- * "MFI Only would show N" instead.
+ * less the removed loans; "would show N MFI loans instead" when every current loan is
+ * removed; and "MFI Only would show N" when a result limit refills part of the list.
  */
 export function mfiOnlyPrompt(
   mode: 'both' | 'direct',
@@ -121,8 +124,10 @@ export function mfiOnlyPrompt(
   // (scripts/check-i18n.mjs) sees every key this dialog uses.
   const one = (count: number) => pluralCategory(locale, count) === 'one'
   const sentences: string[] = []
-  if (counts) {
-    const { direct, partnerFiltered, mfi, unchanged, leaves } = counts
+  if (!counts) {
+    sentences.push(t('mfi_only_counting'))
+  } else {
+    const { shown, direct, partnerFiltered, mfi, unchanged, leaves } = counts
     const removed = direct + partnerFiltered
     if (unchanged && mfi > 0) {
       sentences.push(t(one(mfi) ? 'mfi_only_no_direct_unchanged_one' : 'mfi_only_no_direct_unchanged', { count: number(mfi) }))
@@ -139,10 +144,14 @@ export function mfiOnlyPrompt(
           }),
         )
       }
+      // Whatever MFI Only shows, said as what is left of the current results, as other
+      // loans in place of all of them, or (a limit refilling part of the list) as a total.
       sentences.push(
         removed > 0 && leaves
           ? t(one(mfi) ? 'mfi_only_would_leave_one' : 'mfi_only_would_leave', { count: number(mfi) })
-          : t(one(mfi) ? 'mfi_only_would_show_one' : 'mfi_only_would_show', { count: number(mfi) }),
+          : removed > 0 && removed === shown
+            ? t(one(mfi) ? 'mfi_only_would_show_instead_one' : 'mfi_only_would_show_instead', { count: number(mfi) })
+            : t(one(mfi) ? 'mfi_only_would_show_one' : 'mfi_only_would_show', { count: number(mfi) }),
       )
     }
   }
