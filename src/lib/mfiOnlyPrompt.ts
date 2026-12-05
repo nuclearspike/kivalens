@@ -65,6 +65,43 @@ interface LoanSource {
   filter: (criteria: Partial<Criteria>, cacheResults?: boolean) => Loan[]
   /** Loans.balancerSettled: a stale list being read again is not settled. */
   balancerSettled?: (sliceBy: string, include: string) => boolean
+  /** Loans.balancerExpiresAt: when a held list goes stale. */
+  balancerExpiresAt?: (sliceBy: string, include: string) => number | null
+}
+
+/** The search yes would run: `current` in MFI Only, with what the yes also turns on. */
+export function mfiOnlySearch(current: Criteria, alsoPortfolio?: Criteria['portfolio']): Criteria {
+  return applyMfiOnly(current, alsoPortfolio)
+}
+
+/**
+ * What yes does to the search as it stands: MFI Only, and each balancer in
+ * `alsoPortfolio` that is not already on. One already on stays as it is: it was set
+ * after the dialog opened (by the lender or an assistant), and the dialog's starting
+ * settings must not replace it.
+ */
+export function applyMfiOnly(current: Criteria, alsoPortfolio?: Criteria['portfolio']): Criteria {
+  const portfolio: Record<string, unknown> = { ...current.portfolio }
+  for (const [key, value] of Object.entries(alsoPortfolio ?? {})) {
+    if (!(portfolio[key] as { enabled?: boolean } | undefined)?.enabled) portfolio[key] = value
+  }
+  return { ...current, partner: { ...current.partner, direct: 'mfi' }, portfolio: portfolio as Criteria['portfolio'] }
+}
+
+/**
+ * When the first portfolio list either search counts with goes stale, so an open
+ * dialog can count again then (a stale list is not settled, see Loans.balancerSettled).
+ * Null when none is held.
+ */
+export function nextBalancerExpiry(kl: LoanSource, current: Criteria, alsoPortfolio?: Criteria['portfolio']): number | null {
+  let first: number | null = null
+  for (const search of [current, mfiOnlySearch(current, alsoPortfolio)]) {
+    for (const [slice, include] of balancersInUse(search) as [string, string][]) {
+      const at = kl.balancerExpiresAt?.(slice, include) ?? null
+      if (at != null && (first == null || at < first)) first = at
+    }
+  }
+  return first
 }
 
 /**
@@ -85,11 +122,7 @@ export function countMfiOnlySwitch(
   pendingDependencies: string[],
   alsoPortfolio?: Criteria['portfolio'],
 ): MfiOnlySwitch | null {
-  const mfiCriteria: Criteria = {
-    loan: { ...current.loan },
-    partner: { ...current.partner, direct: 'mfi' },
-    portfolio: { ...current.portfolio, ...alsoPortfolio },
-  }
+  const mfiCriteria = mfiOnlySearch(current, alsoPortfolio)
   const shown = kl.filter(current, false)
   const mfi = kl.filter(mfiCriteria, false)
   const limitTo = current.loan.limit_to as { enabled?: boolean } | undefined

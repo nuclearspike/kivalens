@@ -18,15 +18,19 @@ import type { Criteria } from '../types'
 afterEach(cleanup)
 
 type Update = (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
-// The lender's answer to "switch to MFI Only?", applied the way CriteriaTabs applies it.
+// The lender's answer to "switch to MFI Only?", applied the way CriteriaTabs applies it:
+// MFI Only, and what the question says a yes also turns on (applyMfiOnly).
 const answer = (yes: boolean) =>
-  vi.fn(async (update: Update) => {
-    if (yes) update('partner', 'direct', 'mfi')
+  vi.fn(async (update: Update, also?: Criteria['portfolio']) => {
+    if (yes) {
+      update('partner', 'direct', 'mfi')
+      for (const [key, value] of Object.entries(also ?? {})) update('portfolio', key, value)
+    }
     return yes
   })
 
 let latest: Criteria
-function Panel({ initial, ask }: { initial: Criteria; ask: (update: Update) => Promise<boolean> }) {
+function Panel({ initial, ask }: { initial: Criteria; ask: (update: Update, also?: Criteria['portfolio']) => Promise<boolean> }) {
   const [criteria, setCriteria] = useState<Criteria>(initial)
   useEffect(() => {
     latest = criteria
@@ -37,7 +41,7 @@ function Panel({ initial, ask }: { initial: Criteria; ask: (update: Update) => P
   return (
     <I18nProvider>
       <MemoryRouter>
-        <PortfolioCriteriaPanel criteria={criteria} onUpdate={update} onRequestMfiOnly={() => ask(update)} />
+        <PortfolioCriteriaPanel criteria={criteria} onUpdate={update} onRequestMfiOnly={(also) => ask(update, also)} />
       </MemoryRouter>
     </I18nProvider>
   )

@@ -67,3 +67,41 @@ describe('a live message that fails', () => {
     expect(useDialogStore.getState()).toBe(before)
   })
 })
+
+describe('a live dialog the page answers or rewrites', () => {
+  it('closes itself when the page settles the question, open or queued', async () => {
+    let closeFirst: ((value: boolean) => void) | undefined
+    let closeSecond: ((value: boolean) => void) | undefined
+    const first = showConfirm('First', { live: (_set, { close }) => void (closeFirst = close) })
+    const second = showConfirm('Second', { live: (_set, { close }) => void (closeSecond = close) })
+    closeSecond!(true)
+    await expect(second).resolves.toBe(true)
+    expect(useDialogStore.getState().current?.message).toBe('First')
+    expect(useDialogStore.getState().queue).toHaveLength(0)
+    closeFirst!(false)
+    await expect(first).resolves.toBe(false)
+    expect(useDialogStore.getState().current).toBeNull()
+  })
+
+  it('rewrites its title and button labels', () => {
+    let setText: ((text: { title?: string; cancelLabel?: string }) => void) | undefined
+    void showConfirm('Body', { title: 'Old', cancelLabel: 'Keep Direct Only', live: (_set, controls) => void (setText = controls.setText) })
+    setText!({ title: 'New', cancelLabel: 'Keep MFI and Direct' })
+    expect(useDialogStore.getState().current).toMatchObject({ title: 'New', cancelLabel: 'Keep MFI and Direct', message: 'Body' })
+  })
+
+  it('is answered once, and an answer from inside the first moves the queue on once', async () => {
+    const stop = vi.fn(() => useDialogStore.getState().resolveCurrent(false))
+    const a = showConfirm('A', { live: () => stop })
+    const b = showConfirm('B')
+    void showConfirm('C')
+    useDialogStore.getState().resolveCurrent(true)
+    await expect(a).resolves.toBe(true)
+    expect(stop).toHaveBeenCalledTimes(1)
+    // The answer from inside A's stop reached A again (ignored) and showed B; B is not skipped.
+    expect(useDialogStore.getState().current?.message).toBe('B')
+    expect(useDialogStore.getState().queue.map((r) => r.message)).toEqual(['C'])
+    useDialogStore.getState().resolveCurrent(true)
+    await expect(b).resolves.toBe(true)
+  })
+})

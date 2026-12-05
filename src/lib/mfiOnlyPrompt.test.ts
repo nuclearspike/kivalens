@@ -12,7 +12,7 @@ import zhHans from '../i18n/locales/zh-Hans'
 import { filterLoans } from '../../server/loanFilter.mjs'
 import { LENDER_LOANS_FILTER_DEPENDENCY } from './filterReadiness'
 import type { Criteria } from '../types'
-import { countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, type MfiOnlySwitch } from './mfiOnlyPrompt'
+import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, mfiOnlySwitch, nextBalancerExpiry, type MfiOnlySwitch } from './mfiOnlyPrompt'
 
 const CATALOGS: Record<Locale, Record<string, string>> = {
   en, de, es, fr, it: it_, ja, nl, 'pt-BR': ptBR, 'zh-Hans': zhHans,
@@ -336,5 +336,32 @@ describe('mfiOnlyPrompt: the dialog that offers MFI Only', () => {
         }
       }
     }
+  })
+})
+
+describe('what yes does, and when an open dialog counts again', () => {
+  const on = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
+  const crit = (partner: Record<string, unknown>, portfolio: Record<string, unknown> = {}) =>
+    ({ loan: { sector: 'Retail' }, partner, portfolio }) as Criteria
+
+  it('switches to MFI Only and turns on what the question named, keeping the rest of the search', () => {
+    expect(applyMfiOnly(crit({ direct: 'direct' }), { pb_partner: on })).toEqual(
+      crit({ direct: 'mfi' }, { pb_partner: on }),
+    )
+  })
+
+  it('leaves a balancer that is already on as it is (set after the dialog opened)', () => {
+    const newer = { ...on, percent: 25 }
+    expect(applyMfiOnly(crit({ direct: 'mfi' }, { pb_partner: newer }), { pb_partner: on }).portfolio).toEqual({ pb_partner: newer })
+  })
+
+  it('counts again at the first list either search counts with going stale; never with none held', () => {
+    const expiry: Record<string, number> = { sector: 5000, partner: 3000 }
+    const kl = { filter: () => [], balancerExpiresAt: (slice: string) => expiry[slice] ?? null }
+    // Partner balancing kept in Both counts only in the MFI Only search, and goes stale first.
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on, pb_partner: on }))).toBe(3000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }, { pb_sector: on }))).toBe(5000)
+    expect(nextBalancerExpiry(kl, crit({ direct: 'both' }))).toBeNull()
+    expect(nextBalancerExpiry(kl, crit({ direct: 'direct' }), { pb_partner: on })).toBe(3000)
   })
 })

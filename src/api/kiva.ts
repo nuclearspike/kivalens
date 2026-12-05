@@ -1015,6 +1015,13 @@ export class Loans {
     return !!held && Date.now() - held.at < BALANCER_TTL_MS
   }
 
+  /** When the held copy of a slice goes stale (ms since the epoch), or null with none held. */
+  balancerExpiresAt = (sliceBy: string, include: string): number | null => {
+    if (!this.lenderId) return null
+    const held = this.balancerData.get(this.balancerKey(sliceBy, include))
+    return held ? held.at + BALANCER_TTL_MS : null
+  }
+
   /** The lender's distribution by one slice, read from Kiva once an hour at most, one request at a time. */
   loadBalancerData(sliceBy: string, include: string): Promise<BalancerResult> {
     const lenderId = this.lenderId

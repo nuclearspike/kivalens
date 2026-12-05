@@ -27,7 +27,7 @@ import { criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
-import { countMfiOnlySwitch, mfiOnlyPrompt } from '../lib/mfiOnlyPrompt'
+import { applyMfiOnly, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
@@ -1188,7 +1188,7 @@ export function PortfolioCriteriaPanel({
 }: {
   criteria: Criteria
   onUpdate: (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
-  /** Asks whether to switch to MFI Only, where balance by partner applies; true once it is. alsoPortfolio is what a yes also turns on, counted in the dialog. */
+  /** Asks whether to switch to MFI Only, where balance by partner applies; true once it is. A yes also turns on what alsoPortfolio names (applyMfiOnly), and the dialog counts it. */
   onRequestMfiOnly: (alsoPortfolio?: Criteria['portfolio']) => Promise<boolean>
 }) {
   const { t, tx } = useI18n()
@@ -1213,10 +1213,9 @@ export function PortfolioCriteriaPanel({
   const partnerHint = mode === 'both' && !pbPartner?.enabled ? t('balance_partner_switches_mfi') : undefined
   // A click on the greyed row while balancing is off asks to turn it on: yes to MFI
   // Only turns it on too, so the one answer does what the click was for.
-  // The dialog's counts include the balancing that yes turns on.
+  // Yes turns the balancing on with MFI Only, and the dialog counts the balanced search.
   const askForPartnerBalancing = async () => {
-    const turnOn = pbPartner?.enabled ? undefined : { ...BALANCER_DEFAULTS, ...pbPartner, enabled: true }
-    if ((await onRequestMfiOnly(turnOn && { pb_partner: turnOn })) && turnOn) onUpdate('portfolio', 'pb_partner', turnOn)
+    await onRequestMfiOnly(pbPartner?.enabled ? undefined : { pb_partner: { ...BALANCER_DEFAULTS, ...pbPartner, enabled: true } })
   }
 
   return (
@@ -1628,19 +1627,20 @@ export function CriteriaTabs() {
   // switch to MFI Only, and says what switching does to the results: how many Direct
   // loans it removes, and what that search would return (the full search with MFI Only
   // chosen, kept partner filters included, since switching applies them, and anything
-  // the yes also turns on, passed as alsoPortfolio).
-  // While it is open the message follows whatever can change those counts: data the
+  // the yes also turns on, passed as alsoPortfolio; yes turns it on, see applyMfiOnly).
+  // While it is open the dialog follows whatever can change those counts: data the
   // counts wait for (the catalog, a balancer list, the lender's own loans), a catalog
-  // update, and a change to the search itself (an assistant's search, say), since yes
-  // applies to the search as it stands when it is clicked.
+  // update, a portfolio list going stale, the language, and the search itself (an
+  // assistant's search, say), since yes applies to the search as it stands when it is
+  // clicked. A search that reaches MFI Only some other way settles the question, and
+  // the dialog closes as a yes.
   // One question at a time: a fast double-click must not queue a second dialog.
   const askingMfiOnlyRef = useRef(false)
   const i18nRef = useLatestRef({ t, locale, number })
   const refreshMfiOnlyDialogRef = useRef<(() => void) | null>(null)
   const handleRequestMfiOnly = useCallback(async (alsoPortfolio?: Criteria['portfolio']): Promise<boolean> => {
     const opened = criteriaRef.current
-    const mode = resolvePartnerMode(opened)
-    if (mode === 'mfi') return true
+    if (resolvePartnerMode(opened) === 'mfi') return true
     if (askingMfiOnlyRef.current) return false
     // The dialog counts the results of the search the lender set. A change still waiting
     // for the debounce goes to the list now, so the list behind the dialog is that search.
@@ -1664,13 +1664,34 @@ export function CriteriaTabs() {
         confirmLabel: prompt.confirmLabel,
         cancelLabel: prompt.cancelLabel,
         focusConfirm: true,
-        live: (setMessage) => {
-          // A search changed to MFI Only meanwhile has nothing left to count: the message stays.
-          const refresh = () => {
+        live: (_setMessage, { setText, close }) => {
+          let stopped = false
+          let scheduled = false
+          let staleTimer: ReturnType<typeof setTimeout> | undefined
+          // Count again when a portfolio list it counted with goes stale: nothing announces that.
+          const recountWhenStale = (current: Criteria) => {
+            clearTimeout(staleTimer)
+            const kl = getKivaLoans()
+            const staleAt = kl ? nextBalancerExpiry(kl, current, alsoPortfolio) : null
+            if (staleAt != null) staleTimer = setTimeout(refresh, Math.max(0, staleAt - Date.now()) + 1)
+          }
+          const write = () => {
+            scheduled = false
+            if (stopped) return
             const current = criteriaRef.current
-            if (resolvePartnerMode(current) !== 'mfi') setMessage(promptFor(current).message)
+            if (resolvePartnerMode(current) === 'mfi') return close(true)
+            const { title, message, confirmLabel, cancelLabel } = promptFor(current)
+            setText({ title, message, confirmLabel, cancelLabel })
+            recountWhenStale(current)
+          }
+          // One count for a burst of changes (a catalog update announces once per batch).
+          const refresh = () => {
+            if (scheduled || stopped) return
+            scheduled = true
+            queueMicrotask(write)
           }
           refreshMfiOnlyDialogRef.current = refresh
+          recountWhenStale(opened)
           const stopStore = useLoanStore.subscribe((s, prev) => {
             if (
               s.filteredLoans !== prev.filteredLoans ||
@@ -1686,22 +1707,24 @@ export function CriteriaTabs() {
             if (msg.loans_loaded || !msg.loan_load_progress) refresh()
           })
           return () => {
-            refreshMfiOnlyDialogRef.current = null
+            stopped = true
+            clearTimeout(staleTimer)
+            if (refreshMfiOnlyDialogRef.current === refresh) refreshMfiOnlyDialogRef.current = null
             stopStore()
             stopCatalog?.()
           }
         },
       })
-      if (ok) handleUpdate('partner', 'direct', 'mfi')
+      if (ok) setCriteriaLocal((prev) => (resolvePartnerMode(prev) === 'mfi' && !alsoPortfolio ? prev : applyMfiOnly(prev, alsoPortfolio)))
       return ok
     } finally {
       askingMfiOnlyRef.current = false
     }
-  }, [criteriaRef, handleUpdate, i18nRef, setCriteria])
+  }, [criteriaRef, i18nRef, setCriteria])
   // The search or the language changed while the dialog is open: say it again for them.
   useEffect(() => {
     refreshMfiOnlyDialogRef.current?.()
-  }, [criteria, locale])
+  }, [criteria, locale, t])
 
   const handleInspectSelect = useCallback(
     (group: 'loan' | 'partner', key: string, canAll = false) => {

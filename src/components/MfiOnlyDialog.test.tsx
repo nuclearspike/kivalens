@@ -45,15 +45,22 @@ const loans = [
 ]
 const ctx = { loans: [...loans], activePartners: partners, atheistListProcessed: false, balancerSlices: () => null }
 let ready = true
+let filterPasses = 0
+// A portfolio list the fake holds goes stale at this time (null: none held).
+let staleAt: number | null = null
 // The catalog's own announcements (Loans.onNotify), which the open dialog listens to.
 let listeners: Array<(msg: Record<string, unknown>) => void> = []
 const announce = (msg: Record<string, unknown>) => listeners.forEach((l) => l(msg))
 kiva.kl = {
   isReady: () => ready,
-  filter: (c: Partial<Criteria>) => (ready ? filterLoans(c, ctx) : []),
+  filter: (c: Partial<Criteria>) => {
+    filterPasses += 1
+    return ready ? filterLoans(c, ctx) : []
+  },
   filterContext: () => ctx,
   balancerPending: () => false,
-  balancerSettled: () => true,
+  balancerSettled: () => staleAt == null || Date.now() < staleAt,
+  balancerExpiresAt: () => staleAt,
   onNotify: (cb: (msg: Record<string, unknown>) => void) => {
     listeners.push(cb)
     return () => {
@@ -86,6 +93,7 @@ function Search() {
 beforeEach(() => {
   vi.useFakeTimers()
   ready = true
+  staleAt = null
   ctx.loans = [...loans]
   listeners = []
   useCriteriaStore.getState().setCriteria(both)
@@ -127,6 +135,7 @@ describe('the MFI Only dialog in the search panel', () => {
     // The catalog says it is ready the way Loans does: with a last progress report.
     ready = true
     act(() => announce({ loans_loaded: true, loan_load_progress: { complete: true } }))
+    await settle()
     expect(
       screen.getByText(/Switching to MFI Only would remove 2 Direct loans from your results\. That would leave 3 MFI loans\./),
     ).toBeInTheDocument()
@@ -139,6 +148,7 @@ describe('the MFI Only dialog in the search panel', () => {
     expect(shownIds().sort()).toEqual([1, 2, 3])
     // Closed: later data changes reach no dialog.
     act(() => useLoanStore.setState((s) => ({ balancerDataVersion: s.balancerDataVersion + 1 })))
+    await settle()
     expect(screen.queryByText(/Switching to MFI Only/)).not.toBeInTheDocument()
   })
 })
@@ -169,6 +179,7 @@ describe('while the MFI Only dialog is open', () => {
     await settle()
     expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
     act(() => useLoanStore.setState({ pendingFilterDependencies: [] }))
+    await settle()
     expect(screen.getByText(/would remove 2 Direct loans from your results/)).toBeInTheDocument()
   })
 
@@ -182,7 +193,70 @@ describe('while the MFI Only dialog is open', () => {
     const fresh = mkLoan({ id: 6, partner_id: 10 })
     ctx.loans = [...ctx.loans, fresh]
     act(() => announce({ new_loans: [fresh] }))
+    await settle()
     expect(screen.getByText(/MFI Only would show 4 MFI loans instead\./)).toBeInTheDocument()
+  })
+})
+
+describe('the open MFI Only dialog when the question settles or changes', () => {
+  const DEFAULTS = { enabled: true, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
+
+  it('closes as a yes when the search reaches MFI Only another way, and keeps the newer balancing', async () => {
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Your Portfolio' }))
+    fireEvent.click(screen.getByRole('button', { name: /Direct loans have no field partner/ }))
+    await settle()
+    expect(screen.getByText(/MFI Only would show 3 MFI loans instead\./)).toBeInTheDocument()
+    // An assistant chooses MFI Only and balancing at 25% while the question is open.
+    const assistants = { loan: {}, partner: { direct: 'mfi' }, portfolio: { pb_partner: { ...DEFAULTS, percent: 25 } } } as Criteria
+    act(() => useCriteriaStore.getState().setCriteria(assistants))
+    await settle()
+    expect(screen.queryByText(/Switching to MFI Only/)).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(300))
+    expect(useCriteriaStore.getState().lastKnown).toMatchObject({ partner: { direct: 'mfi' }, portfolio: { pb_partner: { percent: 25 } } })
+  })
+
+  it('rewrites its title, text and buttons for the search as it stands', async () => {
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'direct' }, portfolio: {} } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(screen.getByRole('button', { name: /Direct loans have no field partner/ }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Keep Direct Only' })).toBeInTheDocument()
+    act(() => useCriteriaStore.getState().setCriteria(both))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Keep MFI and Direct' })).toBeInTheDocument()
+    expect(screen.getByText(/Your current search includes both MFI and Direct loans\./)).toBeInTheDocument()
+    expect(screen.getByText(/would remove 2 Direct loans from your results\. That would leave 3 MFI loans\./)).toBeInTheDocument()
+  })
+
+  it('counts again when a portfolio list it counted with goes stale, though nothing announces it', async () => {
+    staleAt = Date.now() + 10_000
+    useCriteriaStore.getState().setCriteria({ loan: {}, partner: { direct: 'both' }, portfolio: { pb_sector: DEFAULTS } } as Criteria)
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    expect(screen.getByText(/would remove 2 Direct loans/)).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(15_000))
+    await settle()
+    expect(screen.getByText(/Counting what switching to MFI Only would change…/)).toBeInTheDocument()
+    expect(screen.queryByText(/would remove 2 Direct loans/)).not.toBeInTheDocument()
+  })
+
+  it('counts once for a burst of announcements', async () => {
+    render(<Search />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
+    fireEvent.click(greyedPartnerSection())
+    await settle()
+    const before = filterPasses
+    act(() => {
+      for (let i = 0; i < 5; i += 1) announce({ background_updated: 1 })
+    })
+    await settle()
+    // One count: the search as it runs, and the same search in MFI Only.
+    expect(filterPasses - before).toBe(2)
   })
 })
 

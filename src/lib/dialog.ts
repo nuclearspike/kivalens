@@ -27,12 +27,19 @@ export interface DialogRequest {
   resolve: (value: string | boolean | null) => void
 }
 
+/** What a live dialog may rewrite while it is open or queued. */
+export type DialogText = Partial<Pick<DialogRequest, 'message' | 'title' | 'confirmLabel' | 'cancelLabel'>>
+
 interface DialogStore {
   current: DialogRequest | null
   queue: DialogRequest[]
   enqueue: (req: DialogRequest) => void
   resolveCurrent: (value: string | boolean | null) => void
-  /** Replaces the message of the dialog with this id, whether it is open or queued. */
+  /** Answers the dialog with this id, open or queued; a dialog already answered is left alone. */
+  resolveById: (id: number, value: string | boolean | null) => void
+  /** Rewrites the text of the dialog with this id, open or queued; the same text changes nothing. */
+  setText: (id: number, text: DialogText) => void
+  /** Replaces the message of the dialog with this id, open or queued. */
   setMessage: (id: number, message: string) => void
 }
 
@@ -46,29 +53,51 @@ export const useDialogStore = create<DialogStore>((set, get) => ({
       s.current ? { queue: [...s.queue, req] } : { current: req },
     ),
   resolveCurrent: (value) => {
-    get().current?.resolve(value)
-    // Read the queue after resolving: what resolving runs (a live message stopping)
-    // can update a queued dialog, and an earlier read would put back the old copy.
+    const answered = get().current
+    if (!answered) return
+    answered.resolve(value)
+    // What resolving runs (a live message stopping) may already have moved the queue
+    // on (an answer from inside it) or updated a queued dialog: read it afterwards, and
+    // promote only if the answered dialog is still the one shown.
+    if (get().current !== answered) return
     const [next, ...rest] = get().queue
     set({ current: next ?? null, queue: rest })
   },
-  setMessage: (id, message) =>
+  resolveById: (id, value) => {
+    const { current, queue } = get()
+    if (current?.id === id) return get().resolveCurrent(value)
+    const queued = queue.find((req) => req.id === id)
+    if (!queued) return
+    set({ queue: queue.filter((req) => req !== queued) })
+    queued.resolve(value)
+  },
+  setText: (id, text) =>
     set((s) => {
-      const changed = (req: DialogRequest) => req.id === id && req.message !== message
+      const fields = Object.entries(text) as [keyof DialogText, string | undefined][]
+      const changed = (req: DialogRequest) => req.id === id && fields.some(([key, value]) => req[key] !== value)
       if (!(s.current && changed(s.current)) && !s.queue.some(changed)) return s
       return {
-        current: s.current && changed(s.current) ? { ...s.current, message } : s.current,
-        queue: s.queue.map((req) => (changed(req) ? { ...req, message } : req)),
+        current: s.current && changed(s.current) ? { ...s.current, ...text } : s.current,
+        queue: s.queue.map((req) => (changed(req) ? { ...req, ...text } : req)),
       }
     }),
+  setMessage: (id, message) => get().setText(id, { message }),
 }))
 
+/** What a live dialog's setup can do while the dialog is open or queued. */
+export interface LiveControls {
+  /** Rewrites the title, message or button labels. */
+  setText: (text: DialogText) => void
+  /** Answers the dialog, for a question the page has settled meanwhile. */
+  close: (value: boolean) => void
+}
+
 /**
- * Keeps a dialog's message current while it is open or queued: called once as the
- * dialog is requested, with a function that replaces its message; what it returns
- * is called when the dialog closes.
+ * Keeps a dialog's text current while it is open or queued: called once as the
+ * dialog is requested, with a function that replaces its message and the controls
+ * above; what it returns is called when the dialog closes, however it closes.
  */
-export type LiveMessage = (setMessage: (message: string) => void) => (() => void) | void
+export type LiveMessage = (setMessage: (message: string) => void, controls: LiveControls) => (() => void) | void
 
 function request(
   partial: Omit<DialogRequest, 'id' | 'resolve'>,
@@ -90,7 +119,9 @@ function request(
     useDialogStore.getState().enqueue({
       ...partial,
       id,
+      // Answered once: a second answer (from inside the first, say) is ignored.
       resolve: (value) => {
+        if (closed) return
         closed = true
         stopLive(stop)
         resolve(value)
@@ -98,7 +129,11 @@ function request(
     })
     if (live) {
       try {
-        const unsubscribe = live((message) => useDialogStore.getState().setMessage(id, message))
+        const store = useDialogStore.getState()
+        const unsubscribe = live((message) => store.setMessage(id, message), {
+          setText: (text) => store.setText(id, text),
+          close: (value) => store.resolveById(id, value),
+        })
         if (closed) stopLive(unsubscribe)
         else stop = unsubscribe
       } catch (error) {
