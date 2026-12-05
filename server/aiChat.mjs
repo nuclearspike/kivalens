@@ -21,7 +21,7 @@ import {
   getMonthlySpend, monthKey, utf8Length, BUDGET_USD,
 } from './aiUsage.mjs'
 import { sendDigestNow } from './digest.mjs'
-import { translations as translationStore } from './runtime.mjs'
+import { StoreUnavailable, storeUnavailable, translations as translationStore } from './runtime.mjs'
 import { closedAtKiva, forgetLoans, sharedTranslation, storedTranslation, TranslationFailed, TranslationRefused } from './translations.mjs'
 import { resolveLoanDetails } from './loanLifecycle.mjs'
 import { eventStream, json, readBody, text } from './http.mjs'
@@ -1858,6 +1858,24 @@ const MAX_SOURCE_CHARS = 8000
  */
 const TRANSLATE_REQUESTS = { limit: positiveInt(process.env.TRANSLATE_MAX_REQUESTS_PER_10_MIN, 120), windowMs: 10 * 60_000 }
 const TRANSLATE_NEW = { limit: positiveInt(process.env.TRANSLATE_MAX_NEW_PER_HOUR, 30), windowMs: 60 * 60_000 }
+/**
+ * All a translate request may take: Heroku's router ends a request that has sent
+ * nothing in 30 s, so the Kiva check, the wait for another server and the model's
+ * one attempt all fit under it, with time left to answer.
+ */
+const TRANSLATE_DEADLINE_MS = positiveInt(process.env.TRANSLATE_DEADLINE_MS, 28_000)
+/** The model's one attempt at most; less when the Kiva check took some of the deadline. */
+const MODEL_WAIT_MS = 25_000
+/** Below this much time for the model, no call starts: it could not finish in the request. */
+const MODEL_MIN_MS = 3_000
+/**
+ * Kept back from the deadline for what follows the model: storing the result and
+ * letting go of the claim (each at most the store's 1.5 s wait, redisTranslations
+ * REDIS_WAIT_MS) and answering. A request waiting on another's stops this early too.
+ */
+const STORE_MARGIN_MS = 3_500
+/** How long the budget read may take: as long as a store call, as it reads the same Redis. */
+const BUDGET_WAIT_MS = 1_500
 
 function positiveInt(value, fallback) {
   const n = Number(value)
@@ -1875,30 +1893,54 @@ function clientOf(request) {
   return crypto.createHash('sha256').update(`kivalens-translate:${address}`).digest('hex').slice(0, 20)
 }
 
-/** Whether this client has asked more than `limit` times in the current window. */
+const bucketOf = (client, kind, windowMs) => `${kind}:${client}:${Math.floor(Date.now() / windowMs)}`
+
+/** Counts this ask, and says whether this client has now asked more than `limit` times in the window. */
 async function overLimit(client, kind, { limit, windowMs }) {
   try {
-    const window = Math.floor(Date.now() / windowMs)
-    return (await translationStore.count(`${kind}:${client}:${window}`, windowMs)) > limit
+    return (await translationStore.count(bucketOf(client, kind, windowMs), windowMs)) > limit
   } catch {
     return false // a store that cannot count does not stop a lender
   }
 }
 
-/** Paragraphs as Kiva writes them: blocks between blank lines, and <p>/<br>/<li> tags. */
-function paragraphsOf(text) {
-  const blocks = text.split(/\n\s*\n/).filter((b) => b.trim()).length
-  const tags = (text.match(/<(p|br|li)\b/gi) || []).length
-  return { blocks, tags }
+/**
+ * The least share of the story's length a whole translation has, by language:
+ * well under what translations run to (French, German, Spanish and the others
+ * about as long as the English or longer; Japanese about half as many characters,
+ * Chinese about a third), so only an answer missing much of the story falls
+ * below. Provisional, from those typical ratios: no partial answer has been seen.
+ */
+const MIN_LENGTH_SHARE = { ja: 0.2, 'zh-Hans': 0.12 }
+const DEFAULT_MIN_LENGTH_SHARE = 0.4
+const visibleLength = (text) => text.replace(/<[^>]*>/g, '').replace(/\s+/g, '').length
+const linesOf = (text) => text.split(/\n|<br\b[^>]*>|<\/p>/i).filter((l) => l.replace(/<[^>]*>/g, '').trim()).length
+
+/**
+ * Why a model's answer is not a whole translation of `source`, or null when it may
+ * be. A model can stop in the normal way having translated part of the story: the
+ * story's lines are kept by instruction, so an answer with fewer than half of them
+ * (blank lines merged or dropped still count) or well short of the story's length
+ * is a part. An answer that keeps every line and most of the length is not caught.
+ */
+function partialAnswer(source, text, lang) {
+  const want = linesOf(source)
+  const got = linesOf(text)
+  if (got < Math.ceil(want / 2)) return `the translation has ${got} of the story's ${want} lines`
+  const share = visibleLength(text) / Math.max(1, visibleLength(source))
+  if (share < (MIN_LENGTH_SHARE[lang] ?? DEFAULT_MIN_LENGTH_SHARE)) return `the translation is ${Math.round(share * 100)}% of the story's length`
+  return null
 }
 
 /**
  * Makes one translation with the model; throws, storing nothing, for a failed,
- * cut-off or partial answer. One attempt of at most 25 s: Heroku ends a request
- * that has sent nothing in 30 s, and a retry the lender would never see would
- * still be paid for. The lender asks again instead.
+ * cut-off or partial answer. One attempt, with what is left of the request's
+ * deadline after STORE_MARGIN_MS (at most MODEL_WAIT_MS): a retry the lender
+ * would never see would still be paid for. The lender asks again instead.
  */
-async function translateWithModel(client, source, langName, waitUntil) {
+async function translateWithModel(client, source, lang, answerBy, waitUntil) {
+  const timeout = Math.min(MODEL_WAIT_MS, answerBy - Date.now() - STORE_MARGIN_MS)
+  if (timeout < MODEL_MIN_MS) throw new TranslationFailed('translate_failed', 'no time left in the request for the model')
   const model = process.env.OPENAI_TRANSLATE_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini'
   const completion = await client.chat.completions.create(
     {
@@ -1909,11 +1951,11 @@ async function translateWithModel(client, source, langName, waitUntil) {
       // borrower-age question sends it: the parameter production's model has answered.
       max_tokens: 6000,
       messages: [
-        { role: 'system', content: `You are a professional translator. Translate the user's text into ${langName}. Translate all of it. Keep every paragraph and line break where it is, and any simple HTML tags exactly as they are. Output ONLY the translated text, with no quotes, notes, or commentary.` },
+        { role: 'system', content: `You are a professional translator. Translate the user's text into ${LANG_NAMES[lang]}. Translate all of it. Keep every paragraph and line break where it is, and any simple HTML tags exactly as they are. Output ONLY the translated text, with no quotes, notes, or commentary.` },
         { role: 'user', content: source },
       ],
     },
-    { timeout: 25_000, maxRetries: 0 },
+    { timeout, maxRetries: 0 },
   )
   // Charged whatever the answer: OpenAI bills a cut-off reply too. The write starts
   // here on every host; it is not awaited, as a slow spend write must not hold a
@@ -1926,12 +1968,8 @@ async function translateWithModel(client, source, langName, waitUntil) {
   const text = (choice?.message?.content || '').trim()
   if (choice?.finish_reason !== 'stop') throw new TranslationFailed('translate_failed', `the model stopped before the end (${choice?.finish_reason ?? 'no reason given'})`)
   if (!text) throw new TranslationFailed('translate_failed', 'the model answered with no text')
-  // A model can stop in the normal way having translated only part of the story.
-  // The story's paragraphs are kept, by instruction, so fewer of them is a part.
-  const want = paragraphsOf(source)
-  const got = paragraphsOf(text)
-  if (got.blocks < want.blocks || got.tags < want.tags)
-    throw new TranslationFailed('translate_failed', `the translation kept ${got.blocks + got.tags} of the story's ${want.blocks + want.tags} paragraphs and breaks`)
+  const partial = partialAnswer(source, text, lang)
+  if (partial) throw new TranslationFailed('translate_failed', partial)
   return text
 }
 
@@ -1941,7 +1979,21 @@ function storyOf(loan) {
   return typeof english === 'string' ? english.trim() : ''
 }
 
+/** The budget read, or StoreUnavailable when it does not answer in BUDGET_WAIT_MS. */
+async function budgetSpent() {
+  let timer
+  try {
+    return await Promise.race([
+      budgetExceeded(),
+      new Promise((_, reject) => (timer = setTimeout(() => reject(new StoreUnavailable('the budget could not be read in time')), BUDGET_WAIT_MS))),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function handleTranslate(state, request, waitUntil) {
+  const answerBy = Date.now() + TRANSLATE_DEADLINE_MS
   const respond = (code, obj, headers = {}) => json(obj, { status: code, headers: { 'Cache-Control': 'no-store', ...headers } })
   if (request.method !== 'POST') return respond(405, { error: 'method_not_allowed' })
   const body = await readBody(request, 4 * 1024)
@@ -1952,8 +2004,7 @@ async function handleTranslate(state, request, waitUntil) {
   const lang = String(payload?.lang || '')
   // hasOwn, not a bare index: a request for lang '__proto__' must 400, not
   // resolve to Object.prototype and reach the model as "[object Object]".
-  const langName = Object.hasOwn(LANG_NAMES, lang) ? LANG_NAMES[lang] : undefined
-  if (!Number.isSafeInteger(loanId) || loanId < 1 || !langName) return respond(400, { error: 'bad_request' })
+  if (!Number.isSafeInteger(loanId) || loanId < 1 || !Object.hasOwn(LANG_NAMES, lang)) return respond(400, { error: 'bad_request' })
   const who = clientOf(request)
   const retryLater = (limits) => ({ 'Retry-After': String(Math.ceil(limits.windowMs / 1000)) })
   if (await overLimit(who, 'req', TRANSLATE_REQUESTS)) return respond(429, { error: 'rate_limited' }, retryLater(TRANSLATE_REQUESTS))
@@ -1968,6 +2019,15 @@ async function handleTranslate(state, request, waitUntil) {
     await forgetLoans([loanId], { closed: true })
     return respond(409, { error: 'not_fundraising', status: loan.status })
   }
+  const unconfirmed = (loan) => {
+    failed(`Kiva did not confirm the loan is raising money (${loan?.kl_lookup_error || loan?.status || 'no answer'})`)
+    return respond(503, { error: 'status_unknown' })
+  }
+  const answerFailure = (e) => {
+    if (e instanceof TranslationRefused) return respond(e.status, { error: e.code }, e.headers)
+    failed(e?.message || e)
+    return storeUnavailable(e) ? respond(503, { error: 'unavailable' }) : respond(502, { error: 'translate_failed' })
+  }
 
   // The loan as the published batch holds it, or as Kiva answers for a loan the
   // batch does not hold (new since, or just closed).
@@ -1979,17 +2039,17 @@ async function handleTranslate(state, request, waitUntil) {
     return respond(503, { error: 'status_unknown' })
   }
   if (closedAtKiva(loan)) return closed(loan)
-  if (loan?.status !== 'fundraising') {
-    failed(`Kiva did not confirm the loan is raising money (${loan?.kl_lookup_error || loan?.status || 'no answer'})`)
-    return respond(503, { error: 'status_unknown' })
+  if (loan?.status !== 'fundraising') return unconfirmed(loan)
+  try {
+    const kept = storyOf(loan) && (await storedTranslation(loanId, lang, storyOf(loan)))
+    if (kept) return respond(200, { translation: kept, cached: true })
+  } catch (e) {
+    return answerFailure(e)
   }
-  const kept = storyOf(loan) && (await storedTranslation(loanId, lang, storyOf(loan)))
-  if (kept) return respond(200, { translation: kept, cached: true })
 
-  // Nothing kept: before anything is paid for, Kiva itself confirms the loan is
-  // still raising money (the batch can be minutes old) and gives the story as it
-  // is now. When Kiva cannot be reached, the batch's word stands: it is Kiva's own
-  // listing, at most a refresh old.
+  // Nothing kept. Before anything is paid for, Kiva itself confirms the loan is
+  // still raising money (the batch can be minutes old, or carry an older story)
+  // and gives the story as it is now. Without that answer, nothing is translated.
   if (loan.kl_status_source !== 'kiva') {
     let fresh
     try {
@@ -1998,7 +2058,8 @@ async function handleTranslate(state, request, waitUntil) {
       fresh = null
     }
     if (closedAtKiva(fresh)) return closed(fresh)
-    if (fresh?.status === 'fundraising') loan = fresh
+    if (fresh?.status !== 'fundraising' || fresh.kl_status_source !== 'kiva') return unconfirmed(fresh)
+    loan = fresh
   }
   const source = storyOf(loan)
   if (!source) return respond(404, { error: 'no_story' })
@@ -2011,19 +2072,22 @@ async function handleTranslate(state, request, waitUntil) {
       source,
       sourceAt: Date.parse(loan.kl_status_checked_at) || Date.now(),
       loan,
-      translate: (s) => translateWithModel(client, s, langName, waitUntil),
-      // Asked only of the request that is about to make the translation.
+      deadline: answerBy - STORE_MARGIN_MS,
+      // Only the request about to make the call is asked, just before it: a waiting
+      // request costs nothing. The allowance is counted last, so a refusal for any
+      // other reason does not use it up.
       admit: async () => {
+        if (answerBy - Date.now() < MODEL_MIN_MS + STORE_MARGIN_MS) throw new TranslationFailed('translate_failed', 'no time left in the request for the model')
+        if (await translationStore.isClosed(loanId)) throw new TranslationRefused(409, 'not_fundraising')
+        if (await budgetSpent()) throw new TranslationRefused(429, 'budget_exceeded')
         if (await overLimit(who, 'new', TRANSLATE_NEW)) throw new TranslationRefused(429, 'rate_limited', retryLater(TRANSLATE_NEW))
-        if (await budgetExceeded()) throw new TranslationRefused(429, 'budget_exceeded')
       },
+      translate: (s) => translateWithModel(client, s, lang, answerBy, waitUntil),
       log: (line) => console.error(line),
     })
     return respond(200, { translation: text, cached: !made })
   } catch (e) {
-    if (e instanceof TranslationRefused) return respond(e.status, { error: e.code }, e.headers)
-    failed(e?.message || e)
-    return respond(502, { error: 'translate_failed' })
+    return answerFailure(e)
   }
 }
 

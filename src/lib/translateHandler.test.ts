@@ -10,7 +10,7 @@ import { recorded } from '../test/upstream'
  * (the client keeps the fetch it was created with).
  */
 
-const hola = (story: string) => story.replace(/[^\n]+/g, 'Hola, mundo')
+const hola = (story: string) => story.replace(/[^\n]+/g, (line) => `Hola: ${line}`)
 const originalFetch = globalThis.fetch
 beforeAll(() => {
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-not-used')

@@ -7,16 +7,26 @@ export declare class TranslationFailed extends Error {
   code: string
   constructor(code: string, message: string)
 }
+export declare class TranslationRefused extends Error {
+  status: number
+  code: string
+  headers: Record<string, string>
+  constructor(status: number, code: string, headers?: Record<string, string>)
+}
+export declare const CLOSED_HOLD_MS: number
+export declare function storedTranslation(loanId: number, lang: string, source: string): Promise<string | null>
 export declare function sharedTranslation(options: {
   loanId: number
   lang: string
   source: string
+  sourceAt?: number
   loan?: { planned_expiration_date?: string | null } | null
+  deadline?: number
   translate: (source: string) => Promise<string>
   admit?: () => Promise<void>
   log?: (line: string) => void
 }): Promise<{ text: string; made: boolean }>
-export declare function forgetLoans(ids: number[], log?: (line: string) => void): Promise<number>
+export declare function forgetLoans(ids: number[], options?: { closed?: boolean; log?: (line: string) => void }): Promise<number>
 export declare function sweepTranslations(fundraising: Set<number>, log?: (line: string) => void, listedAt?: number): Promise<number>
 export declare function sweepOnTimer(
   state: { fundraisingIds?: Set<number>; fundraisingAt?: number; fundraisingListedAt?: number },

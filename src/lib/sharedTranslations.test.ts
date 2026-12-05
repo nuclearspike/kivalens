@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { memoryTranslations, type RuntimeTranslations } from '../../server/runtime.mjs'
+import { memoryTranslations, memoryUsage, type RuntimeTranslations } from '../../server/runtime.mjs'
 import { recorded } from '../test/upstream'
 
 /**
@@ -55,7 +55,9 @@ beforeAll(() => {
     const url = input instanceof Request ? input.url : String(input)
     if (url.includes('/chat/completions')) {
       const body = JSON.parse(String(init?.body)) as CompletionBody
-      const answer = await provider(body)
+      // A call the client gives up on (its timeout) ends as a real fetch would.
+      const abandoned = new Promise<never>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+      const answer = await Promise.race([provider(body), abandoned])
       if (answer.status && answer.status !== 200)
         return Response.json({ error: { message: 'refused by the stand-in', type: 'server_error' } }, { status: answer.status })
       return Response.json({
@@ -95,13 +97,13 @@ function watchClaims(store: RuntimeTranslations) {
 }
 
 /** A fresh server process holding Kiva's recorded loans as its published batch, sharing `store`. */
-async function startServer(store: RuntimeTranslations) {
+async function startServer(store: RuntimeTranslations, parts: Record<string, unknown> = {}) {
   vi.resetModules()
   const runtime = await import('../../server/runtime.mjs')
   const core = await import('../../server/klCore.mjs')
   const ai = await import('../../server/aiChat.mjs')
   const translations = await import('../../server/translations.mjs')
-  runtime.configureRuntime({ translations: store })
+  runtime.configureRuntime({ translations: store, ...parts })
   const state = core.createState()
   state.allLoans = recordedLoans().map((raw) => core.processLoan(raw).loan)
   state.fundraisingIds = new Set(state.allLoans.map((l) => (l as Loan).id))
@@ -115,7 +117,7 @@ async function startServer(store: RuntimeTranslations) {
     return { status: response!.status, retryAfter: response!.headers.get('Retry-After'), body: (await response!.json()) as Record<string, unknown> }
   }
   const held = (id: number) => (state.allLoans as Loan[]).find((l) => l.id === id)!
-  return { state, core, translations, ask, held }
+  return { state, core, translations, runtime, ask, held }
 }
 
 const storyOf = (id: number) => edits[id] ?? recordedLoans().find((l) => l.id === id)!.description.texts.en
@@ -204,7 +206,7 @@ describe("a loan's story, translated once for every reader", () => {
     ['cut off at its length limit', { content: '[German] Halb übersetzt', finish_reason: 'length' }, 'stopped before the end (length)'],
     ['stopped by the content filter', { content: '[German] Halb', finish_reason: 'content_filter' }, 'stopped before the end (content_filter)'],
     ['empty', { content: '   ' }, 'no text'],
-    ['missing paragraphs, though the model said it was done', { content: 'Julius wohnt in der Provinz Cebu.' }, 'paragraphs'],
+    ['missing paragraphs, though the model said it was done', { content: 'Julius wohnt in der Provinz Cebu.' }, "of the story's 3 lines"],
   ])('a translation that was %s is not kept, is logged, and the next request tries again', async (_what, failure, reason) => {
     const store = memoryTranslations()
     const server = await startServer(store)
@@ -232,6 +234,50 @@ describe("a loan's story, translated once for every reader", () => {
       expect((await server.ask(THIRD, 'nl')).status).toBe(502)
       expect(provider).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('a whole translation that writes its paragraphs with single line breaks is kept', async () => {
+    const server = await startServer(memoryTranslations())
+    provider.mockImplementationOnce((body) => ({ content: `[German] ${asked(body).source.replace(/\n\s*\n/g, '\n')}` }))
+    expect(await server.ask(SECOND, 'de')).toMatchObject({ status: 200, body: { cached: false } })
+  })
+
+  it('an answer of only the first sentence of each paragraph is not kept, where that is well short of the story', async () => {
+    const server = await startServer(memoryTranslations())
+    await quietly(async (logged) => {
+      provider.mockImplementationOnce((body) => ({
+        content: asked(body).source.split(/\n\s*\n/).map((p) => p.split(/(?<=[.!?])\s/)[0]).join('\n\n'),
+      }))
+      expect(await server.ask(FIRST, 'fr')).toMatchObject({ status: 502 })
+      expect(failureLines(logged)[0]).toContain("of the story's length")
+    })
+  })
+
+  it('a request answers within its deadline, under Heroku\'s 30 s, however long the model takes', async () => {
+    vi.stubEnv('TRANSLATE_DEADLINE_MS', '8000') // the model gets what is left after 3.5 s for storing
+    try {
+      const server = await startServer(memoryTranslations())
+      provider.mockImplementation(() => new Promise(() => {})) // never answers
+      await quietly(async () => {
+        const started = Date.now()
+        expect(await server.ask(THIRD, 'es')).toMatchObject({ status: 502 })
+        expect(Date.now() - started).toBeLessThan(8000)
+        expect(provider).toHaveBeenCalledTimes(1)
+      })
+    } finally {
+      vi.stubEnv('TRANSLATE_DEADLINE_MS', undefined as unknown as string)
+    }
+  })
+
+  it('a budget that cannot be read in time is not a reason to wait past the deadline, or to pay', async () => {
+    const usage = { ...memoryUsage(), getSpend: () => new Promise<number>(() => {}) }
+    const server = await startServer(memoryTranslations(), { usage })
+    await quietly(async () => {
+      const started = Date.now()
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+      expect(Date.now() - started).toBeLessThan(3000)
+    })
+    expect(provider).not.toHaveBeenCalled()
   })
 
   it('readers waiting on a translation that fails all hear it failed, nothing is kept, and only one call is made', async () => {
@@ -379,6 +425,75 @@ describe('a loan that stops raising money loses its translations, every language
     expect(await store.loanIds()).toEqual([])
   })
 
+  it('and a loan a lookup saw close is not translated when Kiva then cannot be asked, though the batch still holds it', async () => {
+    const server = await startServer(memoryTranslations())
+    closures[FIRST] = 'expired'
+    await server.core.handleApi(server.state, new Request('http://localhost/graphql', { method: 'POST', body: `{loans(ids:[${FIRST}],refresh:true){id status}}` }))
+    kiva = () => new Response('', { status: 503 })
+    await quietly(async () => {
+      expect(await server.ask(FIRST, 'ja')).toMatchObject({ status: 503, body: { error: 'status_unknown' } })
+      expect(provider).not.toHaveBeenCalled()
+    })
+  })
+
+  it('and an older copy of the story in the batch is never translated over a newer one when Kiva cannot be asked', async () => {
+    const store = memoryTranslations()
+    const server = await startServer(store)
+    edits[FIRST] = `${storyOf(FIRST)} (Updated by the field partner.)`
+    expect((await server.ask(FIRST, 'de')).body.translation).toBe(`[German] ${edits[FIRST]}`)
+    kiva = () => new Response('', { status: 503 }) // the batch still carries the older story
+    await quietly(async () => {
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503 })
+    })
+    expect((await store.get(FIRST, 'de'))?.text).toBe(`[German] ${edits[FIRST]}`)
+    expect(provider).toHaveBeenCalledTimes(1)
+  })
+
+  it('and a server waiting for a translation that was not kept, the loan having closed, fails rather than paying for it again', async () => {
+    const { store, outcomes } = watchClaims(memoryTranslations())
+    const one = await startServer(store)
+    const two = await startServer(store)
+    const held = gate()
+    provider.mockImplementation(async (body) => {
+      await held.promise
+      return echo(body)
+    })
+    await quietly(async () => {
+      const first = one.ask(FIRST, 'de')
+      await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1))
+      const second = two.ask(FIRST, 'de')
+      await vi.waitFor(() => expect(outcomes).toContain(null))
+      closures[FIRST] = 'funded'
+      await one.core.handleApi(one.state, new Request('http://localhost/graphql', { method: 'POST', body: `{loans(ids:[${FIRST}],refresh:true){id status}}` }))
+      await new Promise((r) => setTimeout(r, 10))
+      held.release()
+      expect((await first).status).toBe(200)
+      expect((await second).status).toBe(502)
+      expect(provider).toHaveBeenCalledTimes(1)
+      expect(await store.loanIds()).toEqual([])
+    })
+  })
+
+  it('and a publish sweep leaves a language written after its listing began', async () => {
+    const { store, server } = await translatedTwice()
+    const listedAt = Date.now() + 1
+    await new Promise((r) => setTimeout(r, 5))
+    expect((await server.ask(FIRST, 'it')).status).toBe(200)
+    await server.translations.sweepTranslations(new Set([SECOND]), () => {}, listedAt)
+    expect(await store.get(FIRST, 'de')).toBeNull()
+    expect(await store.get(FIRST, 'zh-Hans')).toBeNull()
+    expect((await store.get(FIRST, 'it'))?.text).toBe(`[Italian] ${storyOf(FIRST)}`)
+  })
+
+  it('and one Kiva reported closed after confirming it, but before the call, gets no call', async () => {
+    const store = memoryTranslations()
+    const server = await startServer(store)
+    // Kiva confirms it (a lookup elsewhere just saw it close; this answer was older).
+    await store.forget([FIRST], { closedForMs: 60_000 })
+    expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 409, body: { error: 'not_fundraising' } })
+    expect(provider).not.toHaveBeenCalled()
+  })
+
   it('on the timer the refresh starts, asking Kiva itself when no batch has been published lately', async () => {
     const { store, server } = await translatedTwice()
     server.state.fundraisingAt = Date.now() - 60 * 60_000 // refreshes have been failing for an hour
@@ -499,24 +614,49 @@ describe('a client asking too often is turned away', () => {
     expect(provider).toHaveBeenCalledTimes(1)
   })
 
-  it('and a reader waiting on a request that was refused makes the translation on their own account', async () => {
-    const { translations } = await startServer(memoryTranslations())
-    const refusal = gate()
-    const translate = vi.fn(async (s: string) => `[German] ${s}`)
-    const overLimit = vi.fn(async () => {
-      await refusal.promise
-      throw new translations.TranslationRefused(429, 'rate_limited')
+  it('only the request about to make a call is checked, so two readers with one call left between them make one', async () => {
+    vi.stubEnv('TRANSLATE_MAX_NEW_PER_HOUR', '1')
+    const server = await startServer(memoryTranslations())
+    const answers = await Promise.all([server.ask(FIRST, 'de'), server.ask(SECOND, 'de')]) // the same reader, two loans
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 429])
+    expect(provider).toHaveBeenCalledTimes(1)
+  })
+
+  it('a reader waiting on a request that was refused is told to try again, and then gets it, paying once', async () => {
+    vi.stubEnv('TRANSLATE_MAX_NEW_PER_HOUR', '1')
+    const budget = gate()
+    const usage = { ...memoryUsage(), getSpend: vi.fn(async () => { await budget.promise; return 0 }) }
+    const { store, outcomes } = watchClaims(memoryTranslations())
+    const server = await startServer(store, { usage })
+    budget.release() // the over-limit reader's own call
+    expect((await server.ask(SECOND, 'de', '192.0.2.50')).status).toBe(200)
+    const held = gate()
+    usage.getSpend.mockImplementation(async () => { await held.promise; return 0 })
+    const over = server.ask(FIRST, 'fr', '192.0.2.50') // makes it; held in the budget read
+    await vi.waitFor(() => expect(usage.getSpend).toHaveBeenCalledTimes(2))
+    const waiting = server.ask(FIRST, 'fr', '198.51.100.60')
+    await vi.waitFor(() => expect(outcomes.filter((o) => o === null)).toHaveLength(1))
+    held.release()
+    expect(await over).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
+    expect(await waiting).toMatchObject({ status: 502 })
+    usage.getSpend.mockImplementation(async () => 0)
+    expect(await server.ask(FIRST, 'fr', '198.51.100.60')).toMatchObject({ status: 200, body: { translation: `[French] ${storyOf(FIRST)}` } })
+    expect(provider).toHaveBeenCalledTimes(2)
+  })
+
+  it('a request with too little time left for the model makes no call and uses none of the allowance', async () => {
+    vi.stubEnv('TRANSLATE_MAX_NEW_PER_HOUR', '1')
+    vi.stubEnv('TRANSLATE_DEADLINE_MS', '6400') // the model and the store margin need 6.5 s
+    const store = memoryTranslations()
+    const hurried = await startServer(store)
+    vi.stubEnv('TRANSLATE_DEADLINE_MS', undefined as unknown as string)
+    await quietly(async (logged) => {
+      expect(await hurried.ask(FIRST, 'de')).toMatchObject({ status: 502 })
+      expect(failureLines(logged)[0]).toContain('no time left')
     })
-    const underLimit = vi.fn(async () => {})
-    const options = { loanId: FIRST, lang: 'de', source: storyOf(FIRST), translate }
-    const refused = translations.sharedTranslation({ ...options, admit: overLimit })
-    await vi.waitFor(() => expect(overLimit).toHaveBeenCalled())
-    const waiting = translations.sharedTranslation({ ...options, admit: underLimit })
-    refusal.release()
-    await expect(refused).rejects.toBeInstanceOf(translations.TranslationRefused)
-    expect(await waiting).toEqual({ text: `[German] ${storyOf(FIRST)}`, made: true })
-    expect(translate).toHaveBeenCalledTimes(1)
-    expect(underLimit).toHaveBeenCalledTimes(1)
+    expect(provider).not.toHaveBeenCalled()
+    const unhurried = await startServer(store)
+    expect((await unhurried.ask(FIRST, 'de')).status).toBe(200)
   })
 })
 
@@ -544,9 +684,42 @@ function storeContract(name: string, makeStore: () => Promise<RuntimeTranslation
       expect(await store.loanIds()).toEqual([2])
       // Forgotten as not listed: a new entry is taken. Forgotten as closed: not.
       expect(await store.put(1, 'de', { hash: 'h1', text: 'eins' }, until(), 100)).toBe(true)
-      await store.forget([1], 60_000)
+      await store.forget([1], { closedForMs: 60_000 })
       expect(await store.put(1, 'de', { hash: 'h1', text: 'eins' }, until(), 100)).toBe(false)
       expect(await store.get(1, 'de')).toBeNull()
+      expect(await store.isClosed(1)).toBe(true)
+      expect(await store.isClosed(2)).toBe(false)
+    })
+
+    it('deletes, for a sweep, only the entries written before its listing, leaving a loan\'s newer languages', async () => {
+      const store = await makeStore()
+      await store.put(1, 'de', { hash: 'h', text: 'vorher' }, until(), 100)
+      await new Promise((r) => setTimeout(r, 5))
+      const listedAt = Date.now()
+      await new Promise((r) => setTimeout(r, 5))
+      await store.put(1, 'ja', { hash: 'h', text: 'あと' }, until(), 100)
+      expect(await store.forget([1], { writtenBefore: listedAt })).toBe(1)
+      expect(await store.get(1, 'de')).toBeNull()
+      expect((await store.get(1, 'ja'))?.text).toBe('あと')
+    })
+
+    it('lets a translation of an older reading replace a newer one that has expired, while another language lives on', async () => {
+      const store = await makeStore()
+      await store.put(1, 'ja', { hash: 'h', text: 'ながい', sourceAt: 1 }, until(), 100)
+      await store.put(1, 'de', { hash: 'new', text: 'neu', sourceAt: 2000 }, Date.now() + 40, 100)
+      await new Promise((r) => setTimeout(r, 80))
+      expect(await store.put(1, 'de', { hash: 'old', text: 'alt', sourceAt: 1000 }, until(), 100)).toBe(true)
+      expect((await store.get(1, 'de'))?.text).toBe('alt')
+    })
+
+    it('lets each language of a loan go at its own time', async () => {
+      const store = await makeStore()
+      await store.put(1, 'de', { hash: 'h', text: 'bleibt' }, until(), 100)
+      await store.put(1, 'ja', { hash: 'h', text: 'すぐ' }, Date.now() + 40, 100)
+      await new Promise((r) => setTimeout(r, 80))
+      expect(await store.get(1, 'ja')).toBeNull()
+      expect((await store.get(1, 'de'))?.text).toBe('bleibt')
+      expect(await store.loanIds()).toEqual([1])
     })
 
     it('lists the loans written before a time, for a sweep by a batch listed then', async () => {
@@ -646,7 +819,7 @@ describe.runIf(!!REDIS_SERVER)('the translations kept in Redis', () => {
     expect(provider).toHaveBeenCalledTimes(1)
     // Deflated on the way in, and set to go a day past the recorded loan's planned
     // expiration, which has passed: a day from now.
-    const key = `kl:{xlate}:v1:loan:${FIRST}`
+    const key = `kl:xlate:v1:loan:${FIRST}`
     expect(Math.abs((await a.client.pTTL(key)) - 24 * 60 * 60_000)).toBeLessThan(10_000)
     expect(String(await a.client.hGet(key, 'de'))).not.toContain('German')
   })
@@ -670,9 +843,9 @@ describe.runIf(!!REDIS_SERVER)('the translations kept in Redis', () => {
     expect(provider).toHaveBeenCalledTimes(1)
   })
 
-  it('a dyno that loses Redis for a while keeps working from memory, and a deletion clears that memory too', async () => {
+  it('while Redis fails, nothing is translated or charged; the reader is asked to try again', async () => {
     const { client } = await dyno()
-    let broken = false
+    let broken = true
     const flaky = new Proxy(client, {
       get(target, prop) {
         const value = target[prop]
@@ -681,23 +854,96 @@ describe.runIf(!!REDIS_SERVER)('the translations kept in Redis', () => {
       },
     })
     const { redisTranslations } = await import('../../server/redisTranslations.mjs')
-    const store = redisTranslations(async () => flaky)
-    broken = true
-    expect(await store.put(7, 'de', { hash: 'h', text: 'sieben', sourceAt: 1 }, Date.now() + 60_000, 10)).toBe(true)
-    expect((await store.get(7, 'de'))?.text).toBe('sieben')
+    const server = await startServer(redisTranslations(async () => flaky, { restMs: 0 }))
+    await quietly(async () => {
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+    })
+    expect(provider).not.toHaveBeenCalled()
     broken = false
-    expect(await store.get(7, 'de')).toBeNull() // Redis answers, and has no such entry
-    expect(await store.loanIds()).toEqual([7]) // but a sweep still sees the copy in memory
-    await store.forget([7])
-    broken = true
-    expect(await store.get(7, 'de')).toBeNull()
+    expect((await server.ask(FIRST, 'de')).status).toBe(200)
+    expect(provider).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a loan\'s hash as long as its longest-lived language', async () => {
+    const { store, client } = await dyno()
+    await store.put(1, 'de', { hash: 'h', text: 'lang' }, Date.now() + 60 * 60_000, 100)
+    await store.put(1, 'ja', { hash: 'h', text: 'みじかい' }, Date.now() + 60_000, 100)
+    expect(await client.pTTL('kl:xlate:v1:loan:1')).toBeGreaterThan(59 * 60_000)
+  })
+
+  it('a sole language replaced with a shorter-lived one takes the hash\'s life down with it', async () => {
+    const { store, client } = await dyno()
+    await store.put(1, 'de', { hash: 'h', text: 'lang', sourceAt: 1 }, Date.now() + 60 * 60_000, 100)
+    await store.put(1, 'de', { hash: 'h2', text: 'kurz', sourceAt: 2 }, Date.now() + 60_000, 100)
+    expect(await client.pTTL('kl:xlate:v1:loan:1')).toBeLessThan(61_000)
+  })
+
+  it('a Redis that does not answer costs one call its wait, then calls are refused at once for a while', async () => {
+    const { redisTranslations } = await import('../../server/redisTranslations.mjs')
+    let calls = 0
+    const silent = new Proxy({}, { get: () => () => { calls++; return new Promise(() => {}) } })
+    const store = redisTranslations(async () => silent, { waitMs: 50, restMs: 60_000 })
+    const started = Date.now()
+    await expect(store.get(8, 'de')).rejects.toHaveProperty('name', 'StoreUnavailable')
+    await expect(store.claim('8:de:h', 1000)).rejects.toHaveProperty('name', 'StoreUnavailable')
+    await expect(store.put(8, 'de', { hash: 'h', text: 'acht' }, Date.now() + 60_000, 10)).rejects.toHaveProperty('name', 'StoreUnavailable')
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(calls).toBe(1)
+    // And a connection that never comes up is the same.
+    const neverConnects = redisTranslations(() => new Promise(() => {}), { waitMs: 50 })
+    await expect(neverConnects.get(8, 'de')).rejects.toHaveProperty('name', 'StoreUnavailable')
+  })
+
+  it('a reader is answered within the deadline when Redis does not answer, and nothing is paid for', async () => {
+    const { redisTranslations } = await import('../../server/redisTranslations.mjs')
+    const silent = new Proxy({}, { get: () => () => new Promise(() => {}) })
+    const server = await startServer(redisTranslations(async () => silent))
+    await quietly(async () => {
+      const started = Date.now()
+      expect(await server.ask(FIRST, 'de')).toMatchObject({ status: 503, body: { error: 'unavailable' } })
+      expect(Date.now() - started).toBeLessThan(5000)
+    })
+    expect(provider).not.toHaveBeenCalled()
+  })
+
+  it('a deletion sent while an earlier write has not landed lands after it, so the text does not come back', async () => {
+    const a = await dyno()
+    const admin = await connect()
+    const { redisTranslations } = await import('../../server/redisTranslations.mjs')
+    const store = redisTranslations(async () => a.client, { waitMs: 100, restMs: 60_000 })
+    await admin.sendCommand(['CLIENT', 'PAUSE', '400'])
+    await expect(store.put(10, 'de', { hash: 'h', text: 'zehn' }, Date.now() + 60_000, 10)).rejects.toThrow()
+    // Kiva reports it closed while Redis is still stalled, and the store is resting.
+    await expect(store.forget([10], { closedForMs: 60_000 })).rejects.toThrow()
+    await new Promise((r) => setTimeout(r, 600))
+    expect(await admin.exists('kl:xlate:v1:loan:10')).toBe(0)
+    expect(await admin.exists('kl:xlate:v1:closed:10')).toBe(1)
+  })
+
+  it('a claim won after its caller stopped waiting is let go when it lands', async () => {
+    const a = await dyno()
+    const admin = await connect()
+    const { redisTranslations } = await import('../../server/redisTranslations.mjs')
+    const store = redisTranslations(async () => a.client, { waitMs: 100 })
+    await admin.sendCommand(['CLIENT', 'PAUSE', '400'])
+    await expect(store.claim('11:de:h', 60_000)).rejects.toThrow()
+    await new Promise((r) => setTimeout(r, 600))
+    expect(await admin.exists('kl:xlate:v1:claim:11:de:h')).toBe(0)
+  })
+
+  it('a closure one dyno recorded refuses another dyno\'s write', async () => {
+    const a = (await dyno()).store
+    const b = (await dyno()).store
+    await a.forget([12], { closedForMs: 60_000 })
+    expect(await b.isClosed(12)).toBe(true)
+    expect(await b.put(12, 'de', { hash: 'h', text: 'zwölf' }, Date.now() + 60_000, 10)).toBe(false)
   })
 
   it('counts a client’s requests with the window’s end set in the same step', async () => {
     const { store, client } = await dyno()
     expect(await store.count('new:abc:1', 60_000)).toBe(1)
     expect(await store.count('new:abc:1', 60_000)).toBe(2)
-    expect(await client.pTTL('kl:{xlate}:v1:rate:new:abc:1')).toBeGreaterThan(50_000)
+    expect(await client.pTTL('kl:xlate:v1:rate:new:abc:1')).toBeGreaterThan(50_000)
   })
 
   storeContract('Redis', async () => (await dyno()).store)

@@ -8,11 +8,14 @@
  * the stored text when that hash is the hash of the story as Kiva has it now; an
  * edited story has another hash, so it is translated again and replaces the old.
  *
- * Requests that arrive while a translation is being made share it: in one process
- * they wait on the same promise, and across processes the store's claim lets one
- * translate while the others read its result. Only the request that makes the
- * call is counted against its client's limit and the budget. Nothing a failed or
- * cut-off translation produced is stored, so the next request tries again.
+ * Requests that arrive while a translation is being made share it: the store's
+ * claim lets one request, on any dyno, make it while the others read its result,
+ * and in the claiming process the others wait on the same promise. The request
+ * that makes the call is admitted (aiChat's route: closure, budget, its client's
+ * allowance, time left) just before it, and only then can others wait on it, so
+ * a refusal is never anyone else's. Nothing a failed or partial translation
+ * produced is stored, so the next request tries again. A store that cannot be
+ * reached fails the request: nothing is translated that others could not see.
  *
  * A loan's translations, every language, go when it stops raising money:
  *   - at once, when this server sees Kiva report it funded, expired, gone or in
@@ -46,37 +49,25 @@ const MAX_KEEP_MS = 90 * DAY_MS
 
 /**
  * How many translations the store holds before the oldest are dropped. Room for
- * every fundraising loan (about 4,000) in most of a language, or a few hundred in
- * all eight; at roughly 1–2 KB each, deflated, about 6 MB of the 30 MB Redis plan
- * that also holds the warm-start snapshot. Provisional: set by
+ * every fundraising loan (about 6,000 on 2026-12-05) in half a language, or a few
+ * hundred in all eight; at roughly 1–2 KB each, deflated, about 6 MB of the 30 MB
+ * Redis plan that also holds the warm-start snapshot. Provisional: set by
  * TRANSLATE_CACHE_MAX_ENTRIES once real use says otherwise.
  */
 export const MAX_ENTRIES = positiveInt(process.env.TRANSLATE_CACHE_MAX_ENTRIES, 3000)
 
 /**
- * How long a process may hold a translation before others stop waiting for it:
- * well past the one provider call it makes (aiChat's translate gives it 25 s, no
- * retry), so a slow translation is not made twice.
+ * How long a claim lasts if its holder never lets go (a crashed dyno): well past a
+ * whole request (aiChat's TRANSLATE_DEADLINE_MS, under Heroku's 30 s), so a slow
+ * translation is not made twice.
  */
 export const CLAIM_MS = 120_000
-/**
- * How long a request waits for another process's translation: Heroku's router
- * ends a request that has sent nothing in 30 s, so waiting longer helps no one.
- */
-const FOLLOW_MS = 29_000
 const FOLLOW_POLL_MS = 250
 /**
- * How long a loan Kiva reported closed refuses new translations: longer than any
- * translation under way when it closed, and short enough that a loan whose funding
- * Kiva reverses is translated and kept again the next day.
+ * How long a loan Kiva reported closed refuses new translations: as long as a
+ * translation that was under way then can still be stored (a claim's life).
  */
-export const CLOSED_HOLD_MS = DAY_MS
-/**
- * How long a failed attempt stays marked for the processes that waited on it, so
- * they report the failure rather than each making an attempt of its own. The next
- * request after that tries again.
- */
-const FAILED_MARK_MS = 5_000
+export const CLOSED_HOLD_MS = CLAIM_MS
 
 function positiveInt(value, fallback) {
   const n = Number(value)
@@ -103,7 +94,7 @@ export class TranslationFailed extends Error {
   }
 }
 
-/** A request turned away before its translation was started (a limit, the budget). */
+/** A request the route's admission turned away before its call: its status and code. */
 export class TranslationRefused extends Error {
   constructor(status, code, headers = {}) {
     super(code)
@@ -120,15 +111,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const making = new Map()
 
 async function stored(loanId, lang, hash) {
-  try {
-    const entry = await store.get(loanId, lang)
-    return entry?.hash === hash ? entry.text : null
-  } catch {
-    return null
-  }
+  const entry = await store.get(loanId, lang)
+  return entry?.hash === hash ? entry.text : null
 }
 
-/** The kept translation of exactly this story, or null. */
+/** The kept translation of exactly this story, or null. Throws when the store cannot be reached. */
 export function storedTranslation(loanId, lang, source) {
   return stored(loanId, lang, sourceHash(source))
 }
@@ -137,132 +124,79 @@ export function storedTranslation(loanId, lang, source) {
  * The loan's story in `lang`, as `{ text, made }`: `made` is true only for the
  * request whose call to `translate` produced it. A kept translation of this very
  * story is returned at once, and a request that finds the same translation under
- * way waits for it. Otherwise this request makes it: `admit()` runs first (it
- * throws a TranslationRefused for a limit or the budget), only once this process
- * holds the claim and no other has stored it meanwhile, so a request that only
- * waits is never counted.
- *
- * `translate(source)` must throw for a failed or partial answer; nothing it throws
- * is stored, and every request waiting on that attempt gets the error, except a
- * refusal of the request that made it, after which each waiting request tries
- * once more on its own account. `sourceAt` is when `source` was read from Kiva:
- * a translation of an older reading never replaces one of a newer.
+ * way, in this process or another, waits for it until `deadline`. Otherwise this
+ * request makes it: `admit()` runs first (it throws a TranslationRefused, or a
+ * TranslationFailed when no time is left), then `translate(source)`, which must
+ * throw for a failed or partial answer; every request waiting on that attempt
+ * gets the error. `sourceAt` is when `source` was read from Kiva: a translation
+ * of an older reading never replaces one of a newer.
  */
-export async function sharedTranslation(options, retried = false) {
-  const { loanId, lang, source } = options
+export async function sharedTranslation({ loanId, lang, source, deadline = Date.now() + 25_000, ...rest }) {
   const hash = sourceHash(source)
   const hit = await stored(loanId, lang, hash)
   if (hit != null) return { text: hit, made: false }
   const slot = `${loanId}:${lang}:${hash}`
-  // Once more on this request's own account, when what it waited on ended in no
-  // translation without failing: the maker was refused, or could not store it.
-  const again = () => {
-    if (retried) throw new TranslationFailed('translate_failed', 'the translation it waited for was not made')
-    return sharedTranslation(options, true)
-  }
   const under = making.get(slot)
-  if (under) {
-    let result
-    try {
-      result = await under
-    } catch (e) {
-      if (e instanceof TranslationRefused) return again()
-      throw e
-    }
-    return result ? { ...result, made: false } : again()
-  }
-  const job = make({ ...options, hash, slot })
-  making.set(slot, job)
-  let result
-  try {
-    result = await job
-  } finally {
-    if (making.get(slot) === job) making.delete(slot)
-  }
-  return result ?? again()
+  if (under) return { ...(await under), made: false }
+  return make({ loanId, lang, hash, slot, source, deadline, ...rest })
 }
 
-async function make({ loanId, lang, hash, slot, source, sourceAt = Date.now(), loan, translate, admit = async () => {}, log = console.log }) {
-  let token = null
-  try {
-    token = await store.claim(slot, CLAIM_MS)
-  } catch {
-    // No claim to be had: translate unshared rather than not at all.
-    token = 'unclaimed'
-  }
-  if (!token) return follow({ loanId, lang, hash, slot })
+async function make({ loanId, lang, hash, slot, source, deadline, sourceAt = Date.now(), loan, translate, admit = async () => {}, log = console.log }) {
+  const token = await store.claim(slot, CLAIM_MS)
+  if (!token) return follow({ loanId, lang, hash, slot, deadline })
+  let job = null
   try {
     // Another process may have stored it between this request's read and its claim.
     const meanwhile = await stored(loanId, lang, hash)
     if (meanwhile != null) return { text: meanwhile, made: false }
     await admit()
-    let text
-    try {
-      text = await translate(source)
-    } catch (e) {
-      // Marked before the claim is released, so the processes waiting on it report
-      // this failure instead of each making an attempt.
-      await store.claim(`failed:${slot}`, FAILED_MARK_MS).catch(() => {})
-      throw e
-    }
-    // Stored before the claim is released, so a process waiting on the claim finds it.
-    try {
-      await store.put(loanId, lang, { hash, text, sourceAt }, keepUntil(loan), MAX_ENTRIES)
-    } catch (e) {
-      log(`[translate] could not store a translation: ${reasonOf(e)}`)
-    }
-    return { text, made: true }
+    job = (async () => {
+      const text = await translate(source)
+      // Stored before the claim is released, so a process waiting on the claim
+      // finds it. Refused for a loan Kiva reported closed meanwhile: the reader who
+      // asked while it raised money still gets it, and no one else does.
+      try {
+        await store.put(loanId, lang, { hash, text, sourceAt }, keepUntil(loan), MAX_ENTRIES)
+      } catch (e) {
+        log(`[translate] could not store a translation: ${reasonOf(e)}`)
+      }
+      return { text, made: true }
+    })()
+    making.set(slot, job)
+    return await job
   } finally {
-    if (token !== 'unclaimed') await store.release(slot, token).catch(() => {})
+    if (job && making.get(slot) === job) making.delete(slot)
+    await store.release(slot, token).catch(() => {})
   }
 }
 
 /**
- * Waits for the process that holds the claim to store its translation. Null when
- * it let go without storing one and without failing (it was refused): the caller
- * may then make it itself.
+ * Waits, one store read per poll, for the request that holds the claim to store
+ * its translation. When it lets go without one (its translation failed, was
+ * refused or was not stored) or `deadline` comes, this request fails, and the
+ * next one tries again.
  */
-async function follow({ loanId, lang, hash, slot }) {
-  const deadline = Date.now() + FOLLOW_MS
-  while (Date.now() < deadline) {
+async function follow({ loanId, lang, hash, slot, deadline }) {
+  while (Date.now() + FOLLOW_POLL_MS < deadline) {
     await sleep(FOLLOW_POLL_MS)
-    const text = await stored(loanId, lang, hash)
-    if (text != null) return { text, made: false }
-    let held = true
-    try {
-      held = await store.claimed(slot)
-    } catch {
-      /* unknown: keep waiting until the deadline */
-    }
-    if (!held) {
-      const late = await stored(loanId, lang, hash)
-      if (late != null) return { text: late, made: false }
-      let failed = false
-      try {
-        failed = await store.claimed(`failed:${slot}`)
-      } catch {
-        /* unknown: treated as not failed */
-      }
-      // Its translation failed: this request fails too, and the next one tries again.
-      if (failed) throw new TranslationFailed('translate_failed', 'the translation another server was making failed')
-      return null
-    }
+    const { entry, claimed } = await store.slot(loanId, lang, slot)
+    if (entry?.hash === hash) return { text: entry.text, made: false }
+    if (!claimed) throw new TranslationFailed('translate_failed', 'the translation another request was making was not stored')
   }
-  throw new TranslationFailed('translate_failed', 'timed out waiting for another server to translate it')
+  throw new TranslationFailed('translate_failed', 'timed out waiting for another request to translate it')
 }
 
 /**
  * Deletes every translation of these loans. `closed`: Kiva itself reported them
  * closed, so for CLOSED_HOLD_MS nothing new is stored for them (a translation
- * finishing after this is not kept). A batch that merely does not list a loan
- * says less, so its sweep does not hold it. Never throws: a failure is logged and
- * left to the next sweep and the entries' own expiry.
+ * finishing after this is not kept). Never throws: a failure is logged and left to
+ * the next sweep and the entries' own expiry.
  */
 export async function forgetLoans(ids, { closed = false, log = console.log } = {}) {
   const loanIds = [...new Set(ids)].filter((id) => Number.isSafeInteger(id) && id > 0)
   if (!loanIds.length) return 0
   try {
-    return await store.forget(loanIds, closed ? CLOSED_HOLD_MS : 0)
+    return await store.forget(loanIds, { closedForMs: closed ? CLOSED_HOLD_MS : 0 })
   } catch (e) {
     log(`[translate] could not delete translations of closed loans: ${reasonOf(e)}`)
     return 0
@@ -274,8 +208,9 @@ export async function forgetLoans(ids, { closed = false, log = console.log } = {
  * loan ids a freshly published batch holds) does not. Run with each publish.
  *
  * `listedAt` is when that batch began reading Kiva's listing. A translation
- * written since is not judged by it: a loan posted after the listing passed it
- * is raising money though the batch does not hold it, and the next batch judges it.
+ * written since is not judged by it, and is not deleted with its loan's older
+ * ones: a loan posted after the listing passed it is raising money though the
+ * batch does not hold it, and the next batch judges it.
  */
 export async function sweepTranslations(fundraising, log = console.log, listedAt = Infinity) {
   let cached
@@ -286,9 +221,15 @@ export async function sweepTranslations(fundraising, log = console.log, listedAt
     return 0
   }
   const closed = cached.filter((id) => !fundraising.has(id))
-  const n = await forgetLoans(closed, { log })
-  if (closed.length) log(`[translate] sweep: deleted the translations of ${closed.length} loans no longer raising money`)
-  return n
+  if (!closed.length) return 0
+  try {
+    const n = await store.forget(closed, { writtenBefore: listedAt })
+    log(`[translate] sweep: deleted the translations of ${closed.length} loans no longer raising money`)
+    return n
+  } catch (e) {
+    log(`[translate] sweep could not delete translations: ${reasonOf(e)}`)
+    return 0
+  }
 }
 
 /**

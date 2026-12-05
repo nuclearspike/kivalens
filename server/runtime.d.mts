@@ -24,17 +24,28 @@ export interface StoredTranslation {
 }
 export interface RuntimeTranslations {
   get(loanId: number, lang: string): Promise<StoredTranslation | null>
+  /** The entry and whether this claim is still held, in one read (for a process waiting on it). */
+  slot(loanId: number, lang: string, slot: string): Promise<{ entry: StoredTranslation | null; claimed: boolean }>
   /** False when refused: the loan was reported closed, or a translation of a newer reading is kept. */
   put(loanId: number, lang: string, entry: StoredTranslation, keepUntil: number, maxEntries: number): Promise<boolean>
-  /** Deletes every language of these loans; with closedForMs, refuses new entries for them that long. */
-  forget(loanIds: number[], closedForMs?: number): Promise<number>
+  /**
+   * Deletes these loans' entries written before `writtenBefore` (all when omitted);
+   * with closedForMs, refuses new entries for them that long. Answers how many loans lost one.
+   */
+  forget(loanIds: number[], options?: { closedForMs?: number; writtenBefore?: number }): Promise<number>
+  /** Whether new entries for this loan are refused (it was reported closed lately). */
+  isClosed(loanId: number): Promise<boolean>
   /** Loans with a translation written before `writtenBefore` (ms since the epoch; all when omitted). */
   loanIds(writtenBefore?: number): Promise<number[]>
   claim(slot: string, ms: number): Promise<string | null>
   claimed(slot: string): Promise<boolean>
   release(slot: string, token: string): Promise<void>
+  /** Adds one to the bucket and answers its count in the current window. */
   count(bucket: string, windowMs: number): Promise<number>
 }
+/** A shared store is configured but did not answer: the caller answers "try again". */
+export declare class StoreUnavailable extends Error {}
+export declare function storeUnavailable(e: unknown): boolean
 export declare function memoryCache(): RuntimeCache
 export declare function memoryTranslations(): RuntimeTranslations
 export declare const noSnapshots: RuntimeSnapshots

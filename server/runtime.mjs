@@ -103,16 +103,27 @@ export function memoryUsage() {
 }
 
 /**
+ * A shared store is configured but did not answer (redisTranslations.mjs): the
+ * caller answers "try again" rather than work from what only it can see.
+ */
+export class StoreUnavailable extends Error {
+  name = 'StoreUnavailable'
+}
+/** Whether a failure is the shared store's not answering (by name, so a copy of this module agrees). */
+export const storeUnavailable = (e) => e?.name === 'StoreUnavailable'
+
+/**
  * Translations in memory for the life of the process: one process's own store,
  * and what the Node server falls back to while Redis is unreachable. The rules
  * are the shared store's (redisTranslations.mjs), so either behaves the same:
  *   - an entry is { hash, text, sourceAt }: sourceAt is when the English it was
  *     made from was read, and an entry made from an older reading never replaces
  *     one made from a newer (put answers false);
- *   - forget(ids, closedForMs) deletes every language of those loans and, given a
- *     time, refuses new entries for them that long: a translation that was under
- *     way when Kiva reported the loan closed is not kept;
- *   - an entry goes at its keepUntil; past maxEntries the oldest written go first.
+ *   - forget(ids, { closedForMs, writtenBefore }) deletes those loans' entries
+ *     written before `writtenBefore` (all, without it) and, given closedForMs,
+ *     refuses new entries for them that long: a translation that was under way
+ *     when Kiva reported the loan closed is not kept;
+ *   - an entry goes at its own keepUntil; past maxEntries the oldest written go.
  * A claim is one process's right to make a translation that others wait for.
  */
 export function memoryTranslations() {
@@ -130,11 +141,21 @@ export function memoryTranslations() {
   const prune = () => {
     for (const { loanId, lang, e } of entries()) if (!live(e.keepUntil)) drop(loanId, lang)
   }
+  // Markers that have run out are dropped, so the maps hold only live ones.
+  const expire = (map, untilOf) => {
+    for (const [key, value] of map) if (!live(untilOf(value))) map.delete(key)
+  }
   return {
     async get(loanId, lang) {
       const e = loans.get(loanId)?.get(lang)
       if (!e || !live(e.keepUntil)) return null
       return { hash: e.hash, text: e.text, sourceAt: e.sourceAt }
+    },
+    // What a process waiting on a claim needs, in one read: the entry, and whether
+    // the claim is still held.
+    async slot(loanId, lang, slot) {
+      const held = claims.get(slot)
+      return { entry: await this.get(loanId, lang), claimed: !!held && live(held.until) }
     },
     async put(loanId, lang, { hash, text, sourceAt = 0 }, keepUntil, maxEntries) {
       if (live(closed.get(loanId) ?? 0)) return false
@@ -147,21 +168,30 @@ export function memoryTranslations() {
       for (const { loanId: id, lang: l } of all.slice(0, Math.max(0, all.length - maxEntries))) drop(id, l)
       return true
     },
-    async forget(loanIds, closedForMs = 0) {
+    async forget(loanIds, { closedForMs = 0, writtenBefore = Infinity } = {}) {
       let n = 0
+      expire(closed, (until) => until)
       for (const id of loanIds) {
-        if (loans.delete(id)) n++
+        const langs = loans.get(id)
+        if (langs) {
+          const before = langs.size
+          for (const [lang, e] of [...langs]) if (e.at < writtenBefore) drop(id, lang)
+          if ((loans.get(id)?.size ?? 0) < before) n++
+        }
         if (closedForMs > 0) closed.set(id, Date.now() + closedForMs)
       }
       return n
+    },
+    async isClosed(loanId) {
+      return live(closed.get(loanId) ?? 0)
     },
     async loanIds(writtenBefore = Infinity) {
       prune()
       return [...loans].filter(([, langs]) => [...langs.values()].some((e) => e.at < writtenBefore)).map(([id]) => id)
     },
     async claim(slot, ms) {
-      const held = claims.get(slot)
-      if (held && live(held.until)) return null
+      expire(claims, (c) => c.until)
+      if (claims.has(slot)) return null
       const token = `${Date.now()}-${Math.random()}`
       claims.set(slot, { token, until: Date.now() + ms })
       return token
@@ -174,10 +204,10 @@ export function memoryTranslations() {
       if (claims.get(slot)?.token === token) claims.delete(slot)
     },
     async count(bucket, windowMs) {
+      expire(counts, (c) => c.until)
       const c = counts.get(bucket)
-      if (!c || !live(c.until)) {
+      if (!c) {
         counts.set(bucket, { n: 1, until: Date.now() + windowMs })
-        for (const [b, old] of counts) if (!live(old.until)) counts.delete(b)
         return 1
       }
       return ++c.n
@@ -224,10 +254,12 @@ export const usage = {
 export const translations = {
   get: async (loanId, lang) => parts.translations.get(loanId, lang),
   put: async (loanId, lang, entry, keepUntil, maxEntries) => parts.translations.put(loanId, lang, entry, keepUntil, maxEntries),
-  forget: async (loanIds, closedForMs) => parts.translations.forget(loanIds, closedForMs),
+  forget: async (loanIds, options) => parts.translations.forget(loanIds, options),
+  isClosed: async (loanId) => parts.translations.isClosed(loanId),
   loanIds: async (writtenBefore) => parts.translations.loanIds(writtenBefore),
   claim: async (slot, ms) => parts.translations.claim(slot, ms),
   claimed: async (slot) => parts.translations.claimed(slot),
   release: async (slot, token) => parts.translations.release(slot, token),
   count: async (bucket, windowMs) => parts.translations.count(bucket, windowMs),
+  slot: async (loanId, lang, slot) => parts.translations.slot(loanId, lang, slot),
 }
