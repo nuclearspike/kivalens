@@ -50,3 +50,24 @@ describe('a balancer list the MFI Only dialog may count with', () => {
     expect(kl.balancerSettled('country', 'all')).toBe(true)
   })
 })
+
+describe('a list found not settled', () => {
+  it('is read again, so a dialog waiting on it is told when it arrives', async () => {
+    const kl = new Loans()
+    made.push(kl)
+    kl.lenderId = 'a'
+    const fetch = vi.fn(async () => superGraph)
+    kl.fetchSuperGraphData = fetch
+    await kl.loadBalancerData('country', 'all')
+    // It goes stale after a filter used it: nothing has asked for it since.
+    for (const entry of held(kl).values()) entry.at -= 61 * 60 * 1000
+    const events: unknown[] = []
+    kl.onNotify((m) => events.push(m))
+    expect(kl.balancerSettled('country', 'all')).toBe(false)
+    expect(kl.balancerSettled('country', 'all')).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(kl.balancerSettled('country', 'all')).toBe(true)
+    expect(events.some((m) => (m as { balancer_data_event?: unknown }).balancer_data_event)).toBe(true)
+  })
+})

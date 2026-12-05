@@ -980,10 +980,16 @@ export class Loans {
     const key = this.balancerKey(sliceBy, include)
     const held = this.balancerData.get(key)
     if (held && Date.now() - held.at < BALANCER_TTL_MS) return held.value.slices
+    this.readBalancerSoon(sliceBy, include)
+    return held?.value.slices ?? null
+  }
+
+  /** Reads a slice after the current work (never inside a filter, which may be a render), unless refused or underway. */
+  private readBalancerSoon(sliceBy: string, include: string): void {
+    const key = this.balancerKey(sliceBy, include)
     if (!this.balancerFailed.has(key) && !this.balancerLoads.has(key)) {
       queueMicrotask(() => { if (!this.killed) void this.loadBalancerData(sliceBy, include).catch(() => {}) })
     }
-    return held?.value.slices ?? null
   }
 
   /**
@@ -1003,13 +1009,18 @@ export class Loans {
    * copy standing in while it is read again is not settled, because a count made with
    * it can change when the new copy arrives. For a count the lender acts on at once
    * (the MFI Only dialog); lists that count again on arrival use balancerPending.
+   * A slice found not settled is read again here too, so "not settled" always has a
+   * read underway whose arrival (or failure) is announced: the copy can go stale after
+   * a filter used it, when that filter asked for nothing.
    */
   balancerSettled = (sliceBy: string, include: string): boolean => {
     if (!this.lenderId) return true
     const key = this.balancerKey(sliceBy, include)
     if (this.balancerFailed.has(key)) return true
     const held = this.balancerData.get(key)
-    return !!held && Date.now() - held.at < BALANCER_TTL_MS
+    if (held && Date.now() - held.at < BALANCER_TTL_MS) return true
+    this.readBalancerSoon(sliceBy, include)
+    return false
   }
 
   /** When the held copy of a slice goes stale (ms since the epoch), or null with none held. */
