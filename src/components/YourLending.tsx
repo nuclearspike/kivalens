@@ -76,7 +76,12 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
     setBreakdown(null)
-    setReserved(expectedShape(sliceBy))
+    // Within a visit the room only grows: a language or lender change reloads the chart
+    // without letting the cards below move up and back down.
+    setReserved((held) => {
+      const next = expectedShape(sliceBy)
+      return { rows: Math.max(held.rows, next.rows), cut: held.cut || next.cut }
+    })
     setFailed(false)
   }
 

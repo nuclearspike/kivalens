@@ -685,6 +685,13 @@ function BalancingRow({
   // as aiCriteriaTab above (https://react.dev/learn/you-might-not-need-an-effect).
   // The effect still owns the actual fetch and its result.
   const [generation, setGeneration] = useState(0)
+  // Another lender's figures are not this lender's, whatever their own read comes to.
+  const [shownForLender, setShownForLender] = useState(lenderId)
+  if (lenderId !== shownForLender) {
+    setShownForLender(lenderId)
+    setSlices([])
+    setLastUpdated(undefined)
+  }
   if (effectDepsChanged) {
     setPrevEffectDeps(effectDeps)
     setGeneration((g) => g + 1)
@@ -813,7 +820,7 @@ function BalancingRow({
 
             <div className="mt-2">
               {loading ? <Alert variant="info" className="py-1">{t('loading_data_kiva_ellipsis')}</Alert> : null}
-              {!loading ? (
+              {!loading && lenderId ? (
                 <div>
                   <span style={{ fontSize: 13 }}>
                     {t('matching_count_loans_these_category', {

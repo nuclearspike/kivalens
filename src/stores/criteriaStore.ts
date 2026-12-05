@@ -715,7 +715,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
                   const values = resolveBalancerValues(bal, result.slices, slice)
 
                   set((draft) => {
-                    const draftBal = draft.savedSearches[name]?.portfolio[
+                    const draftBal = draft.savedSearches[name]?.portfolio?.[
                       `pb_${slice}` as keyof typeof crit.portfolio
                     ] as (BalancerConfig & { values?: unknown[] }) | undefined
                     // Only onto the balancer it was worked out for: a search saved over

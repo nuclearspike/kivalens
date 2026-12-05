@@ -394,6 +394,19 @@ describe('a chart on its way', () => {
     expect(second.held).toBe('216px')
   })
 
+  it('never gives up room it held while the same chart reloads for another lender or language', async () => {
+    const result = await recordedResult('region')
+    let answer: (r: unknown) => void = () => {}
+    useCriteriaStore.setState({ fetchBalancerData: vi.fn(() => new Promise((resolve) => (answer = resolve))) } as never)
+    const { container } = render(<SliceChart sliceBy="region" label="region" />)
+    await act(async () => answer(result))
+    await settle()
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('268px')
+    // 8 regions are now remembered; reloading must not shrink to them while it reads.
+    act(() => useUtilsStore.setState({ lenderId: 'otherlender' }))
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('268px')
+  })
+
   it('keeps the room it held when the figures fail or are empty', async () => {
     for (const answer of [Promise.reject(new Error('HTTP 502')), Promise.resolve({ slices: [], total_sum: 0 })]) {
       answer.catch(() => {})

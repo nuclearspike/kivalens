@@ -83,6 +83,36 @@ describe('a Portfolio-tab balancer row', () => {
     expect(listsWritten(onUpdate)).toEqual([['Peru']])
   })
 
+  it('shows none of the previous lender’s figures when the new lender’s read fails', async () => {
+    const answers: Record<string, ReturnType<typeof held>> = {}
+    useCriteriaStore.setState({
+      fetchBalancerData: vi.fn(() => {
+        const lender = useUtilsStore.getState().lenderId
+        if (lender === 'lender-b') return Promise.reject(new Error('HTTP 502'))
+        answers[lender] = held()
+        return answers[lender].promise
+      }),
+    } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const { container } = renderRow(vi.fn())
+    await settle()
+    await act(async () => answers['lender-a'].resolve({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2, last_updated: '1796370869' }))
+    await settle()
+    expect(container.textContent).toMatch(/Kenya/)
+    expect(container.textContent).toMatch(/Last updated/)
+    act(() => useUtilsStore.setState({ lenderId: 'lender-b' }))
+    await settle()
+    expect(container.textContent).not.toMatch(/Kenya/)
+    expect(container.textContent).not.toMatch(/Last updated/)
+  })
+
+  it('says nothing about matching loans without a lender ID, since no portfolio was read', async () => {
+    useUtilsStore.setState({ lenderId: '' })
+    const { container } = renderRow(vi.fn())
+    await settle()
+    expect(container.textContent).not.toMatch(/Matching/)
+  })
+
   it('shows no previous read’s time once the lender ID is cleared', async () => {
     useCriteriaStore.setState({
       fetchBalancerData: vi.fn(async () => ({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2, last_updated: '1796370869' })),
