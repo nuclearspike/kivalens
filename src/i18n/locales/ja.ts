@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': '調達済み (%)',
   'fundraising': '資金調達中',
   'fundraising_loans': '資金調達中のローン',
+  'fundraising_figures_unavailable': '資金調達中のローンをKivaから読み込めなかったため、これらの数値は表示できません。{reload}',
   'fundraising_loans_arrow_keys_move': '資金調達中のローン：矢印キーで移動、スペースキーで拡大を切り替え。',
   'fundraising_loans_sector': 'セクター別の資金調達中のローン',
   'funeral_expenses': '葬儀費用',

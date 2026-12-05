@@ -131,8 +131,8 @@ if (wanted('kiva-search-page.json') || wanted('kiva-loan-details.json')) {
   const page = await fetchSearchPage(1)
   const listed = page.loans.slice(0, 3)
   const details = await fetchDetailBatch(listed.map((l) => l.id))
-  save('kiva-search-page.json', { source: 'https://api.kivaws.org/v1/loans/search.json?status=fundraising&page=1', how: 'the server\'s fetchSearchPage(1); body only', loans: listed, cut: `the first ${listed.length} of ${page.loans.length} loans` })
-  save('kiva-loan-details.json', { source: 'https://api.kivaws.org/v1/loans/<ids>.json', how: 'the server\'s fetchDetailBatch for the loans in kiva-search-page.json; body only', loans: details })
+  if (wanted('kiva-search-page.json')) save('kiva-search-page.json', { source: 'https://api.kivaws.org/v1/loans/search.json?status=fundraising&page=1', how: 'the server\'s fetchSearchPage(1); body only', loans: listed, cut: `the first ${listed.length} of ${page.loans.length} loans` })
+  if (wanted('kiva-loan-details.json')) save('kiva-loan-details.json', { source: 'https://api.kivaws.org/v1/loans/<ids>.json', how: 'the server\'s fetchDetailBatch for the loans in kiva-search-page.json; body only', loans: details })
 }
 for (const id of CASE_LOANS) if (wanted(`kiva-loan-${id}.json`)) await recordLoan(id)
 

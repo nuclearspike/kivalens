@@ -6,7 +6,7 @@ import { useCriteriaStore } from '../stores/criteriaStore'
 import { useUtilsStore } from '../stores/utilsStore'
 import { lsj } from './localStorage'
 import { forgetLegacyInstallId } from './rum/identity'
-import { applyBalancerData } from './balancerEvents'
+import { applyBalancerData, publishBalancerState } from './balancerEvents'
 
 /**
  * Bootstrap hook — creates the KivaLoans singleton, starts the download,
@@ -28,6 +28,7 @@ export function showLoadedCatalog(kl: Pick<Loans, 'loansFromKiva'>) {
   const store = useLoanStore.getState()
   store.setLoans(kl.loansFromKiva)
   store.setDownloading(false)
+  useLoanStore.setState({ catalogFailed: false })
   store.filterLoans()
 }
 
@@ -165,6 +166,12 @@ export function useKivaLensInit() {
         )
       }
 
+      // The catalog failed to load: pages waiting on it stop saying it is coming.
+      if (msg.failed) useLoanStore.setState({ catalogFailed: kl.catalogFailed })
+
+      // Another lender, or none: what is known of that lender's portfolio is theirs.
+      if (msg.lender_loans_event) publishBalancerState(kl)
+
       // Portfolio-exclusion (T1.4): track the load so the UI can reveal that
       // exclusion is pending instead of silently showing already-funded loans.
       if (msg.lender_loans_event === 'started') {
@@ -178,6 +185,9 @@ export function useKivaLensInit() {
 
       if (msg.balancer_data_event) applyBalancerData(kl, msg.balancer_data_event)
     })
+
+    // Portfolio reads the catalog took over at startup started, or failed, before this listened.
+    publishBalancerState(kl)
 
     // If the singleton already has data (strict-mode re-mount race), sync now
     if (kl.isReady()) showLoadedCatalog(kl)

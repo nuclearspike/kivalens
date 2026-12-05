@@ -586,6 +586,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Funded (%)',
   'fundraising': 'Fundraising',
   'fundraising_loans': 'Fundraising Loans',
+  'fundraising_figures_unavailable': 'The fundraising loans couldn’t be loaded from Kiva, so these figures aren’t available. {reload}',
   'fundraising_loans_arrow_keys_move': 'Fundraising loans: arrow keys move; space toggles magnification.',
   'fundraising_loans_sector': 'Fundraising Loans by Sector',
   'funeral_expenses': 'Funeral Expenses',

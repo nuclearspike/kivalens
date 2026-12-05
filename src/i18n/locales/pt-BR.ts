@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Financiado (%)',
   'fundraising': 'Em captação',
   'fundraising_loans': 'Empréstimos em captação',
+  'fundraising_figures_unavailable': 'Não foi possível carregar da Kiva os empréstimos em captação, então estes números não estão disponíveis. {reload}',
   'fundraising_loans_arrow_keys_move': 'Empréstimos em captação: as setas movem; a barra de espaço alterna a ampliação.',
   'fundraising_loans_sector': 'Empréstimos em captação por setor',
   'funeral_expenses': 'Despesas funerárias',

@@ -12,12 +12,17 @@ import en from '../i18n/locales/en'
 // jsdom lays nothing out, so a ResponsiveContainer measures 0 and draws no chart. Here it
 // hands the chart a fixed size, as a browser would, and the bars are drawn without their
 // grow-in animation, so the bars themselves can be read.
+// What each drawn chart's bars measure: the slice's loan count, never its share.
+const barKeys: string[] = []
 vi.mock('recharts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('recharts')>()
   return {
     ...actual,
     // Drawn at once rather than grown in over time, which jsdom never finishes.
-    Bar: (props: Parameters<typeof actual.Bar>[0]) => <actual.Bar {...props} isAnimationActive={false} />,
+    Bar: (props: Parameters<typeof actual.Bar>[0]) => {
+      barKeys.push(String(props.dataKey))
+      return <actual.Bar {...props} isAnimationActive={false} />
+    },
     ResponsiveContainer: ({ height, children }: { height: number; children: ReactNode }) => (
       <div className="recharts-responsive-container" style={{ height }}>
         {isValidElement(children) ? cloneElement(children as ReactElement<{ width: number; height: number }>, { width: 400, height }) : children}
@@ -50,8 +55,10 @@ describe('a Your Lending chart as drawn', () => {
   afterEach(cleanup)
 
   it('draws a bar for each slice, its length the slice’s count', async () => {
+    barKeys.length = 0
     const { container } = await drawn('gender', en.by_gender)
-      const lengths = barLengths(container)
+    expect(new Set(barKeys)).toEqual(new Set(['value']))
+    const lengths = barLengths(container)
     expect(lengths).toHaveLength(3)
     // 3,021, 850 and 26 loans: each bar in proportion to the largest.
     expect(lengths[1] / lengths[0]).toBeCloseTo(850 / 3021, 2)

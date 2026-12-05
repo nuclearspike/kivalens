@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': '已资助 (%)',
   'fundraising': '筹款中',
   'fundraising_loans': '筹款中的贷款',
+  'fundraising_figures_unavailable': '无法从 Kiva 加载筹款中的贷款，因此无法显示这些数字。{reload}',
   'fundraising_loans_arrow_keys_move': '筹款中的贷款：方向键移动；空格键切换放大。',
   'fundraising_loans_sector': '按行业划分的筹款中贷款',
   'funeral_expenses': '丧葬费用',

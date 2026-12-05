@@ -149,3 +149,25 @@ describe('the catalog the app’s startup replaces', () => {
     third.kill()
   })
 })
+
+describe('a read the started catalog took over', () => {
+  it('is named among the reads under way, and its end is announced', async () => {
+    let resolve!: (r: Response) => void
+    globalThis.fetch = vi.fn(() => new Promise<Response>((res) => (resolve = res))) as unknown as typeof fetch
+    createKivaLoans()
+    useUtilsStore.setState({ lenderId: 'examplelender' })
+    const read = useCriteriaStore.getState().fetchBalancerData('region', { enabled: true, allactive: 'all' })
+    const started = createKivaLoans()
+    const events: unknown[] = []
+    started.onNotify((m) => {
+      if (m.filter_dependency_event) events.push(m.filter_dependency_event)
+    })
+    expect(started.balancerReadsUnderWay()).toEqual(['portfolio-balancer:read:examplelender:region:all'])
+    resolve(recordedResponse('kiva-supergraph-region-all.json'))
+    await read
+    await new Promise((r) => setTimeout(r, 0))
+    expect(events).toEqual([{ key: 'portfolio-balancer:read:examplelender:region:all', state: 'done' }])
+    expect(started.balancerReadsUnderWay()).toEqual([])
+    started.kill()
+  })
+})

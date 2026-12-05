@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Finanziato (%)',
   'fundraising': 'In raccolta',
   'fundraising_loans': 'Prestiti in raccolta',
+  'fundraising_figures_unavailable': 'Non è stato possibile caricare da Kiva i prestiti in raccolta, quindi queste cifre non sono disponibili. {reload}',
   'fundraising_loans_arrow_keys_move': 'Prestiti per raccolta fondi: spostamento dei tasti freccia; lo spazio attiva/disattiva l\'ingrandimento.',
   'fundraising_loans_sector': 'Prestiti per raccolta fondi per settore',
   'funeral_expenses': 'Spese funebri',

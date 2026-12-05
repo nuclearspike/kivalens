@@ -144,8 +144,8 @@ export function nextBalancerExpiry(
  * a count made then is not what the search gives once the lender says yes. Filtering
  * first asks for a balancer list not yet read or stale, as countSavedSearch does.
  * Balancers are judged by the ones these searches apply (balancersInUse), not
- * by getPendingFilterReasons, whose portfolio-balancing reason counts any read of the
- * lender's portfolio, wanted by these searches or not.
+ * by getPendingFilterReasons, whose portfolio-balancing reason also counts a Portfolio-tab
+ * row's own wait, whichever search it belongs to.
  */
 export function countMfiOnlySwitch(
   kl: LoanSource,

@@ -30,3 +30,19 @@ describe('Kiva Lending on the Stats tab', () => {
     expect(figuresUnder(en.fundraising_loans)).toEqual(['$1,000', '$400', '$50', '$550', '40%'])
   })
 })
+
+describe('Kiva Lending when the loans cannot be loaded', () => {
+  afterEach(() => {
+    cleanup()
+    useLoanStore.setState({ catalogFailed: false, downloading: true })
+  })
+
+  it('says the figures are not available and how to try again, instead of waiting for ever', () => {
+    useUtilsStore.setState({ lenderId: '' })
+    useLoanStore.setState({ downloading: true, catalogFailed: true, loans: [] })
+    render(<Stats />)
+    expect(screen.getByText(/couldn’t be loaded from Kiva, so these figures aren’t available/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: en.reload_page })).toBeInTheDocument()
+    expect(screen.queryByText('…')).toBeNull()
+  })
+})

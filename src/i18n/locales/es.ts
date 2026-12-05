@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Financiado (%)',
   'fundraising': 'En recaudación',
   'fundraising_loans': 'Préstamos en recaudación',
+  'fundraising_figures_unavailable': 'No se pudieron cargar de Kiva los préstamos en recaudación, así que estas cifras no están disponibles. {reload}',
   'fundraising_loans_arrow_keys_move': 'Préstamos para recaudar fondos: las teclas de flecha se mueven; el espacio alterna la ampliación.',
   'fundraising_loans_sector': 'Préstamos para recaudación de fondos por sector',
   'funeral_expenses': 'Gastos funerarios',

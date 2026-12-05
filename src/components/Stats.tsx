@@ -25,9 +25,11 @@ function CatalogFigure({ ready, children }: { ready: boolean; children: ReactNod
  * Shows running totals since session start and current fundraising snapshot.
  */
 export default function Stats() {
-  const { t, relativeTime } = useI18n()
+  const { t, tx, relativeTime } = useI18n()
   const loans = useLoanStore((s) => s.loans)
   const catalogReady = !useLoanStore((s) => s.downloading)
+  // No loans are coming: the figures say so instead of waiting for ever.
+  const catalogFailed = useLoanStore((s) => s.catalogFailed) && !catalogReady
   const runningTotals = useLoanStore((s) => s.runningTotals)
 
   const totals = runningTotals ?? {
@@ -94,6 +96,17 @@ export default function Stats() {
         </Col>
         <Col md={4}>
           <h3>{t('fundraising_loans')}</h3>
+          {catalogFailed ? (
+            <p className="text-muted">
+              {tx('fundraising_figures_unavailable', {
+                reload: (
+                  <button type="button" className="kl-link-button" onClick={() => window.location.reload()}>
+                    {t('reload_page')}
+                  </button>
+                ),
+              })}
+            </p>
+          ) : (
           <dl className="dl-horizontal" style={{ fontSize: 'large' }}>
             <dt>{t('fundraising')}</dt>
             <dd><CatalogFigure ready={catalogReady}>$<AnimInt value={fundraisingAmount} /></CatalogFigure></dd>
@@ -110,6 +123,7 @@ export default function Stats() {
             <dt>{t('average_funded')}</dt>
             <dd><CatalogFigure ready={catalogReady}><AnimInt value={avgPercentFunded} />%</CatalogFigure></dd>
           </dl>
+          )}
         </Col>
       </Row>
     </Container>

@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Gefördert (%)',
   'fundraising': 'In Finanzierung',
   'fundraising_loans': 'Kredite in Finanzierung',
+  'fundraising_figures_unavailable': 'Die Kredite in Finanzierung konnten nicht von Kiva geladen werden, daher sind diese Zahlen nicht verfügbar. {reload}',
   'fundraising_loans_arrow_keys_move': 'Fundraising-Darlehen: Pfeiltasten bewegen; Leertaste schaltet die Vergrößerung um.',
   'fundraising_loans_sector': 'Fundraising-Darlehen nach Sektoren',
   'funeral_expenses': 'Bestattungskosten',

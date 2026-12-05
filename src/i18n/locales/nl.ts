@@ -583,6 +583,7 @@ const catalog: Record<string, string> = {
   'funded_percent': 'Gefinancierd (%)',
   'fundraising': 'In fondsenwerving',
   'fundraising_loans': 'Leningen in fondsenwerving',
+  'fundraising_figures_unavailable': 'De leningen in fondsenwerving konden niet van Kiva worden geladen, dus deze cijfers zijn niet beschikbaar. {reload}',
   'fundraising_loans_arrow_keys_move': 'Fondsenwervende leningen: pijltjestoetsen bewegen; spatie schakelt tussen vergroting.',
   'fundraising_loans_sector': 'Fondsenwervende leningen per sector',
   'funeral_expenses': 'Begrafeniskosten',

@@ -1,8 +1,19 @@
 import type { Criteria } from '../types'
+import { balancersInUse } from '../../server/loanFilter.mjs'
 
 export const LENDER_LOANS_FILTER_DEPENDENCY = 'lender-loans'
 export const LOAN_DESCRIPTIONS_FILTER_DEPENDENCY = 'loan-descriptions'
 export const PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX = 'portfolio-balancer:'
+
+/**
+ * What a read of one lender's portfolio slice is waited on as (filter_dependency_event,
+ * KivaLoans.loadBalancerData). Per lender, so one lender's read finishing never ends the
+ * wait for another's; readiness below counts only the reads of the lender and slices the
+ * search uses. Lender IDs are letters and numbers only, so the colons part it cleanly.
+ */
+export function balancerDependency(lenderId: string, sliceBy: string, include: string): string {
+  return `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:${lenderId}:${sliceBy}:${include}`
+}
 
 export type FilterReadinessReason =
   | 'existing-loans'
@@ -17,6 +28,7 @@ export type FilterReadinessReason =
 export function getPendingFilterReasons(
   criteria: Criteria,
   pendingDependencies: string[],
+  lenderId?: string,
 ): FilterReadinessReason[] {
   const pending = new Set(pendingDependencies)
   const reasons: FilterReadinessReason[] = []
@@ -35,10 +47,19 @@ export function getPendingFilterReasons(
     reasons.push('loan-descriptions')
   }
 
+  // A read of the lender's portfolio (balancerDependency: read:<lender>:<slice>:<include>)
+  // counts only when this search balances by that slice, for that lender: Stats reads all
+  // six, and another lender's read finishing late changes nothing here. A Portfolio-tab
+  // row's own wait (portfolio-balancer:<name>) always counts.
+  const used = balancersInUse(criteria)
+  const readPrefix = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:`
   if (
-    pendingDependencies.some((key) =>
-      key.startsWith(PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX),
-    )
+    pendingDependencies.some((key) => {
+      if (!key.startsWith(PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX)) return false
+      if (!key.startsWith(readPrefix)) return true
+      const [readFor, sliceBy, include] = key.slice(readPrefix.length).split(':')
+      return (lenderId === undefined || readFor === lenderId) && used.some(([s, i]) => s === sliceBy && i === include)
+    })
   ) {
     reasons.push('portfolio-balancing')
   }

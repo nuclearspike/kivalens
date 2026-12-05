@@ -90,6 +90,8 @@ export interface LoanState {
   loanCount: number
   /** Download / initial-load progress */
   downloading: boolean
+  /** The catalog failed to load and no loans are coming (Loans.catalogFailed): pages that wait on it say so. */
+  catalogFailed: boolean
   downloadProgress: ProgressEvent | null
   /** Currently selected loan id (for detail view) */
   selectedId: number | null
@@ -214,6 +216,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       basket: lsj.getA<BasketItem>('basket'),
       loanCount: 0,
       downloading: true,
+      catalogFailed: false,
       downloadProgress: null,
       selectedId: null,
       runningTotals: null,

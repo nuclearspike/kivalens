@@ -27,7 +27,7 @@ import { filterLoans, filterPartners as sharedFilterPartners } from '../../serve
 import { today } from '../lib/dateUtils'
 import { monthsUntil } from '../../server/repaymentSchedule.mjs'
 import { cl, wait } from '../lib/utils'
-import { LOAN_DESCRIPTIONS_FILTER_DEPENDENCY, PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX } from '../lib/filterReadiness'
+import { LOAN_DESCRIPTIONS_FILTER_DEPENDENCY, balancerDependency } from '../lib/filterReadiness'
 import type { BalancerResult } from '../stores/criteriaStore'
 import type { BalancerSlice, FilterContext } from '../../server/loanFilter.mjs'
 import { setAPIOptions, getUrl, HttpStatusError } from './kivajs/kivaBase'
@@ -1088,8 +1088,7 @@ export class Loans {
     const pending = this.balancerLoads.get(key)
     if (pending) return pending
 
-    // Per lender: one lender's read finishing must not end another's wait.
-    const dependency = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}read:${lenderId}:${sliceBy}:${include}`
+    const dependency = balancerDependency(lenderId, sliceBy, include)
     this.notify({ filter_dependency_event: { key: dependency, state: 'started' } })
     const load = this.fetchSuperGraphData({
       sliceBy,
@@ -1166,13 +1165,24 @@ export class Loans {
         })
         .finally(() => {
           this.balancerLoads.delete(key)
-          if (lenderId === this.lenderId && !this.killed) {
+          if (this.killed) return
+          // Its start was before anyone listened; the app registers it (balancerReadsUnderWay).
+          this.notify({ filter_dependency_event: { key: balancerDependency(lenderId, sliceBy, include), state: 'done' } })
+          if (lenderId === this.lenderId) {
             this.notify({ balancer_data_event: { sliceBy, include, failed: this.balancerFailed.has(key) } })
           }
         })
       adopted.catch(() => {})
       this.balancerLoads.set(key, adopted)
     }
+  }
+
+  /** The waits for portfolio reads under way, as filter_dependency_event names them: those it took over started before anyone listened. */
+  balancerReadsUnderWay(): string[] {
+    return [...this.balancerLoads.keys()].map((key) => {
+      const [lenderId, sliceBy, include] = key.split('|')
+      return balancerDependency(lenderId, sliceBy, include)
+    })
   }
 
   /** Whether init() has started: until then this is a catalog the app's startup will replace. */

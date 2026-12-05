@@ -1,4 +1,4 @@
-import { useCriteriaStore, useLoanStore } from '../stores'
+import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { useI18n } from '../i18n'
 import { getPendingFilterReasons, type FilterReadinessReason } from './filterReadiness'
 
@@ -27,7 +27,8 @@ export function useFilteringStatus(): { title: string; detail: string } | null {
   const { t } = useI18n()
   const criteria = useCriteriaStore((s) => s.lastKnown)
   const pendingDependencies = useLoanStore((s) => s.pendingFilterDependencies)
-  const reasons = getPendingFilterReasons(criteria, pendingDependencies)
+  const lenderId = useUtilsStore((s) => s.lenderId)
+  const reasons = getPendingFilterReasons(criteria, pendingDependencies, lenderId)
   if (reasons.length === 0) return null
   return {
     title: t('finishing_loan_filters_ellipsis'),
