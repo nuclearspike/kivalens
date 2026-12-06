@@ -24,7 +24,7 @@ import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
 import { appliedPortfolio, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
-import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
+import { BALANCER_SETTINGS, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
@@ -632,6 +632,21 @@ function LimitResultRow({
 // A balancer's starting settings: hide whatever makes up less than 10% of the lender's whole portfolio.
 const BALANCER_DEFAULTS: BalancerConfig = { enabled: false, hideshow: 'hide', ltgt: 'lt', percent: 10, allactive: 'all' }
 
+/**
+ * A balancer's settings as its row shows them. One that is on shows what the filter
+ * applies: a setting it lacks reads as the filter reads it (BALANCER_SETTINGS' absent,
+ * so a missing percent is 0, not the 10 a new balancer starts at). One that is off shows
+ * the settings switching it on would store.
+ */
+function balancerAsShown(value: BalancerConfig | undefined): BalancerConfig {
+  if (!value?.enabled) return { ...BALANCER_DEFAULTS, ...value }
+  const shown: Record<string, unknown> = { ...value }
+  for (const s of BALANCER_SETTINGS) {
+    if (shown[s.key] === undefined || shown[s.key] === null || shown[s.key] === '') shown[s.key] = s.absent
+  }
+  return shown as unknown as BalancerConfig
+}
+
 function BalancingRow({
   name,
   meta,
@@ -659,7 +674,7 @@ function BalancingRow({
   const retryPortfolioReads = useLoanStore((s) => s.retryPortfolioReads)
   const dependencyKey = `${PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX}${name}`
 
-  const v: BalancerConfig = { ...BALANCER_DEFAULTS, ...value }
+  const v = balancerAsShown(value)
 
   const [slices, setSlices] = useState<BalancerResult['slices']>([])
   // Seeded from v.enabled: mount already-enabled means the effect below fires
@@ -1298,9 +1313,8 @@ export function PortfolioCriteriaPanel({
                 hintId={partnerHintId}
                 onChange={(val) => {
                   onUpdate('portfolio', key, val)
-                  // Only the switch going on. A balancer that is already on also reports
-                  // here when its data refreshes; that must not change the mode behind a
-                  // lender who kept it while choosing Both.
+                  // Only the switch going on: a lender who changes the settings of a balance
+                  // by partner kept while choosing Both keeps Both.
                   if (key === 'pb_partner' && mode === 'both' && !pbPartner?.enabled && val.enabled)
                     onUpdate('partner', 'direct', 'mfi')
                 }}

@@ -131,6 +131,37 @@ describe("another lender's list never hides loans from this lender", () => {
     expect(storedList()).toBeUndefined()
   })
 
+  it('a History entry stored with a list is written back without it as the page loads', async () => {
+    window.localStorage.setItem(
+      'kl_criteria_history',
+      JSON.stringify({ version: 1, entries: [{ id: 'from-a', at: Date.now(), criteria: countriesIDontHave(false, ['Kenya']) }] }),
+    )
+    vi.resetModules()
+    const fresh = await import('./criteriaHistoryStore')
+    expect(fresh.useCriteriaHistory.getState().history.entries[0].criteria.portfolio?.pb_country).not.toHaveProperty('values')
+    const stored = JSON.parse(window.localStorage.getItem('kl_criteria_history') ?? 'null')
+    expect(stored.entries[0].criteria.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' })
+  })
+
+  for (const version of [4, undefined]) {
+    it(`a stored search copy of ${version ? `version ${version}` : 'no version'} carrying lists loses them, in memory and on disk`, async () => {
+      window.localStorage.setItem(
+        'kivalens-criteria',
+        JSON.stringify({
+          state: { lastKnown: countriesIDontHave(false, ['Kenya']), savedSearches: { imported: countriesIDontHave(false, ['Kenya']) }, lastSwitch: null },
+          ...(version ? { version } : {}),
+        }),
+      )
+      await act(async () => useCriteriaStore.persist.rehydrate())
+      expect(storedList()).toBeUndefined()
+      expect(useCriteriaStore.getState().savedSearches.imported.portfolio?.pb_country).not.toHaveProperty('values')
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      const disk = JSON.parse(window.localStorage.getItem('kivalens-criteria') ?? 'null')
+      expect(disk.state.lastKnown.portfolio.pb_country).not.toHaveProperty('values')
+      expect(disk.state.savedSearches.imported.portfolio.pb_country).not.toHaveProperty('values')
+    })
+  }
+
   it('a saved search stored with a list before imports dropped them, opened', async () => {
     // As the browser kept it (persist version 3): imported with the sender's list.
     window.localStorage.setItem(

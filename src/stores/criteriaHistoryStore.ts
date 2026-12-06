@@ -26,10 +26,24 @@ function load(): HistoryState {
           !!e && typeof e === 'object' && typeof (e as HistoryEntry).id === 'string' &&
           Number.isFinite((e as HistoryEntry).at) && !!(e as HistoryEntry).criteria && typeof (e as HistoryEntry).criteria === 'object',
       )
-      // An entry is the search's settings. A balancer list stored with one was worked out
-      // for whichever lender was set when it was recorded (withoutBalancerLists).
-      .map((e) => ({ ...e, criteria: withoutBalancerLists(e.criteria) }))
-    return { entries: entries.slice(0, MAX_ENTRIES), live: null }
+    // An entry is the search's settings. A balancer list stored with one was worked out
+    // for whichever lender was set when it was recorded (withoutBalancerLists), and the
+    // copy without it replaces the stored one, so no list stays in this browser.
+    let dropped = false
+    const kept = entries.slice(0, MAX_ENTRIES).map((e) => {
+      const criteria = withoutBalancerLists(e.criteria)
+      if (criteria === e.criteria) return e
+      dropped = true
+      return { ...e, criteria }
+    })
+    if (dropped) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, entries: kept }))
+      } catch {
+        // Storage full or blocked: the next save writes the entries without their lists.
+      }
+    }
+    return { entries: kept, live: null }
   } catch {
     return EMPTY_HISTORY
   }

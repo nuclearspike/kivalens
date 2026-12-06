@@ -4,6 +4,7 @@ import { immer } from 'zustand/middleware/immer'
 import type { KivaLoan, BalancerConfig } from '../types'
 import type { Criteria } from '../types'
 import { lsj } from '../lib/localStorage'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { cl } from '../lib/utils'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
@@ -366,9 +367,17 @@ function renameLegacyDefaultNamesWithLog(
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Every search with no balancer list in it (withoutBalancerLists). */
+/** Every search with no balancer list in it (withoutBalancerLists); the same object when none had one. */
 function withoutListsIn(searches: Record<string, SavedSearch>): Record<string, SavedSearch> {
-  return Object.fromEntries(Object.entries(searches).map(([name, search]) => [name, search ? withoutBalancerLists(search) : search]))
+  let dropped = false
+  const next = Object.fromEntries(
+    Object.entries(searches).map(([name, search]) => {
+      const kept = search ? withoutBalancerLists(search) : search
+      if (kept !== search) dropped = true
+      return [name, kept]
+    }),
+  )
+  return dropped ? next : searches
 }
 
 // ---------------------------------------------------------------------------
@@ -732,21 +741,30 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
             console.error('restorePortfolioPresets', e)
           }
         }
-        if (version < 4) {
-          // Versions before 4 kept each balancer's list in the search, filled in from whichever
-          // lender's portfolio was read: in the search in force, in saved searches, and in
-          // imported ones from before importSearches dropped them. The filter works the list out
-          // from the current lender's figures, so a kept one is only ever another lender's.
-          if (p.lastKnown) p.lastKnown = withoutBalancerLists(p.lastKnown)
-          if (p.savedSearches) p.savedSearches = withoutListsIn(p.savedSearches)
-        }
+        // Version 4: no search keeps a balancer list. merge drops them from every stored copy,
+        // whatever its version, and this version's write-back stores the copy without them.
         return p as CriteriaState & CriteriaActions
       },
       // Guard the data-loss bug: the bare `{ ...current, ...persisted }` spread let
       // an empty/missing persisted `savedSearches` wipe out the recovered/default
       // set seeded into the initial state. Keep `current` when persisted is empty.
       merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<CriteriaState>
+        const stored = (persisted ?? {}) as Partial<CriteriaState>
+        // No balancer list is kept, from a copy of any version (one with no version skips
+        // migrate). A list there was worked out for some earlier lender, often another.
+        const p = { ...stored }
+        if (stored.lastKnown) p.lastKnown = withoutBalancerLists(stored.lastKnown)
+        if (stored.savedSearches) p.savedSearches = withoutListsIn(stored.savedSearches)
+        if (p.lastKnown !== stored.lastKnown || p.savedSearches !== stored.savedSearches) {
+          // Written back once the store exists (it is still being made on the first load).
+          queueMicrotask(() => {
+            try {
+              useCriteriaStore.setState({})
+            } catch (e) {
+              reportProblem(`Writing the stored searches without balancer lists failed: ${reasonOf(e)}`)
+            }
+          })
+        }
         const merged = { ...current, ...p }
         const cur = current as CriteriaState & CriteriaActions
         if (

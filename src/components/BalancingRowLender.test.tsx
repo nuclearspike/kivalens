@@ -87,6 +87,27 @@ describe('a Portfolio-tab balancer row', () => {
     expect(onUpdate.mock.calls.filter(([group, key]) => group === 'portfolio' && key === 'pb_country')).toEqual([])
   })
 
+  it('shows a balancer that is on as the filter applies it: a setting it lacks is not the 10% a new one starts at', async () => {
+    // An imported search can carry pb_country with only some settings. The filter reads a
+    // missing percent as 0 (resolveBalancerValues), so it hides nothing here; the row must not
+    // say Kenya, 5% of the portfolio, is hidden by a 10% it never applies.
+    useCriteriaStore.setState({
+      fetchBalancerData: vi.fn(async () => ({ slices: [{ id: 'KE', name: 'Kenya', value: 1, percent: 5 }, { id: 'PE', name: 'Peru', value: 19, percent: 95 }], total_sum: 20 })),
+    } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const partial = { loan: {}, partner: { direct: 'both' }, portfolio: { pb_country: { enabled: true } } } as unknown as Criteria
+    const { container } = render(
+      <I18nProvider>
+        <MemoryRouter>
+          <PortfolioCriteriaPanel criteria={partial} onUpdate={vi.fn()} onRequestMfiOnly={async () => false} />
+        </MemoryRouter>
+      </I18nProvider>,
+    )
+    await settle()
+    expect((container.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('0')
+    expect(container.textContent).not.toMatch(/Kenya/)
+  })
+
   it('shows none of the previous lender’s figures when the new lender’s read fails', async () => {
     const answers: Record<string, ReturnType<typeof held>> = {}
     useCriteriaStore.setState({
