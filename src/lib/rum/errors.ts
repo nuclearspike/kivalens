@@ -1,7 +1,8 @@
 /**
  * Browser errors go back to the collector instead of ending in the console, where
  * nobody sees them (Paul's standing rule: a failure in the browser is logged on
- * the server). Installed first thing at startup, so an error during load is kept.
+ * the server). Installed first thing at startup (early.ts), so an error during load is
+ * kept, and a problem reported before it listened (reportProblem) is handed over then.
  *
  * One entry per distinct message, with a count: a broken render loop is one line
  * that says 400, not 400 lines. The first new message is sent a few seconds later
@@ -11,6 +12,7 @@
 
 import type { ReportedError } from './payload'
 import { scrubAddresses, scrubMessage, scrubStack } from './scrub'
+import { takeProblemsReportedBeforeListening } from '../reportProblem'
 
 export type { ReportedError }
 
@@ -110,6 +112,15 @@ export function installErrorReporting(opts: {
   }
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
+  // A problem reported before this listened (reportProblem) is kept now, under the page it
+  // was reported on, as its error event would have been.
+  try {
+    for (const message of takeProblemsReportedBeforeListening()) {
+      if (recordError({ message }, opts.route(), location.origin)) schedule()
+    }
+  } catch {
+    // never throws
+  }
   return () => {
     removeEventListener('error', onError)
     removeEventListener('unhandledrejection', onRejection)

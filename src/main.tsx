@@ -1,4 +1,4 @@
-// First, so errors and reported problems are kept from the moment the stores load (early.ts).
+// First, so errors are kept from as early as the bundle allows (early.ts).
 import { landing, measuring, view } from './lib/rum/early'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

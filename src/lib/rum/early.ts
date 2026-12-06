@@ -1,8 +1,9 @@
 /**
- * Error reporting, started before the rest of the page loads. main.tsx imports this
- * module first, so it runs before any store: the stores read the browser's storage as
- * their modules load, and a failure they report then (reportProblem), or an error thrown
- * while a module loads, reaches the collector only if it is already listening. Only the
+ * Error reporting, started as early as the page's bundle allows. main.tsx imports this
+ * module first, so it runs before every other module main.tsx's own bundle holds (and,
+ * in development, before any). The production bundle evaluates its shared chunks first,
+ * the stores among them; a problem a store reports while it loads is held by
+ * reportProblem and handed over when reporting starts (installErrorReporting). Only the
  * public hosts report (shouldMeasure).
  */
 import { COLLECTOR_URL, routeLabel, shouldMeasure } from './config'

@@ -29,12 +29,33 @@ export function reasonOf(error: unknown): string {
   }
 }
 
+/**
+ * Problems reported before the error collector listens, at most MAX_HELD. The stores
+ * report as their modules load (a stored copy whose balancer lists could not be dropped),
+ * and the production bundle evaluates their chunk before the code that starts the
+ * collector, wherever main.tsx imports it. The collector takes these when it starts
+ * (takeProblemsReportedBeforeListening); null from then on.
+ */
+const MAX_HELD = 20
+let held: string[] | null = []
+
 /** Report a failure the page handled itself. Never throws. */
 export function reportProblem(message: string): void {
   try {
+    if (held && held.length < MAX_HELD) held.push(message)
     const report = (globalThis as { reportError?: (e: unknown) => void }).reportError
     if (typeof report === 'function') report(new Error(message))
   } catch {
     // Reporting a problem must never become one.
   }
+}
+
+/**
+ * The problems reported before the error collector listened, handed over once, when it
+ * starts (installErrorReporting). After that it hears each report as it is made.
+ */
+export function takeProblemsReportedBeforeListening(): string[] {
+  const out = held ?? []
+  held = null
+  return out
 }

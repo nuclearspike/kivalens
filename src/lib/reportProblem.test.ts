@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reasonOf, reportProblem } from './reportProblem'
 import { HttpStatusError } from '../api/kivajs/kivaBase'
 
@@ -22,6 +22,19 @@ describe('reportProblem', () => {
       throw new Error('collector broke')
     }
     expect(() => reportProblem('x')).not.toThrow()
+  })
+})
+
+describe('problems reported before the error collector listens', () => {
+  it('are held, at most 20, and handed over once', async () => {
+    vi.resetModules()
+    const fresh = await import('./reportProblem')
+    for (let i = 0; i < 25; i++) fresh.reportProblem(`problem ${i}`)
+    const held = fresh.takeProblemsReportedBeforeListening()
+    expect(held).toHaveLength(20)
+    expect(held[0]).toBe('problem 0')
+    fresh.reportProblem('after')
+    expect(fresh.takeProblemsReportedBeforeListening()).toEqual([])
   })
 })
 
