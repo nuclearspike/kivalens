@@ -8,9 +8,10 @@ import { PortfolioCriteriaPanel } from './CriteriaTabs'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import type { Criteria } from '../types'
 
-// A Portfolio-tab balancer row works its list out from the lender's portfolio. The
-// list is that lender's alone: with no lender nothing is read or written, and a
-// previous lender's answer landing late is never written into the search.
+// A Portfolio-tab balancer row shows the list the filter works out from the lender's
+// portfolio. The row writes no list into the search (the filter reads the same figures
+// for whoever is the lender when it runs); with no lender nothing is read, and a previous
+// lender's answer landing late is never shown as this lender's.
 
 const SHOW_COUNTRIES = {
   loan: {},
@@ -60,7 +61,7 @@ describe('a Portfolio-tab balancer row', () => {
     expect(listsWritten(onUpdate)).toEqual([])
   })
 
-  it('writes the current lender’s list, never one the previous lender’s read brings back late', async () => {
+  it('shows the current lender’s list, never one the previous lender’s read brings back late, and writes none', async () => {
     const answers: Record<string, ReturnType<typeof held>> = {}
     useCriteriaStore.setState({
       fetchBalancerData: vi.fn(() => {
@@ -71,16 +72,19 @@ describe('a Portfolio-tab balancer row', () => {
     } as never)
     useUtilsStore.setState({ lenderId: 'lender-a' })
     const onUpdate = vi.fn()
-    renderRow(onUpdate)
+    const { container } = renderRow(onUpdate)
     await settle()
     act(() => useUtilsStore.setState({ lenderId: 'lender-b' }))
     await settle()
     await act(async () => answers['lender-a'].resolve({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2 }))
     await settle()
-    expect(listsWritten(onUpdate)).toEqual([])
+    expect(container.textContent).not.toMatch(/Kenya/)
     await act(async () => answers['lender-b'].resolve({ slices: [{ id: 'PE', name: 'Peru', value: 3, percent: 100 }], total_sum: 3 }))
     await settle()
-    expect(listsWritten(onUpdate)).toEqual([['Peru']])
+    expect(container.textContent).toMatch(/Peru/)
+    expect(container.textContent).not.toMatch(/Kenya/)
+    // A list kept in the search would outlive this lender: History, saved searches, a late write.
+    expect(onUpdate.mock.calls.filter(([group, key]) => group === 'portfolio' && key === 'pb_country')).toEqual([])
   })
 
   it('shows none of the previous lender’s figures when the new lender’s read fails', async () => {

@@ -299,14 +299,23 @@ export function filterPartners(c, ctx) {
 // ---------------------------------------------------------------------------
 // Portfolio balancers: hide or show what the lender already has.
 //
-// A balancer's list (config.values) is derived from the lender's portfolio, so it
-// is not part of what a search says: an address, a feed, a link or Back carries
-// only the settings. The list is therefore worked out here, when the filter runs,
-// from the lender's distribution in ctx.balancerSlices(sliceBy, include) (the
-// browser: KivaLoans.filterContext; RSS resolves it itself, lenderData.mjs). A
-// stored list is only a stand-in until that distribution has been read. It does
-// not trust the stored list alone, because a search that arrives without one
-// would filter nothing and still look applied.
+// A balancer's list (which partners, countries and so on to hide or show) is
+// derived from the lender's portfolio, so it is not part of what a search says: an
+// address, a feed, a link, Back, a saved search and a History entry carry only the
+// settings. The list is worked out here, when the filter runs, from the current
+// lender's distribution in ctx.balancerSlices(sliceBy, include) (the browser:
+// KivaLoans.filterContext). Until that distribution has been read, when Kiva
+// refuses it, and with no lender ID, the balancer hides nothing, and the line under
+// the result count says it is reading or not applied (balancingStatus.ts).
+//
+// It never stands in with a list stored in the criteria (config.values): such a
+// list was worked out from somebody's portfolio, and it reached searches under
+// another lender (a Portfolio-tab write after a lender change, a History entry, an
+// imported search, an assistant turn after the ID was cleared), where it hid loans
+// while the page said balancing was not applied. A feed is the one place a list
+// rides in the criteria: RSS reads the lender's distribution on the server and
+// writes it into its own copy (lenderData.mjs), and its context has no
+// balancerSlices, so that list applies there.
 // ---------------------------------------------------------------------------
 
 export const BALANCER_SLICES = ['sector', 'activity', 'partner', 'country', 'region', 'gender']
@@ -379,11 +388,41 @@ export function balancersInUse(c) {
   ])
 }
 
-/** The balancer as the filter applies it: its list from the lender's portfolio when ctx has it. */
+/**
+ * The balancer as the filter applies it. Where the context reads the lender's
+ * portfolio (ctx.balancerSlices, the browser), its list comes from those figures
+ * alone, and while they are missing it is null: it applies nothing, whatever list
+ * the criteria carry. Without that reader (a feed, whose server wrote the lender's
+ * list into its copy) the criteria's own list applies.
+ */
 export function portfolioBalancer(config, sliceBy, ctx) {
   if (!config?.enabled) return config
-  const slices = ctx?.balancerSlices?.(sliceBy, config.allactive ?? 'all')
-  return Array.isArray(slices) ? { ...config, values: resolveBalancerValues(config, slices, sliceBy) } : config
+  if (typeof ctx?.balancerSlices !== 'function') return config
+  const slices = ctx.balancerSlices(sliceBy, config.allactive ?? 'all')
+  return Array.isArray(slices) ? { ...config, values: resolveBalancerValues(config, slices, sliceBy) } : null
+}
+
+/**
+ * The same criteria with no balancer list in them: each balancer keeps its settings.
+ * A list belongs to the portfolio it was read from, never to a search, so nothing the
+ * browser keeps or sends carries one (criteriaStore, the History, the assistant's
+ * criteria). Returns the criteria it was given when there is nothing to drop, so a
+ * store that compares by reference settles.
+ */
+export function withoutBalancerLists(c) {
+  const portfolio = c?.portfolio
+  if (!portfolio || typeof portfolio !== 'object') return c
+  let next = null
+  for (const slice of BALANCER_SLICES) {
+    const key = `pb_${slice}`
+    const bal = portfolio[key]
+    if (!bal || typeof bal !== 'object' || !('values' in bal)) continue
+    const { values: _list, ...settings } = bal
+    void _list
+    next ??= { ...portfolio }
+    next[key] = settings
+  }
+  return next ? { ...c, portfolio: next } : c
 }
 
 function buildPartnerTester(c, ctx) {
@@ -490,11 +529,25 @@ const PARTNER_MODES = new Set(['both', 'mfi', 'direct'])
  * never a hand-kept list of keys, so it cannot drift from what actually filters.
  * The context is fixed on purpose: the A+ secular and social ratings only produce
  * a test once that list has loaded, and a saved search must not change meaning
- * halfway through loading.
+ * halfway through loading. Balance by partner is not judged here: its list comes
+ * from the lender's portfolio, which a fixed context does not have, so its fixed
+ * reader has no figures and it tests nothing (balancesByPartner says whether it is
+ * on; partnerTestsApply whether it applies now).
  */
 export function partnerCriteriaSet(c) {
-  const ct = buildPartnerTester(normalizeCriteria(c || {}), { atheistListProcessed: true })
+  const ct = buildPartnerTester(normalizeCriteria(c || {}), { atheistListProcessed: true, balancerSlices: () => null })
   return ct.failAll || ct.testers.length > 0
+}
+
+/**
+ * Whether a search in MFI Only narrows its loans to matching partners with this
+ * context: a partner criterion is set, or balance by partner has its list (from the
+ * lender's portfolio in the browser, resolved into a feed's criteria on the server).
+ * The result list, the histograms and the range totals all judge it this way.
+ */
+function partnerTestsApply(criteria, ctx) {
+  if (partnerCriteriaSet(criteria)) return true
+  return balancesByPartner(criteria) && Array.isArray(portfolioBalancer(criteria.portfolio?.pb_partner, 'partner', ctx)?.values)
 }
 
 /**
@@ -597,12 +650,7 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   } else if (mode === 'mfi') {
     ct.testers.push((l) => l.partner_id != null)
     // Left out for rangeDistributions, which judges the partner side range by range.
-    // partnerCriteriaSet judges with a fixed context, so it cannot see a balance-by-
-    // partner list that comes from the lender's portfolio (ctx) rather than from the
-    // criteria; that list counts as soon as it is known.
-    const balancedByPartner =
-      balancesByPartner(criteria) && Array.isArray(portfolioBalancer(criteria.portfolio.pb_partner, 'partner', ctx)?.values)
-    if (withPartnerMembership && (partnerCriteriaSet(criteria) || balancedByPartner)) {
+    if (withPartnerMembership && partnerTestsApply(criteria, ctx)) {
       const matching = new Set(filterPartnerIds(criteria, ctx))
       if (matching.size === 0) ct.failAll = true
       else ct.testers.push((l) => matching.has(l.partner_id))
@@ -684,9 +732,10 @@ export function rangeDistributions(c, ctx, specs) {
   const loanCt = buildLoanTester(criteria, ctx, false)
 
   // Partners are judged one by one only when partner criteria actually apply: MFI
-  // mode with at least one set. In Both and Direct they are kept but not applied,
-  // and the loan tester's own partner_id test already sorts MFI from Direct.
-  const partnersConstrain = criteria.partner.direct === 'mfi' && partnerCriteriaSet(criteria)
+  // mode with at least one set, or balance by partner with its list, as the result
+  // list judges it (partnerTestsApply). In Both and Direct they are kept but not
+  // applied, and the loan tester's own partner_id test already sorts MFI from Direct.
+  const partnersConstrain = criteria.partner.direct === 'mfi' && partnerTestsApply(criteria, ctx)
   const partnerCt = buildPartnerTester(criteria, ctx)
   const partnerById = new Map()
   const partnerFailing = new Map()
@@ -796,7 +845,7 @@ export function rangeCounter(c, ctx, group, key, { unit = 'loans', accept } = {}
   if (lifted.partner.direct !== 'mfi') return () => population.length
   // With no other partner criterion, a range at "no limit" leaves MFI as simply
   // "has a partner" — which also counts a loan whose partner is not in the pool.
-  const othersSet = partnerCriteriaSet(lifted)
+  const othersSet = partnerTestsApply(lifted, ctx)
   const partnerById = new Map((ctx.partnerPool || ctx.activePartners || []).map((p) => [p.id, p]))
   const loansAt = new Map()
   for (const loan of population) {

@@ -12,7 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode } from './loanFilter.mjs'
+import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
@@ -282,6 +282,18 @@ function criteriaSignature(c) {
   return parts.join('|')
 }
 
+/**
+ * The lender's search as the turn began, which every tool builds on. Never with a
+ * balancer list: one would have been worked out from whichever lender's portfolio the
+ * browser last read, and the browser works it out from the lender's figures itself
+ * (portfolioBalancer). Without one a count here leaves the balancers out, which the
+ * notes call an upper bound; and nothing sent back to the browser carries a list.
+ */
+function searchInForce(sctx) {
+  const c = sctx.criteria && typeof sctx.criteria === 'object' ? sctx.criteria : { loan: {}, partner: {}, portfolio: {} }
+  return withoutBalancerLists(c)
+}
+
 // --- loan-data context for the shared filter --------------------------------
 function loanCtx(state) {
   return { loans: state.allLoans, activePartners: state.activePartners, atheistListProcessed: state.atheistListProcessed }
@@ -524,7 +536,7 @@ async function execTool(name, args, sctx, sse) {
       // filter so the breakdown/count matches the live search — mirrors list_results.
       // Passing only {percent_female} must NOT drop the applied country/portfolio
       // filters (that bug reported 5198 global women instead of the real 226 in PE/EC).
-      const aBase = sctx.criteria && typeof sctx.criteria === 'object' ? sctx.criteria : { loan: {}, partner: {}, portfolio: {} }
+      const aBase = searchInForce(sctx)
       const aArg = criteriaArg(args)
       const aDelta = Object.keys(aArg).length ? validateCriteria(aArg, vocab) : null
       const criteria = applyModelPartnerIntent(validateCriteria(aDelta ? mergeCriteria(aBase, aDelta) : aBase, vocab), aDelta, aBase)
@@ -686,7 +698,7 @@ async function execTool(name, args, sctx, sse) {
     }
     case 'generate_rss_feed': {
       const argCrit = criteriaArg(args)
-      const lender = sctx.criteria || {}
+      const lender = searchInForce(sctx)
       const described = Object.keys(argCrit).length ? validateCriteria(argCrit, getTaxonomy(state).vocab) : null
       const criteria = described ? applyModelPartnerIntent(described, described, lender) : validateCriteria(lender, getTaxonomy(state).vocab)
       // Partner criteria apply only in MFI Only, so the feed carries them only then,
@@ -739,9 +751,7 @@ async function execTool(name, args, sctx, sse) {
       return { ok: true, note: `Switched to the ${args.tab} criteria tab.` }
     }
     case 'set_criteria': {
-      const base = sctx.criteria && typeof sctx.criteria === 'object'
-        ? sctx.criteria
-        : { loan: {}, partner: {}, portfolio: {} }
+      const base = searchInForce(sctx)
       const raw = criteriaArg(args)
       const delta = validateCriteria(raw, vocab)
       // Merge onto the current filter by default so passing only the changed
@@ -873,7 +883,7 @@ async function execTool(name, args, sctx, sse) {
     }
     case 'list_results': {
       if (!(await awaitReady(sctx))) return { ready: false, note: 'Loan data is still loading for the assistant, so a list is not available yet — but the search on the left is live and the results are already visible on the user screen. Do NOT tell them nothing matches and do NOT ask them to come back.' }
-      const base = sctx.criteria && typeof sctx.criteria === 'object' ? sctx.criteria : { loan: {}, partner: {}, portfolio: {} }
+      const base = searchInForce(sctx)
       const argCrit = criteriaArg(args)
       const delta = Object.keys(argCrit).length ? validateCriteria(argCrit, vocab) : null
       const crit = applyModelPartnerIntent(validateCriteria(delta ? mergeCriteria(base, delta) : base, vocab), delta, base)
@@ -889,7 +899,7 @@ async function execTool(name, args, sctx, sse) {
     }
     case 'bulk_add_to_basket': {
       if (!(await awaitReady(sctx))) return { ready: false, note: 'The add did NOT run: loan data is still loading for the assistant. Tell the user the search on the left is live and to say the word again in a moment to add those loans; do NOT tell them nothing matches and do NOT imply the search is broken.' }
-      const crit = validateCriteria(sctx.criteria || {}, vocab)
+      const crit = validateCriteria(searchInForce(sctx), vocab)
       const matched = filterLoans(crit, loanCtx(state))
       const HARD_CAP = 10000
       const maxTotal = Math.min(Math.max(Number(args.maxTotal) || 250, KIVA_LEND_AMOUNT), HARD_CAP)
@@ -1587,7 +1597,9 @@ async function runChat(state, payload, stream, signal) {
   const sse = stream.send
   const client = getClient()
   const lenderId = payload.lenderId ? String(payload.lenderId) : null
-  const criteria = payload.criteria || null
+  // The search as the browser sent it, without balancer lists (searchInForce), which a
+  // page from before they were dropped may still send, and which would fill the prompt.
+  const criteria = payload.criteria ? withoutBalancerLists(payload.criteria) : null
   // Expand the warm-start cache BEFORE the prompt is built: the prompt bakes in
   // Direct/MFI counts and the country vocabulary, and until the expand runs the
   // warm allLoans are partial stubs with no partner_id or location — which read

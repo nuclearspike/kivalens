@@ -141,6 +141,25 @@ describe('a partner filter the assistant asks for is applied (MFI Only)', () => 
   })
 })
 
+describe('the assistant never carries a balancer list', () => {
+  // A list in the search the browser sent was worked out from some lender's portfolio, and
+  // the turn can end after the lender has changed or cleared the ID. The browser works each
+  // list out from the current lender's own figures (portfolioBalancer), so the assistant
+  // neither counts with one nor hands one back.
+  const showOnlyNone = (): Crit => ({
+    loan: {},
+    partner: { direct: 'both' },
+    portfolio: { pb_country: { enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all', values: [] } },
+  })
+
+  it('a loan-only edit hands the balancer back on and without its list, and counts every loan it applies to', async () => {
+    const { applied, result } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } } }, showOnlyNone())
+    expect(applied?.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all' })
+    // A "show only" list of none would have hidden every loan; the browser's own figures decide.
+    expect(result.count).toBe(2)
+  })
+})
+
 describe('a search saved before the modes existed keeps its partner filters', () => {
   // No mode, one partner filter: the engine reads it as MFI Only (resolvePartnerMode),
   // so the Africa filter applies and matches nothing here. Read as Both, the filter

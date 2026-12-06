@@ -142,9 +142,15 @@ describe('partnerCriteriaSet: only a real partner filter counts', () => {
       { partner: { charges_fees_and_interest: 'false' } },
       { partner: { partner_risk_rating_min: 3 } }, { partner: { partner_default_max: 5 } },
       { partner: { years_on_kiva_min: 2 } }, { partner: { fundraising_loan_count_min: 1 } },
-      { portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 5, values: [10] } } },
     ]
     for (const c of real) expect(partnerCriteriaSet(c), JSON.stringify(c)).toBe(true)
+  })
+
+  it('leaves balance by partner to balancesByPartner, even with a list stored in the search', () => {
+    // Its list is the lender's, read when the search runs (partnerTestsApply), never one kept in it.
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 5 }
+    expect(partnerCriteriaSet({ portfolio: { pb_partner: pb } })).toBe(false)
+    expect(partnerCriteriaSet({ portfolio: { pb_partner: { ...pb, values: [10] } } })).toBe(false)
   })
 })
 

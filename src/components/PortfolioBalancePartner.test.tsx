@@ -122,19 +122,21 @@ describe('balancing by partner', () => {
     expect(balancer('pb_partner')).toMatchObject(KEPT)
   })
 
-  it('a kept balancer refreshing its data never changes the mode by itself', async () => {
-    // A lender whose portfolio has one partner: the refresh reads it (with no lender
-    // nothing is read, so there would be no refresh to watch).
+  it('a kept balancer’s portfolio data arriving changes neither the mode nor the search', async () => {
+    // A lender whose portfolio has one partner: the row reads it (with no lender nothing
+    // is read, so there would be no arrival to watch).
     const saved = useCriteriaStore.getState().fetchBalancerData
-    useCriteriaStore.setState({ fetchBalancerData: vi.fn(async () => ({ slices: [{ id: '20', name: 'Juhudi', value: 1, percent: 100 }], total_sum: 1 })) } as never)
+    const fetchBalancerData = vi.fn(async () => ({ slices: [{ id: '20', name: 'Juhudi', value: 1, percent: 100 }], total_sum: 1 }))
+    useCriteriaStore.setState({ fetchBalancerData } as never)
     useUtilsStore.setState({ lenderId: 'somelender' })
     try {
       render(<Panel initial={withMode('both', KEPT)} ask={answer(true)} />)
       await settle()
-      // The refresh did land (it writes the values it worked out)...
-      expect(balancer('pb_partner')?.values).toEqual([20])
-      // ...and the lender's Both stands.
+      // The read did land...
+      expect(fetchBalancerData).toHaveBeenCalled()
+      // ...and the lender's Both and the balancer stand as set, with no list written in.
       expect(partner().direct).toBe('both')
+      expect(balancer('pb_partner')).toEqual(KEPT)
     } finally {
       useCriteriaStore.setState({ fetchBalancerData: saved } as never)
       useUtilsStore.setState({ lenderId: '' })

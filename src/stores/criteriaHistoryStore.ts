@@ -3,6 +3,7 @@ import type { Criteria } from '../types'
 import { EMPTY_HISTORY, MAX_ENTRIES, recordChange, recordStart, restoreEntry, type HistoryEntry, type HistoryState } from '../lib/criteriaHistory'
 import { inSavedSearchMode, useCriteriaStore } from './criteriaStore'
 import { noteEvent } from '../lib/rum/usageEvents'
+import { withoutBalancerLists } from '../../server/loanFilter.mjs'
 
 /**
  * The criteria history, kept in this browser (it is the lender's own trail, not
@@ -19,11 +20,15 @@ function load(): HistoryState {
   try {
     const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as { version?: number; entries?: unknown } | null
     if (raw?.version !== 1 || !Array.isArray(raw.entries)) return EMPTY_HISTORY
-    const entries = raw.entries.filter(
-      (e): e is HistoryEntry =>
-        !!e && typeof e === 'object' && typeof (e as HistoryEntry).id === 'string' &&
-        Number.isFinite((e as HistoryEntry).at) && !!(e as HistoryEntry).criteria && typeof (e as HistoryEntry).criteria === 'object',
-    )
+    const entries = raw.entries
+      .filter(
+        (e): e is HistoryEntry =>
+          !!e && typeof e === 'object' && typeof (e as HistoryEntry).id === 'string' &&
+          Number.isFinite((e as HistoryEntry).at) && !!(e as HistoryEntry).criteria && typeof (e as HistoryEntry).criteria === 'object',
+      )
+      // An entry is the search's settings. A balancer list stored with one was worked out
+      // for whichever lender was set when it was recorded (withoutBalancerLists).
+      .map((e) => ({ ...e, criteria: withoutBalancerLists(e.criteria) }))
     return { entries: entries.slice(0, MAX_ENTRIES), live: null }
   } catch {
     return EMPTY_HISTORY
@@ -75,7 +80,9 @@ export const useCriteriaHistory = create<CriteriaHistoryStore>((set, get) => ({
     // The search as it runs: recorded in Both with partner criteria or balance by
     // partner (as entries made before that rule were), it comes back in MFI Only,
     // like a saved search (inSavedSearchMode; Paul, 2026-09-28).
-    const runsAs = inSavedSearchMode(structuredClone(entry.criteria) as Criteria)
+    // Without a balancer list: one recorded with the entry was read for whoever was the
+    // lender then, and the filter works the list out from the lender now.
+    const runsAs = inSavedSearchMode(withoutBalancerLists(structuredClone(entry.criteria) as Criteria))
     const history = restoreEntry(get().history, id, Date.now(), runsAs)
     noteEvent('history_restore')
     set({ history, cleared: null })

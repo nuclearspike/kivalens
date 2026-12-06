@@ -94,9 +94,10 @@ export interface FilterContext {
   lenderId?: string | null
   lenderLoans?: Record<string, number[]>
   /**
-   * The lender's portfolio distribution for one balancer slice (Kiva's SuperGraph),
-   * or null while it has not been read. An enabled portfolio balancer takes its
-   * list from here; see portfolioBalancer in loanFilter.mjs.
+   * The current lender's portfolio distribution for one balancer slice (Kiva's
+   * SuperGraph), or null while it has not been read, when Kiva refused it, or with no
+   * lender. Where it is given, an enabled portfolio balancer takes its list from here
+   * alone and applies nothing while it is null; see portfolioBalancer in loanFilter.mjs.
    */
   balancerSlices?: (sliceBy: string, include: string) => BalancerSlice[] | null | undefined
 }
@@ -117,12 +118,18 @@ export declare function resolveBalancerValues(
   slices: readonly BalancerSlice[],
   sliceBy: string,
 ): Array<string | number>
-/** The balancer as the filter applies it: its list from ctx.balancerSlices when that has the lender's distribution. */
+/**
+ * The balancer as the filter applies it: with ctx.balancerSlices, its list from the
+ * lender's distribution, or null (applies nothing) while that is missing; without it
+ * (a feed on the server), the list the criteria carry.
+ */
 export declare function portfolioBalancer<T extends { enabled?: boolean; allactive?: string } | undefined>(
   config: T,
   sliceBy: string,
   ctx: FilterContext | undefined,
-): T
+): T | null
+/** The same criteria with no balancer list in them; the criteria given when there is none to drop. */
+export declare function withoutBalancerLists<T>(criteria: T): T
 /** The balancers the search applies, as [slice, all-or-active] pairs (balance by partner only in MFI Only). */
 export declare function balancersInUse(criteria: unknown): Array<[string, string]>
 export declare function balancersCounted(criteria: unknown): Array<[string, string]>

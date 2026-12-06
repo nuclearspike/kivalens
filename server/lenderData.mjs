@@ -4,8 +4,10 @@
  * kept in the host's cache (runtime.mjs: files on Node, where klCore's cleanup
  * evicts stale and space-hogging entries; SQLite on Cloudflare).
  *
- * Mirrors the client: LenderFundraisingLoans (exclusion) and
- * fetchBalancerData + updateBalancers (balancing) in src.
+ * Mirrors the client: LenderFundraisingLoans (exclusion) and the lender's portfolio
+ * figures the browser's filter reads (Loans.balancerSlices, balancing) in src. A feed is
+ * the one place a balancer's list rides in criteria: resolved here, per request, for the
+ * lender the feed names.
  */
 import { cache } from './runtime.mjs'
 import { BALANCER_SLICES, resolveBalancerValues } from './loanFilter.mjs'

@@ -162,13 +162,18 @@ export interface PortfolioCriteria {
 export const PORTFOLIO_BALANCERS = ['pb_partner', 'pb_country', 'pb_region', 'pb_sector', 'pb_activity', 'pb_gender'] as const
 export type PortfolioBalancerKey = (typeof PORTFOLIO_BALANCERS)[number]
 
+/**
+ * A portfolio balancer as a search keeps it: its settings only. The list of partners,
+ * countries or sectors it hides or shows is worked out from the current lender's own
+ * figures each time the filter runs (portfolioBalancer in server/loanFilter.mjs), so no
+ * search carries one; a feed's server resolves its own (lenderData.mjs).
+ */
 export interface BalancerConfig {
   enabled: boolean
   hideshow?: string
   ltgt?: string
   percent?: number
   allactive?: string
-  values?: unknown[]
 }
 
 export interface ProgressEvent {

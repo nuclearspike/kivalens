@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { balancersCounted, balancersInUse, filterLoans, portfolioBalancer, rangeCounter, resolveBalancerValues } from '../../server/loanFilter.mjs'
+import { balancersCounted, balancersInUse, filterLoans, partnerCriteriaSet, portfolioBalancer, rangeCounter, rangeDistributions, resolveBalancerValues, withoutBalancerLists } from '../../server/loanFilter.mjs'
 import { balancingState, enabledBalancers } from './balancingStatus'
 import type { Criteria } from '../types'
 
@@ -70,9 +70,46 @@ describe('a balancer works its list out from the lender’s portfolio', () => {
     expect(ids(stale, withPortfolio)).toEqual([3, 5])
   })
 
-  it('uses a stored list as the stand-in while the portfolio is still being read', () => {
+  // A stored list was worked out from somebody's portfolio, and it reached the search under
+  // another lender (a Portfolio-tab write after a lender change, History, an old import, a
+  // late Ask KivaLens turn: src/stores/balancerListsStayTheLenders.test.tsx). The browser
+  // filter never stands in with one: until the lender's own figures are read, or when Kiva
+  // refuses them, or with no lender ID, the balancer hides nothing and the line under the
+  // count says so (Paul, 2026-12-06).
+  it('never stands in with a list stored in the search while the lender’s figures are missing', () => {
     const stored = { ...countriesIDontHave, portfolio: { pb_country: { ...countriesIDontHave.portfolio.pb_country, values: ['Kenya'] } } }
-    expect(ids(stored, { ...withoutPortfolio, balancerSlices: () => null })).toEqual([2, 3, 5])
+    expect(ids(stored, { ...withoutPortfolio, balancerSlices: () => null })).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('never hides every loan for a stored "show only" list of none', () => {
+    const showNone = { partner: { direct: 'both' }, portfolio: { pb_country: { enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all', values: [] } } }
+    expect(ids(showNone, { ...withoutPortfolio, balancerSlices: () => null })).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('never balances by partner from a stored list: MFI Only shows every loan with a partner until the figures arrive', () => {
+    const stored = { portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'active', values: [10] } } }
+    expect(ids(stored, { ...withoutPortfolio, balancerSlices: () => null })).toEqual([1, 2, 3, 4])
+    // Not a partner criterion either: its list comes from the portfolio, never the search.
+    expect(partnerCriteriaSet(stored)).toBe(false)
+  })
+
+  it('applies the list the server resolved for a feed, whose context reads no portfolio itself (RSS, lenderData.mjs)', () => {
+    const resolved = { ...countriesIDontHave, portfolio: { pb_country: { ...countriesIDontHave.portfolio.pb_country, values: ['Kenya'] } } }
+    expect(ids(resolved, withoutPortfolio)).toEqual([2, 3, 5])
+  })
+
+  it('counts balance by partner from the lender’s figures in the histograms, as the list does', () => {
+    const balancePartnerRisk = { portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'active' } } }
+    const d = rangeDistributions(balancePartnerRisk, withPortfolio, {
+      loan: { loan_amount: { min: 0, max: 10000, count: 40, discrete: false } },
+      partner: { partner_risk_rating: { min: 0, max: 5, count: 11, discrete: true } },
+    })
+    const sum = (a: number[]) => a.reduce((n, v) => n + v, 0)
+    // Partner 10's loans are hidden from the list, so the histograms leave them out too.
+    expect(ids(balancePartnerRisk, withPortfolio)).toEqual([2, 3])
+    expect(sum(d.loan.loan_amount)).toBe(2)
+    expect(sum(d.partner.partner_risk_rating)).toBe(2)
+    expect(rangeCounter(balancePartnerRisk, withPortfolio, 'partner', 'partner_risk_rating')(null, null)).toBe(2)
   })
 
   it('applies the threshold: below 50% hides only Uganda', () => {
@@ -107,6 +144,36 @@ describe('a balancer works its list out from the lender’s portfolio', () => {
   it('leaves a balancer that is off alone', () => {
     const off = { enabled: false, values: ['Kenya'] }
     expect(portfolioBalancer(off, 'country', withPortfolio)).toBe(off)
+  })
+})
+
+describe('a search keeps no balancer lists', () => {
+  it('drops every balancer’s list and keeps its settings, and leaves a search without one as it is', () => {
+    const withLists = {
+      loan: { sector: 'Retail' },
+      partner: { direct: 'mfi' },
+      portfolio: {
+        exclude_portfolio_loans: 'true',
+        pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', values: ['Kenya'] },
+        pb_partner: { enabled: false, values: [10] },
+      },
+    }
+    expect(withoutBalancerLists(withLists)).toEqual({
+      loan: { sector: 'Retail' },
+      partner: { direct: 'mfi' },
+      portfolio: {
+        exclude_portfolio_loans: 'true',
+        pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' },
+        pb_partner: { enabled: false },
+      },
+    })
+    // The search it was given is not changed.
+    expect(withLists.portfolio.pb_country.values).toEqual(['Kenya'])
+    const none = { loan: {}, partner: {}, portfolio: { pb_country: { enabled: true } } }
+    expect(withoutBalancerLists(none)).toBe(none)
+    const loanOnly = { loan: { sector: 'Retail' } }
+    expect(withoutBalancerLists(loanOnly)).toBe(loanOnly)
+    expect(withoutBalancerLists(null)).toBeNull()
   })
 })
 

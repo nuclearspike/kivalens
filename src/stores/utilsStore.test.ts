@@ -6,6 +6,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 import { useUtilsStore } from './utilsStore'
 import { useCriteriaStore } from './criteriaStore'
+import { useLoanStore } from './loanStore'
 import { getKivaLoans } from '../api/kiva'
 import { held } from '../test/lateWork'
 
@@ -209,44 +210,45 @@ describe('generic var bag', () => {
   })
 })
 
-describe('clearing the lender id lets go of what their portfolio put in', () => {
-  // A balancer's values are partner ids, countries and sectors worked out from ONE
-  // lender's portfolio. The filter engine applies them on `enabled` + `values` alone,
-  // so leaving them behind would keep filtering by a portfolio the app no longer has.
-  const balancer = () => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 10, allactive: 'all', values: [123, 456] })
+describe('changing or clearing the lender id keeps every balancer as it was set', () => {
+  // No search keeps a balancer list: each balancer works its list out from the catalog's
+  // lender when the search runs (portfolioBalancer in server/loanFilter.mjs), so a change
+  // of lender has nothing stored to let go of.
+  const balancer = () => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 10, allactive: 'all' })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    store().setLenderId('')
+  })
 
-  it('drops the lists their portfolio filled in and keeps the balancers on, live and in saved searches', () => {
+  it('keeps the balancers on, live and in saved searches', () => {
     // Paul, 2026-09-29: switching them off here broke "Countries I Don't Have" for good.
     useCriteriaStore.setState((state) => ({
       lastKnown: { ...state.lastKnown, portfolio: { ...state.lastKnown.portfolio, pb_partner: balancer() } },
       savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
     }) as never)
     store().setLenderId('somelender')
+    store().setLenderId('otherlender')
     store().setLenderId('')
 
-    const live = useCriteriaStore.getState().lastKnown.portfolio as Record<string, { enabled: boolean; values?: unknown[] }>
-    const saved = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { enabled: boolean; values?: unknown[] }>
     expect(store().lenderId).toBe('')
-    expect(live.pb_partner.enabled).toBe(true)
-    expect(live.pb_partner.values).toBeUndefined()
-    expect(saved.pb_country.enabled).toBe(true)
-    expect(saved.pb_country.values).toBeUndefined()
+    expect(useCriteriaStore.getState().lastKnown.portfolio.pb_partner).toEqual(balancer())
+    expect((useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, unknown>).pb_country).toEqual(balancer())
   })
-  it('drops them too when another lender is set in its place, and keeps them for the same lender set again', () => {
-    useCriteriaStore.setState((state) => ({
-      lastKnown: { ...state.lastKnown, portfolio: { ...state.lastKnown.portfolio, pb_partner: balancer() } },
-    }) as never)
-    store().setLenderId('somelender')
-    const live = () => useCriteriaStore.getState().lastKnown.portfolio as Record<string, { enabled: boolean; values?: unknown[] }>
-    useCriteriaStore.setState((state) => ({
-      lastKnown: { ...state.lastKnown, portfolio: { ...state.lastKnown.portfolio, pb_partner: balancer() } },
-    }) as never)
-    store().setLenderId('somelender')
-    expect(live().pb_partner.values).toEqual([123, 456])
-    store().setLenderId('otherlender')
-    expect(live().pb_partner.enabled).toBe(true)
-    expect(live().pb_partner.values).toBeUndefined()
-    store().setLenderId('')
+
+  it('filters the list again when the id is cleared, so a balancer stops hiding loans at once', () => {
+    // Clearing an id with no read of its loans under way announces nothing from the catalog.
+    vi.spyOn(getKivaLoans(), 'setLender').mockImplementation(() => {})
+    const filterLoans = vi.fn()
+    const saved = useLoanStore.getState().filterLoans
+    useLoanStore.setState({ filterLoans })
+    try {
+      store().setLenderId('somelender')
+      filterLoans.mockClear()
+      store().setLenderId('')
+      expect(filterLoans).toHaveBeenCalledTimes(1)
+    } finally {
+      useLoanStore.setState({ filterLoans: saved })
+    }
   })
 })
 

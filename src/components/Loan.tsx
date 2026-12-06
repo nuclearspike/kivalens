@@ -150,6 +150,11 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   const removeFromBasket = useLoanStore((s) => s.removeFromBasket)
   const inBasket = useLoanStore((s) => s.inBasket(loanId))
   const getMatchingCriteria = useCriteriaStore((s) => s.getMatchingCriteria)
+  // The saved searches a loan matches follow the searches, the lender and the lender's
+  // portfolio figures: a balanced search is listed only once its figures arrive.
+  useCriteriaStore((s) => s.savedSearches)
+  useUtilsStore((s) => s.lenderId)
+  useLoanStore((s) => s.balancerDataVersion)
   const loadSearch = useCriteriaStore((s) => s.loadSearch)
   const aiServerEnabled = useUtilsStore((s) => s.aiServerEnabled)
 

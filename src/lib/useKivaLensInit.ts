@@ -182,7 +182,6 @@ export function useKivaLensInit() {
       }
       if (msg.lender_loans_event === 'done') {
         store.setLenderLoansLoading(false)
-        useCriteriaStore.getState().updateBalancers()
         store.filterLoans()
       }
 

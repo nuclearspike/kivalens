@@ -225,7 +225,7 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
   it('a saved search with partner criteria loads in MFI Only even when Both was saved with it', () => {
     store().setCriteria(crit({ partner: { direct: 'both', partners: '246' } }))
     store().saveSearch('test-both-with-a-partner')
-    store().setCriteria(crit({ partner: { direct: 'both' }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, values: [] } } }))
+    store().setCriteria(crit({ partner: { direct: 'both' }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0 } } }))
     store().saveSearch('test-both-balancing-partners')
     for (const name of ['test-both-with-a-partner', 'test-both-balancing-partners']) {
       store().startFresh()
@@ -266,7 +266,7 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
 
   it("waits to count a search while a balancer it applies is still being read from the lender's portfolio", async () => {
     const { countSavedSearch } = await import('./criteriaStore')
-    const balancer = (allactive: string) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive, values: [] })
+    const balancer = (allactive: string) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive })
     const asked: string[] = []
     const kl = (pending: boolean) => ({ filter: () => [1, 2, 3], balancerPending: (slice: string, include: string) => (asked.push(`${slice}:${include}`), pending) })
     // Paul, 2026-09-28: Countries I Don't Have counted every country until the portfolio arrived.
@@ -300,6 +300,46 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
       expect(store().getMatchingCriteria(direct)).toContain('loan-only')
     } finally {
       ready.mockRestore()
+    }
+  })
+
+  it("names a balanced search for a loan only once the lender's own figures for each of its balancers are on hand", () => {
+    const pb = (over: Record<string, unknown> = {}) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', ...over })
+    useCriteriaStore.setState((state) => ({
+      savedSearches: {
+        ...state.savedSearches,
+        'test-countries': crit({ portfolio: { pb_country: pb() } }),
+        'test-regions': crit({ portfolio: { pb_region: pb() } }),
+      },
+    }) as never)
+    const kl = getKivaLoans()
+    const ready = vi.spyOn(kl, 'isReady').mockReturnValue(true)
+    let slices: Record<string, { id: string; name: string; value: number; percent: number }[] | null> = {}
+    const asked = vi.spyOn(kl, 'balancerSlices').mockImplementation((slice) => slices[slice] ?? null)
+    useUtilsStore.setState({ lenderId: 'somelender' })
+    try {
+      const loan = {
+        id: 9002, partner_id: null, status: 'fundraising', funded_amount: 0, loan_amount: 1000,
+        location: { country_code: 'US', country: 'United States' }, terms: { repayment_interval: 'Monthly' },
+        kls_tags: [], themes: [], borrower_count: 1, kl_percent_women: 100, kl_still_needed: 500,
+        kl_percent_funded: 50, kl_name_arr: [], kls_use_or_descr_arr: [], sector: 'Retail', posted_date: '2026-06-01',
+      } as unknown as KivaLoan
+      // Not read yet, or refused by Kiva: the balancer applies nothing, so neither search can
+      // say the loan is one it balances toward, whatever the lender holds.
+      expect(store().getMatchingCriteria(loan)).not.toContain('test-countries')
+      expect(store().getMatchingCriteria(loan)).not.toContain('test-regions')
+      expect(asked).toHaveBeenCalledWith('country', 'all')
+      expect(asked).toHaveBeenCalledWith('region', 'all')
+      // Read: a country the lender has is hidden, one they do not have is named.
+      slices = { country: [{ id: 'US', name: 'United States', value: 3, percent: 100 }], region: [] }
+      expect(store().getMatchingCriteria(loan)).not.toContain('test-countries')
+      expect(store().getMatchingCriteria(loan)).toContain('test-regions')
+      slices = { country: [{ id: 'KE', name: 'Kenya', value: 3, percent: 100 }], region: [] }
+      expect(store().getMatchingCriteria(loan)).toContain('test-countries')
+    } finally {
+      ready.mockRestore()
+      asked.mockRestore()
+      useUtilsStore.setState({ lenderId: '' })
     }
   })
 
@@ -351,24 +391,12 @@ describe('Reset, then one thing (a partner’s Show loans)', () => {
 describe('clearing the lender ID keeps every search’s balancers', () => {
   // Paul, 2026-09-29: "Countries I Don't Have" stopped balancing for good. Clearing the
   // lender ID switched off every balancer in every saved search.
-  const bal = (over: Record<string, unknown> = {}) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', values: ['Kenya'], ...over })
-
-  it('drops only the lists the lender’s portfolio filled in', () => {
-    store().setCriteria(crit({ portfolio: { pb_country: bal() } }))
-    store().saveSearch('test-my-balancer')
-    store().releasePortfolioBalancers()
-    for (const c of [store().savedSearches['test-my-balancer'], store().savedSearches.countries_i_dont_have, store().lastKnown]) {
-      const b = (c.portfolio as Record<string, Record<string, unknown>>).pb_country
-      expect(b).toMatchObject({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' })
-      expect(b).not.toHaveProperty('values')
-    }
-    expect(store().savedSearches.balance_partner_risk.portfolio.pb_partner).toMatchObject({ enabled: true })
-  })
+  const bal = (over: Record<string, unknown> = {}) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', ...over })
 
   it('puts back the balancer of a built-in portfolio search found switched off, and leaves a lender’s own alone', async () => {
     const { restorePortfolioPresets } = await import('./criteriaStore')
     const saved = {
-      countries_i_dont_have: crit({ loan: { limit_to: { enabled: true, count: 1, limit_by: 'Country' } }, portfolio: { exclude_portfolio_loans: 'true', pb_country: bal({ enabled: false, values: undefined }) } }),
+      countries_i_dont_have: crit({ loan: { limit_to: { enabled: true, count: 1, limit_by: 'Country' } }, portfolio: { exclude_portfolio_loans: 'true', pb_country: bal({ enabled: false }) } }),
       balance_partner_risk: crit({ portfolio: { exclude_portfolio_loans: 'true' } }),
       'my own': crit({ portfolio: { pb_sector: bal({ enabled: false }) } }),
     } as never as Parameters<typeof restorePortfolioPresets>[0]
@@ -434,8 +462,11 @@ describe('isSearchInForce: choosing a stored search would change nothing', () =>
   })
 })
 
-describe('the balancer lists stored with saved searches belong to the lender', () => {
+describe('no search keeps a balancer list: the filter reads the current lender’s own figures', () => {
+  // A list is worked out from one lender's portfolio, and a search outlives its lender
+  // (portfolio_balancers_apply_from_the_lender_portfolio).
   const balancer = (values?: unknown[]) => ({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all', ...(values ? { values } : {}) })
+  const listOf = (c: { portfolio?: unknown } | undefined) => (c?.portfolio as Record<string, { enabled?: boolean; values?: unknown[] }> | undefined)?.pb_country
 
   it('are never taken from an imported search, whose lists are someone else’s', () => {
     const imported = { theirs: { loan: {}, partner: {}, portfolio: { pb_country: balancer(['Kenya']) } } }
@@ -447,85 +478,38 @@ describe('the balancer lists stored with saved searches belong to the lender', (
     expect(imported.theirs.portfolio.pb_country.values).toEqual(['Kenya'])
   })
 
-  it('are written by a refresh only while the lender it read for is still the lender', async () => {
-    vi.useFakeTimers()
-    const answers: Array<(r: unknown) => void> = []
-    const saved = useCriteriaStore.getState().fetchBalancerData
-    try {
-      useCriteriaStore.setState((state) => ({
-        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
-        fetchBalancerData: () => new Promise((resolve) => answers.push(resolve)),
-      }) as never)
-      useUtilsStore.setState({ lenderId: 'lender-a' })
-      useCriteriaStore.getState().updateBalancers()
-      await vi.advanceTimersByTimeAsync(1000)
-      useUtilsStore.setState({ lenderId: 'lender-b' })
-      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
-      await vi.advanceTimersByTimeAsync(0)
-      const late = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
-      expect(late.pb_country.values).toBeUndefined()
-
-      // The same lender throughout: its list is written.
-      answers.length = 0
-      useCriteriaStore.getState().updateBalancers()
-      await vi.advanceTimersByTimeAsync(1000)
-      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
-      await vi.advanceTimersByTimeAsync(0)
-      const current = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
-      expect(current.pb_country.values).toEqual(['Kenya'])
-    } finally {
-      vi.useRealTimers()
-      useUtilsStore.setState({ lenderId: '' })
-      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
-    }
+  it('are dropped from a search set, reloaded, saved or upgraded, and the balancer stays on', () => {
+    store().setCriteria(crit({ portfolio: { pb_country: balancer(['Kenya']) } }))
+    expect(listOf(store().lastKnown)).toEqual(balancer())
+    store().reloadCriteria(crit({ portfolio: { pb_country: balancer(['Kenya']) } }))
+    expect(listOf(store().lastKnown)).toEqual(balancer())
+    // A search in force that came by another way (a version that stored lists) is saved without it.
+    useCriteriaStore.setState({ lastKnown: crit({ portfolio: { pb_country: balancer(['Kenya']) } }) })
+    store().saveSearch('test-kept-list')
+    expect(listOf(store().savedSearches['test-kept-list'])).toEqual(balancer())
+    expect(listOf(store().fixUpgrades(crit({ portfolio: { pb_country: balancer(['Kenya']) } })))).toEqual(balancer())
   })
 
-  it('are not read at all by a refresh whose lender changed before its turn came', async () => {
-    vi.useFakeTimers()
-    const fetchBalancerData = vi.fn(() => new Promise(() => {}))
-    const saved = useCriteriaStore.getState().fetchBalancerData
-    try {
-      useCriteriaStore.setState((state) => ({
-        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
-        fetchBalancerData,
-      }) as never)
-      useUtilsStore.setState({ lenderId: 'lender-a' })
-      useCriteriaStore.getState().updateBalancers()
-      useUtilsStore.setState({ lenderId: 'lender-b' })
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(fetchBalancerData).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-      useUtilsStore.setState({ lenderId: '' })
-      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
-    }
+  it('are not in the built-in portfolio searches', async () => {
+    vi.resetModules()
+    localStorage.clear()
+    const fresh = (await import('./criteriaStore')).useCriteriaStore.getState().savedSearches
+    expect(fresh.countries_i_dont_have.portfolio.pb_country).not.toHaveProperty('values')
+    expect(fresh.balance_partner_risk.portfolio.pb_partner).not.toHaveProperty('values')
   })
 
-  it('are written only onto the balancer they were worked out for', async () => {
-    vi.useFakeTimers()
-    const answers: Array<(r: unknown) => void> = []
-    const saved = useCriteriaStore.getState().fetchBalancerData
-    try {
-      useCriteriaStore.setState((state) => ({
-        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: balancer() } } },
-        fetchBalancerData: () => new Promise((resolve) => answers.push(resolve)),
-      }) as never)
-      useUtilsStore.setState({ lenderId: 'lender-a' })
-      useCriteriaStore.getState().updateBalancers()
-      await vi.advanceTimersByTimeAsync(1000)
-      // Saved over meanwhile, balancing active loans instead.
-      useCriteriaStore.setState((state) => ({
-        savedSearches: { ...state.savedSearches, mine: { loan: {}, partner: {}, portfolio: { pb_country: { ...balancer(), allactive: 'active' } } } },
-      }) as never)
-      answers.forEach((resolve) => resolve({ slices: [{ id: 'Kenya', name: 'Kenya', value: 3, percent: 100 }], total_sum: 3 }))
-      await vi.advanceTimersByTimeAsync(0)
-      const after = useCriteriaStore.getState().savedSearches.mine.portfolio as Record<string, { values?: unknown[] }>
-      expect(after.pb_country.values).toBeUndefined()
-    } finally {
-      vi.useRealTimers()
-      useUtilsStore.setState({ lenderId: '' })
-      useCriteriaStore.setState({ fetchBalancerData: saved } as never)
-    }
+  it('are dropped from the search in force and every saved search when a stored copy from version 3 loads', async () => {
+    localStorage.setItem(
+      'kivalens-criteria',
+      JSON.stringify({
+        state: { lastKnown: crit({ portfolio: { pb_country: balancer(['Kenya']) } }), savedSearches: { mine: crit({ portfolio: { pb_country: balancer(['Kenya']) } }) }, lastSwitch: null },
+        version: 3,
+      }),
+    )
+    await useCriteriaStore.persist.rehydrate()
+    expect(listOf(store().lastKnown)).toEqual(balancer())
+    expect(listOf(store().savedSearches.mine)).toEqual(balancer())
+    localStorage.removeItem('kivalens-criteria')
   })
 
   it('reach the Portfolio tab and the Saved tab for the lender they are: each reads again when the lender changes', () => {

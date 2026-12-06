@@ -801,6 +801,8 @@ export class Loans {
       activePartners: this.activePartners,
       partnerPool,
       atheistListProcessed: this.atheistListProcessed,
+      // Balance by partner from the lender's own figures, as the loan search applies it.
+      balancerSlices: this.balancerSlices,
     }) as Partner[]
 
     const result: any[] = idsOnly ? matches.map((p) => p.id) : matches

@@ -22,7 +22,7 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, partnerCriteriaSet, resolveBalancerValues, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
@@ -651,8 +651,8 @@ function BalancingRow({
   const { t, tx, sector, date, percent } = useI18n()
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const setFilterDependencyLoading = useLoanStore((s) => s.setFilterDependencyLoading)
-  // Its list is one lender's: another lender set reads again, and the previous lender's
-  // answer landing late is dropped rather than written into the search.
+  // What it shows is one lender's: another lender set reads again, and the previous
+  // lender's answer landing late is dropped.
   const lenderId = useUtilsStore((s) => s.lenderId)
   // A Try again here or under the count reads the row again (retryPortfolioReads).
   const retries = useLoanStore((s) => s.balancerRetries)
@@ -741,11 +741,10 @@ function BalancingRow({
           : result.slices.filter((s) => s.percent < pct)
         setSlices(filtered)
         setLastUpdated(result.last_updated)
-
-        // Propagate values upward before declaring the dependency complete so
-        // the warning and the partial result list disappear in the same update.
-        // The same rule the filter applies (resolveBalancerValues).
-        onChange({ ...v, values: resolveBalancerValues(v, result.slices, meta.sliceBy) as BalancerConfig['values'] })
+        // Nothing is written into the search: the filter reads the same copy of the
+        // lender's figures (KivaLoans.loadBalancerData) and has already been run again
+        // with them (balancer_data_event) when this answer arrives. A list written into
+        // the search would outlive the lender it was read for.
         setLoading(false)
         setFilterDependencyLoading(dependencyKey, false)
       })
