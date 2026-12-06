@@ -171,6 +171,12 @@ export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' |
 export declare function listHasValues(v: unknown): boolean
 /** The partner ids a partners filter names; blank or unreadable entries name none. */
 export declare function partnerIds(v: unknown): number[]
+/** A list's entries as text, as Array.prototype.join writes them, leaving out entries that cannot be read. */
+export declare function entryTexts(list: readonly unknown[]): string[]
+/** A list value as text: an array joined with ',' (entryTexts), anything else as given. */
+export declare function listText<T>(v: T): T extends readonly unknown[] ? string : T
+/** The entries of a list given as comma-separated text or an array that are not blank. */
+export declare function listEntries(v: unknown): string[]
 /** The social performance ids a filter names, read from text only. */
 export declare function socialPerformanceIds(v: unknown): number[]
 /** The words a name or use search looks for; none means the text is no filter. */

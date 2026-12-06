@@ -120,6 +120,23 @@ describe('error reporting at page load', () => {
     expect(takeErrors()).toHaveLength(2)
   })
 
+  it('keeps a problem apart from an uncaught error whose script is named like its source', async () => {
+    // Codex round 11: a script named "reportProblem" (by sourceURL) threw the problem's message,
+    // and the page counted both in the problem's row, without the error's stack or line.
+    vi.resetModules()
+    vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
+    await import('./early')
+    const { reportProblem } = await import('../reportProblem')
+    const { takeErrors } = await import('./errors')
+    reportProblem('Load failed')
+    const thrown = new TypeError('Load failed')
+    dispatchEvent(new ErrorEvent('error', { error: thrown, message: 'Load failed', filename: 'reportProblem', lineno: 3 }))
+    const rows = takeErrors()
+    expect(rows).toHaveLength(2)
+    expect(rows).toContainEqual(expect.objectContaining({ message: 'Load failed', source: 'reportProblem', line: undefined, count: 1 }))
+    expect(rows).toContainEqual(expect.objectContaining({ message: 'Load failed', source: 'reportProblem', line: 3, stack: expect.stringContaining('TypeError'), count: 1 }))
+  })
+
   it('keeps an uncaught error that is only named like a reported problem', async () => {
     // Codex round 9: the collector skipped any error named ReportedProblem.
     vi.resetModules()

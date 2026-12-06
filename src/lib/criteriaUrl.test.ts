@@ -236,6 +236,21 @@ describe('an address that is not only a search', () => {
   })
 })
 
+describe('a list with an entry that cannot be read as text', () => {
+  it('writes the entries it can read, as join would, and never throws', () => {
+    // Codex round 11: { toString: null } beside partner 10 broke the address, where the filter
+    // read partner 10 and the feed listed its loans.
+    const odd = { toString: null }
+    const params = criteriaToParams({
+      loan: { sector: [odd, 'Retail', 'Food'] },
+      partner: { direct: 'mfi', partners: [odd, 10] },
+      portfolio: {},
+    } as unknown as Criteria)
+    expect(params.get('sector')).toBe('Retail,Food')
+    expect(params.get('partners')).toBe('10')
+  })
+})
+
 describe('the registry', () => {
   it('gives every field exactly one group, and no two groups a shared name', () => {
     const seen = new Map<string, string>()

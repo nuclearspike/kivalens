@@ -1,6 +1,6 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { activeFilterIds, limitToCount, listModeOf, rangeBound as bound, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, rangeBound as bound, resolvePartnerMode } from '../../server/loanFilter.mjs'
 import { LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 export { listModeOf }
@@ -52,7 +52,7 @@ function modifierOf(field: string, raw: unknown, count: number): 'all' | 'none' 
   return m === 'all' && count > 1 ? 'all' : undefined
 }
 
-const listCount = (v: unknown) => (Array.isArray(v) ? v.length : String(v ?? '').split(',').filter((p) => p.trim()).length)
+const listCount = (v: unknown) => listEntries(v).length
 
 // Values are catalog keys (src/i18n/locales/en.ts), rendered via t(label).
 // Every field of the registry (server/criteriaFields.mjs) has a label here or in
@@ -100,9 +100,15 @@ function clone(c: Criteria): Criteria {
   }
 }
 
+// A value that cannot be read as text (an object whose toString throws) shows as nothing
+// rather than breaking every chip; a list leaves such entries out (entryTexts).
 function fmt(v: unknown): string {
-  if (Array.isArray(v)) return v.join(', ')
-  return String(v)
+  if (Array.isArray(v)) return entryTexts(v).join(', ')
+  try {
+    return String(v)
+  } catch {
+    return ''
+  }
 }
 
 /** Enumerate the filters currently constraining the search, most-specific first. */
@@ -228,12 +234,12 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // The countries a partner works in: the Partners page's filter, which reaches a
   // search only in an imported one. The filter applies it in MFI Only, like the rest.
   const partnerCountries = partner.country_code
-  if (typeof partnerCountries === 'string' && on.has('partner.country_code')) {
+  if (on.has('partner.country_code')) {
     out.push({
       id: 'partner.country_code',
       // Not "Country", which is the borrower's: this is where the partner works.
       label: 'partner_countries',
-      value: partnerCountries.split(',').join(', '),
+      value: listEntries(partnerCountries).join(', '),
       modifier: modifierOf('country_code', partner.country_code_all_any_none, listCount(partnerCountries)),
       without: (cc) => { const n = clone(cc); delete n.partner.country_code; delete n.partner.country_code_all_any_none; return n },
     })

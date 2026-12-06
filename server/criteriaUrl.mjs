@@ -37,7 +37,7 @@ import {
   RANGE_FIELDS,
   STRING_FIELDS,
 } from './criteriaFields.mjs'
-import { balancerSettings, limitToCount, resolvePartnerMode } from './loanFilter.mjs'
+import { balancerSettings, limitToCount, listText, resolvePartnerMode } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -146,7 +146,7 @@ function writeParams(criteria, mode) {
       if (!values || raw.length === 0) continue
       if (listMode && !(typeof listMode === 'string' && MODES.has(listMode))) continue
     }
-    const value = text(Array.isArray(raw) ? raw.join(',') : raw)
+    const value = text(listText(raw))
     if (value === null) continue
     params.set(field, listMode && MODES.has(listMode) ? `${listMode}:${value}` : value)
   }

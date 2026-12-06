@@ -32,19 +32,21 @@ const pending = new Map<string, ReportedError>()
 const everSeen = new Set<string>()
 
 /**
- * Keep an error. Returns true when its message is new to this page, the moment
- * the caller schedules a report. `origin` is this site's; what is taken out of
- * the error, and why, is in scrub.ts.
- */
-/**
- * The source a problem the page handled (reportProblem) is kept under, so it is never one
- * row with an error the page did not handle that has the same message, here or in the
- * collector, which tells rows apart by route, message, source and line.
+ * The source a problem the page handled (reportProblem) is sent under, so the collector,
+ * which tells rows apart by route, message, source and line, keeps it apart from an error
+ * the page did not handle that has the same message.
  */
 export const HANDLED_SOURCE = 'reportProblem'
 
+/**
+ * Keep an error. Returns true when its message is new to this page, the moment
+ * the caller schedules a report. `origin` is this site's; what is taken out of
+ * the error, and why, is in scrub.ts. `handled` marks a problem the page handled
+ * (reportProblem): the page keeps it apart by this flag, not by its source, since an
+ * uncaught error's script can carry any name.
+ */
 export function recordError(
-  e: { message?: unknown; stack?: unknown; source?: unknown; line?: unknown; col?: unknown },
+  e: { message?: unknown; stack?: unknown; source?: unknown; line?: unknown; col?: unknown; handled?: boolean },
   route: string,
   origin = '',
 ): boolean {
@@ -53,7 +55,7 @@ export function recordError(
   if (IGNORED.some((re) => re.test(message))) return false
   if (source && FOREIGN_SOURCE.test(source)) return false
   // A tuple, so no message can be written to read as another row's key.
-  const key = JSON.stringify([route, source === HANDLED_SOURCE, message])
+  const key = JSON.stringify([route, e.handled === true, message])
   const existing = pending.get(key)
   if (existing) {
     existing.count++
@@ -126,7 +128,7 @@ export function installErrorReporting(opts: {
   // Problems the page handled, those reported before this listened first: the message under
   // HANDLED_SOURCE, with no line, so one problem is one row in every browser.
   const stopProblems = sendProblemsTo((message) => {
-    if (recordError({ message, source: HANDLED_SOURCE }, opts.route(), location.origin)) schedule()
+    if (recordError({ message, source: HANDLED_SOURCE, handled: true }, opts.route(), location.origin)) schedule()
   })
   return () => {
     stopProblems()

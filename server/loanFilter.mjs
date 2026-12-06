@@ -481,7 +481,7 @@ function buildPartnerTester(c, ctx) {
 
   if (partnerPool) ct.addAnyAllNoneTester('status', null, 'any', (p) => p.status)
 
-  const codes = typeof partner.country_code === 'string' ? partner.country_code.split(',').filter((code) => code.trim() !== '') : []
+  const codes = listEntries(partner.country_code)
   if (codes.length > 0) {
     const mode = partner.country_code_all_any_none || 'any'
     if (mode === 'none') ct.testers.push((p) => !(p.countries || []).some((c2) => codes.includes(c2.iso_code)))
@@ -624,16 +624,46 @@ export function listHasValues(v) {
   return entries.some((e) => e != null && (typeof e !== 'string' || e.trim() !== ''))
 }
 
-/** The partner ids a partners filter names: the entries that read as numbers; blank or unreadable ones name none. */
+/**
+ * A list's entries as text, the way Array.prototype.join writes them (null and undefined as
+ * ''). An entry that cannot be read as text (an object whose toString throws) is left out,
+ * where join itself throws.
+ */
+export function entryTexts(list) {
+  return list.flatMap((e) => {
+    if (e == null) return ['']
+    try {
+      return [String(e)]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** A list value as text: an array joined with ',' (entryTexts), anything else as given. */
+export function listText(v) {
+  return Array.isArray(v) ? entryTexts(v).join(',') : v
+}
+
+/** The entries of a list given as comma-separated text or an array (listText) that are not blank. */
+export function listEntries(v) {
+  const text = listText(v)
+  return typeof text === 'string' ? text.split(',').filter((e) => e.trim() !== '') : []
+}
+
+/**
+ * The partner ids a partners filter names: the entries that read as numbers, as text or an
+ * array (listText); blank or unreadable entries name none.
+ */
 export function partnerIds(v) {
   if (!v) return []
-  let entries
+  let text
   try {
-    entries = Array.isArray(v) ? v : String(v).split(',')
+    text = String(listText(v))
   } catch {
     return []
   }
-  return entries.map((id) => (typeof id === 'number' ? Math.trunc(id) : typeof id === 'string' ? parseInt(id, 10) : NaN)).filter(Number.isFinite)
+  return text.split(',').map((id) => parseInt(id, 10)).filter(Number.isFinite)
 }
 
 /** The social performance ids a filter names: read from text only, entries that are numbers. */
@@ -708,7 +738,7 @@ export function activeFilterIds(c) {
     if (applies) out.push(`partner.${k}`)
   }
   // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.
-  if (typeof partner.country_code === 'string' && listHasValues(partner.country_code)) out.push('partner.country_code')
+  if (listEntries(partner.country_code).length > 0) out.push('partner.country_code')
   for (const base of PARTNER_RANGE_FIELDS) {
     if (INERT_FIELDS.includes(base)) continue
     if (rangeBound(partner[`${base}_min`]) != null || rangeBound(partner[`${base}_max`]) != null) out.push(`partner.${base}`)

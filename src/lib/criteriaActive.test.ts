@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { activeCriteria } from './criteriaActive'
-import { activeFilterIds, listHasValues, partnerIds, socialPerformanceIds } from '../../server/loanFilter.mjs'
+import { activeFilterIds, listEntries, listHasValues, listText, partnerIds, socialPerformanceIds } from '../../server/loanFilter.mjs'
 import { translate, type Locale } from '../i18n'
 import type { Criteria } from '../types'
 import en from '../i18n/locales/en'
@@ -309,6 +309,23 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     expect(partnerIds(' , ')).toEqual([])
     expect(partnerIds(0)).toEqual([])
     expect(socialPerformanceIds(' ,3, x')).toEqual([3])
+  })
+
+  it('reads a list given as an array as the text it joins to, leaving out an entry it cannot read', () => {
+    // Codex round 11: partners [[10], 11] filtered by partner 11 alone, where the filter had read
+    // "10,11"; a partner-country array was no filter at all; and an unreadable entry broke the
+    // chips and the summary, which read the chips' values.
+    const odd = { toString: null }
+    expect(partnerIds([[10], 11])).toEqual([10, 11])
+    expect(partnerIds(10)).toEqual([10])
+    expect(listText([odd, 'JO', null, ['KE', 'UG']])).toBe('JO,,KE,UG')
+    expect(listEntries(['JO', ' ', ['KE']])).toEqual(['JO', 'KE'])
+    const c = crit({}, { direct: 'mfi', country_code: ['JO'], partners: [odd, 10], region: [odd, 'me'] })
+    expect([...activeFilterIds(c)].sort()).toEqual(['partner.country_code', 'partner.direct', 'partner.partners', 'partner.region'])
+    const chips = activeCriteria(c)
+    expect(chips.find((a) => a.id === 'partner.country_code')?.value).toBe('JO')
+    expect(chips.find((a) => a.id === 'partner.partners')?.value).toBe('10')
+    expect(chips.find((a) => a.id === 'partner.region')?.value).toBe('me')
   })
 
   it('leaves out what filters nothing', () => {

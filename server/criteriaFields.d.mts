@@ -18,6 +18,12 @@ export declare const ENGINE_ONLY_FIELDS: readonly string[]
 export declare const PORTFOLIO_STRING_FIELDS: readonly string[]
 export declare const BALANCER_FIELDS: readonly string[]
 export declare const PARTNER_MODES: readonly ['both', 'mfi', 'direct']
+/** What Reset sets: every loan, MFI and Direct both, the lender's own loans left out, no balancing. */
+export declare function freshCriteria(): {
+  loan: { name: string; use: string }
+  partner: { direct: 'both' }
+  portfolio: Record<string, unknown>
+}
 export declare const BALANCER_SETTINGS: ReadonlyArray<{
   key: string
   values?: readonly string[]

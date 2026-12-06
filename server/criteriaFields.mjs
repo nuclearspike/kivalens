@@ -133,6 +133,27 @@ export const BALANCER_FIELDS = [
 export const PARTNER_MODES = ['both', 'mfi', 'direct']
 
 /**
+ * What Reset sets: every loan, MFI and Direct both, the lender's own loans left
+ * out, no portfolio balancing. The criteria history describes a search by how
+ * it differs from this, so these are never listed as though the lender chose them.
+ * The page's Reset and the assistant's reset_criteria both start from it.
+ */
+export function freshCriteria() {
+  return {
+    loan: { name: '', use: '' },
+    // Every loan: MFI and Direct both. Partner filters apply once MFI only is chosen.
+    partner: { direct: 'both' },
+    portfolio: {
+      exclude_portfolio_loans: 'true',
+      pb_sector: { enabled: false },
+      pb_country: { enabled: false },
+      pb_activity: { enabled: false },
+      pb_partner: { enabled: false },
+    },
+  }
+}
+
+/**
  * The settings a balancer holds, in the order a URL writes them.
  *
  * `absent` is how the filter reads a saved balancer that lacks the setting
