@@ -147,6 +147,19 @@ describe('a balancer works its list out from the lender’s portfolio', () => {
   })
 })
 
+describe('which part of the portfolio a balancer weighs', () => {
+  it('is the whole portfolio unless it says active: a missing, blank or unknown setting asks Kiva for all', () => {
+    for (const allactive of [undefined, null, '', 'everything']) {
+      const asked: string[] = []
+      const config = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive } as never
+      portfolioBalancer(config, 'country', { balancerSlices: (_slice: string, include: string) => (asked.push(include), []) } as never)
+      expect(asked, String(allactive)).toEqual(['all'])
+      expect(balancersInUse({ portfolio: { pb_country: config } }), String(allactive)).toEqual([['country', 'all']])
+    }
+    expect(balancersInUse({ portfolio: { pb_country: { enabled: true, allactive: 'active' } } })).toEqual([['country', 'active']])
+  })
+})
+
 describe('a search keeps no balancer lists', () => {
   it('drops every balancer’s list and keeps its settings, and leaves a search without one as it is', () => {
     const withLists = {

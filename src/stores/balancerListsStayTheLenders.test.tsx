@@ -131,36 +131,67 @@ describe("another lender's list never hides loans from this lender", () => {
     expect(storedList()).toBeUndefined()
   })
 
-  it('a History entry stored with a list is written back without it as the page loads', async () => {
-    window.localStorage.setItem(
-      'kl_criteria_history',
-      JSON.stringify({ version: 1, entries: [{ id: 'from-a', at: Date.now(), criteria: countriesIDontHave(false, ['Kenya']) }] }),
-    )
+  /**
+   * Another tab writes `newer` to `key` just after this page has read it, as a second tab
+   * saving a search during this page's load would.
+   */
+  const anotherTabWritesAfterTheRead = (key: string, newer: unknown) => {
+    const read = Storage.prototype.getItem
+    let done = false
+    return vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, k: string) {
+      const value = read.call(this, k)
+      if (k === key && !done) {
+        done = true
+        Storage.prototype.setItem.call(this, key, JSON.stringify(newer))
+      }
+      return value
+    })
+  }
+  const entry = (id: string, values?: unknown[]) => ({ id, at: Date.now(), criteria: countriesIDontHave(false, values) })
+
+  it('History entries stored with a list lose it on disk as the page loads, every entry, and a newer entry another tab wrote stays', async () => {
+    // 51 entries: the page keeps 50, and the 51st's list goes too.
+    const stored = [...Array.from({ length: 50 }, (_, i) => entry(`e${i}`)), entry('e50', ['Kenya'])]
+    window.localStorage.setItem('kl_criteria_history', JSON.stringify({ version: 1, entries: stored }))
+    anotherTabWritesAfterTheRead('kl_criteria_history', { version: 1, entries: [entry('from-b', ['Kenya']), ...stored] })
     vi.resetModules()
     const fresh = await import('./criteriaHistoryStore')
-    expect(fresh.useCriteriaHistory.getState().history.entries[0].criteria.portfolio?.pb_country).not.toHaveProperty('values')
-    const stored = JSON.parse(window.localStorage.getItem('kl_criteria_history') ?? 'null')
-    expect(stored.entries[0].criteria.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' })
+    vi.restoreAllMocks()
+    expect(fresh.useCriteriaHistory.getState().history.entries.every((e) => !('values' in (e.criteria.portfolio?.pb_country ?? {})))).toBe(true)
+    const disk = JSON.parse(window.localStorage.getItem('kl_criteria_history') ?? 'null')
+    expect(disk.entries.map((e: { id: string }) => e.id)).toEqual(['from-b', ...stored.map((e) => e.id)])
+    expect(disk.entries.filter((e: { criteria: Criteria }) => 'values' in (e.criteria.portfolio?.pb_country ?? {}))).toEqual([])
   })
 
   for (const version of [4, undefined]) {
-    it(`a stored search copy of ${version ? `version ${version}` : 'no version'} carrying lists loses them, in memory and on disk`, async () => {
-      window.localStorage.setItem(
-        'kivalens-criteria',
-        JSON.stringify({
-          state: { lastKnown: countriesIDontHave(false, ['Kenya']), savedSearches: { imported: countriesIDontHave(false, ['Kenya']) }, lastSwitch: null },
-          ...(version ? { version } : {}),
-        }),
-      )
+    it(`a stored search copy of ${version ? `version ${version}` : 'no version'} loses its lists in memory and on disk, keeping a search another tab saved meanwhile`, async () => {
+      const copy = (searches: Record<string, Criteria>) => ({
+        state: { lastKnown: countriesIDontHave(false, ['Kenya']), savedSearches: searches, lastSwitch: null },
+        ...(version ? { version } : {}),
+      })
+      window.localStorage.setItem('kivalens-criteria', JSON.stringify(copy({ imported: countriesIDontHave(false, ['Kenya']) })))
+      anotherTabWritesAfterTheRead('kivalens-criteria', copy({ imported: countriesIDontHave(false, ['Kenya']), fromB: countriesIDontHave(true, ['Peru']) }))
       await act(async () => useCriteriaStore.persist.rehydrate())
+      vi.restoreAllMocks()
       expect(storedList()).toBeUndefined()
       expect(useCriteriaStore.getState().savedSearches.imported.portfolio?.pb_country).not.toHaveProperty('values')
       await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
       const disk = JSON.parse(window.localStorage.getItem('kivalens-criteria') ?? 'null')
+      expect(Object.keys(disk.state.savedSearches).sort()).toEqual(['fromB', 'imported'])
       expect(disk.state.lastKnown.portfolio.pb_country).not.toHaveProperty('values')
-      expect(disk.state.savedSearches.imported.portfolio.pb_country).not.toHaveProperty('values')
+      for (const search of Object.values(disk.state.savedSearches) as Criteria[]) expect(search.portfolio?.pb_country).not.toHaveProperty('values')
     })
   }
+
+  it('the searches earlier versions kept under their own keys lose their lists on disk as the page loads', async () => {
+    window.localStorage.setItem('last_criteria', JSON.stringify(countriesIDontHave(false, ['Kenya'])))
+    window.localStorage.setItem('all_criteria', JSON.stringify({ mine: countriesIDontHave(false, ['Kenya']) }))
+    vi.resetModules()
+    const fresh = await import('./criteriaStore')
+    expect(fresh.useCriteriaStore.getState().lastKnown.portfolio?.pb_country).not.toHaveProperty('values')
+    expect(JSON.parse(window.localStorage.getItem('last_criteria') ?? 'null').portfolio.pb_country).not.toHaveProperty('values')
+    expect(JSON.parse(window.localStorage.getItem('all_criteria') ?? 'null').mine.portfolio.pb_country).not.toHaveProperty('values')
+  })
 
   it('a saved search stored with a list before imports dropped them, opened', async () => {
     // As the browser kept it (persist version 3): imported with the sender's list.

@@ -128,8 +128,16 @@ export declare function portfolioBalancer<T extends { enabled?: boolean; allacti
   sliceBy: string,
   ctx: FilterContext | undefined,
 ): T | null
+/** A balancer's settings with no list. */
+type WithoutList<B> = B extends object ? Omit<B, 'values'> : B
+/** A portfolio group whose balancers carry no list. */
+type PortfolioWithoutLists<P> = P extends object ? { [K in keyof P]: K extends `pb_${string}` ? WithoutList<P[K]> : P[K] } : P
+/** Criteria whose balancers carry no list. */
+export type WithoutBalancerLists<T> = T extends object ? { [K in keyof T]: K extends 'portfolio' ? PortfolioWithoutLists<T[K]> : T[K] } : T
 /** The same criteria with no balancer list in them; the criteria given when there is none to drop. */
-export declare function withoutBalancerLists<T>(criteria: T): T
+export declare function withoutBalancerLists<T>(criteria: T): WithoutBalancerLists<T>
+/** The part of the lender's portfolio a balancer weighs: 'active', else 'all' (missing, blank or unknown included). */
+export declare function balancerScope(config: { allactive?: unknown } | null | undefined): 'all' | 'active'
 /** The balancers the search applies, as [slice, all-or-active] pairs (balance by partner only in MFI Only). */
 export declare function balancersInUse(criteria: unknown): Array<[string, string]>
 export declare function balancersCounted(criteria: unknown): Array<[string, string]>

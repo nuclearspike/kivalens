@@ -4,12 +4,12 @@ import { immer } from 'zustand/middleware/immer'
 import type { KivaLoan, BalancerConfig } from '../types'
 import type { Criteria } from '../types'
 import { lsj } from '../lib/localStorage'
-import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { cl } from '../lib/utils'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
 import { useUtilsStore } from './utilsStore'
-import { balancersInUse, balancesByPartner, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { balancerScope, balancersInUse, balancesByPartner, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 import { freshThen } from '../lib/freshCriteria'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { sameSearch } from '../lib/arrival'
@@ -367,12 +367,28 @@ function renameLegacyDefaultNamesWithLog(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/**
+ * The searches a stored copy holds, as zustand keeps them ({ state, version }), without
+ * balancer lists: the copy given when there are none (dropStoredBalancerLists).
+ */
+function storedCopyWithoutLists(stored: unknown): unknown {
+  const state = (stored as { state?: unknown } | null)?.state as { lastKnown?: unknown; savedSearches?: unknown } | undefined
+  if (!state || typeof state !== 'object') return stored
+  const lastKnown = state.lastKnown ? withoutBalancerLists(state.lastKnown) : state.lastKnown
+  const savedSearches =
+    state.savedSearches && typeof state.savedSearches === 'object'
+      ? withoutListsIn(state.savedSearches as Record<string, unknown>)
+      : state.savedSearches
+  if (lastKnown === state.lastKnown && savedSearches === state.savedSearches) return stored
+  return { ...(stored as object), state: { ...state, lastKnown, savedSearches } }
+}
+
 /** Every search with no balancer list in it (withoutBalancerLists); the same object when none had one. */
-function withoutListsIn(searches: Record<string, SavedSearch>): Record<string, SavedSearch> {
+function withoutListsIn<S>(searches: Record<string, S>): Record<string, S> {
   let dropped = false
   const next = Object.fromEntries(
     Object.entries(searches).map(([name, search]) => {
-      const kept = search ? withoutBalancerLists(search) : search
+      const kept = (search ? withoutBalancerLists(search) : search) as S
       if (kept !== search) dropped = true
       return [name, kept]
     }),
@@ -391,6 +407,12 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
       // tail of infrequent lenders has loaded at least once): seed from the
       // pre-persist localStorage keys. zustand persist ('kivalens-criteria') wins
       // via merge when present, so this only matters for data that predates it.
+      // The keys earlier versions kept, read as a seed when no copy of this store exists yet,
+      // keep no balancer list either (dropStoredBalancerLists).
+      dropStoredBalancerLists('all_criteria', (stored) =>
+        stored && typeof stored === 'object' && !Array.isArray(stored) ? withoutListsIn(stored as Record<string, unknown>) : stored,
+      )
+      dropStoredBalancerLists('last_criteria', (stored) => withoutBalancerLists(stored))
       const storedAll = lsj.get<Record<string, SavedSearch>>('all_criteria')
       const initialSavedSearches =
         Object.keys(storedAll).length > 0 ? withoutListsIn(renameLegacyDefaultNames(storedAll)) : { ...DEFAULT_SAVED_SEARCHES }
@@ -673,7 +695,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           const lenderId = useUtilsStore.getState().lenderId
           const kl = getKivaLoans()
           if (!lenderId || !kl) return { slices: [], total_sum: 0 }
-          return kl.loadBalancerData(sliceBy, config.allactive ?? 'all', lenderId)
+          return kl.loadBalancerData(sliceBy, balancerScope(config), lenderId)
         },
 
         // -------------------------------------------------------------
@@ -755,16 +777,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         const p = { ...stored }
         if (stored.lastKnown) p.lastKnown = withoutBalancerLists(stored.lastKnown)
         if (stored.savedSearches) p.savedSearches = withoutListsIn(stored.savedSearches)
-        if (p.lastKnown !== stored.lastKnown || p.savedSearches !== stored.savedSearches) {
-          // Written back once the store exists (it is still being made on the first load).
-          queueMicrotask(() => {
-            try {
-              useCriteriaStore.setState({})
-            } catch (e) {
-              reportProblem(`Writing the stored searches without balancer lists failed: ${reasonOf(e)}`)
-            }
-          })
-        }
+        // The stored copy loses them too, cleaned where it lies rather than replaced by this
+        // page's snapshot, which would undo a search another tab has saved since.
+        dropStoredBalancerLists('kivalens-criteria', storedCopyWithoutLists)
         const merged = { ...current, ...p }
         const cur = current as CriteriaState & CriteriaActions
         if (

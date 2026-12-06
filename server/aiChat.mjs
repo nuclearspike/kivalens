@@ -294,6 +294,40 @@ function searchInForce(sctx) {
   return withoutBalancerLists(c)
 }
 
+/**
+ * The portfolio filters a search applies in the browser, each with its settings: the
+ * balancers in use (balancersInUse) and hiding the lender's own loans. The server's
+ * counts leave all of them out, since they need the lender's portfolio, so a change to
+ * one is a change no count here can measure.
+ */
+function portfolioFiltersOf(c) {
+  const out = {}
+  for (const [slice, scope] of balancersInUse(c)) {
+    const b = c.portfolio[`pb_${slice}`]
+    out[`balancing by ${slice}`] = `${b.hideshow === 'show' ? 'show' : 'hide'}:${b.ltgt === 'gt' ? 'gt' : 'lt'}:${Number(b.percent) || 0}:${scope}`
+  }
+  if (c?.portfolio?.exclude_portfolio_loans === 'true') out['hiding loans they already have'] = 'on'
+  return out
+}
+
+/** What a set_criteria call did to the portfolio filters, for its note: '' when nothing. */
+function portfolioChangeNote(before, after) {
+  const was = portfolioFiltersOf(before)
+  const now = portfolioFiltersOf(after)
+  const off = Object.keys(was).filter((k) => !(k in now))
+  const onOrChanged = Object.keys(now).filter((k) => was[k] !== now[k])
+  let note = ''
+  if (off.length) {
+    note +=
+      ` This also turned off ${off.join(' and ')}: the lender now sees loans it was hiding, which` +
+      ' neither count here shows. Do NOT say the search narrowed; tell them plainly what was turned off.'
+  }
+  if (onOrChanged.length) {
+    note += ` This also set ${onOrChanged.join(' and ')}, which the browser applies with the lender's portfolio: they may see fewer loans than these counts.`
+  }
+  return note
+}
+
 // --- loan-data context for the shared filter --------------------------------
 function loanCtx(state) {
   return { loans: state.allLoans, activePartners: state.activePartners, atheistListProcessed: state.atheistListProcessed }
@@ -820,9 +854,14 @@ async function execTool(name, args, sctx, sse) {
           ['pb_sector', 'pb_country', 'pb_activity', 'pb_partner', 'pb_region', 'pb_gender'].some((k) => criteria.portfolio?.[k]?.enabled)
         if (count === 0) {
           note = 'No loans match this filter. Tell the user nothing matches and offer to relax or remove a limiting filter (see EMPTY RESULTS) — do NOT leave them stuck.'
+        } else if (portfolioGated) {
+          // Portfolio filters only ever hide more, and only the browser can apply them.
+          note =
+            `Up to ${count} loans match this filter: the portfolio filters (balancing by the lender's Kiva portfolio,` +
+            ' hiding loans they already have) apply in the browser and can hide some of these. Say "up to' +
+            ` ${count}", never quote it as exact; NEVER tell them there are no/zero/none matching loans.`
         } else {
           note = `${count} loans match this filter. State this exact number to the user; NEVER tell them there are no/zero/none matching loans.`
-          if (portfolioGated) note += ' Portfolio filters resolve in the browser, so treat this count as an upper bound — do not quote it as exact.'
         }
         if (beforeCount != null && count > beforeCount) {
           note +=
@@ -832,6 +871,7 @@ async function execTool(name, args, sctx, sse) {
             ' Say plainly that the result set grew, name the filter that is now missing, and offer to put it back.'
         }
       }
+      note += portfolioChangeNote(base, criteria)
       const balancing = lenderId ? [] : balancersInUse(criteria).map(([slice]) => slice)
       if (balancing.length) note += lenderIdNeededNote(balancing)
       return { ok: true, count, countBefore: beforeCount, criteria, note }

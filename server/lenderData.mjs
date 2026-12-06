@@ -10,7 +10,7 @@
  * lender the feed names.
  */
 import { cache } from './runtime.mjs'
-import { BALANCER_SLICES, resolveBalancerValues } from './loanFilter.mjs'
+import { BALANCER_SLICES, balancerScope, resolveBalancerValues } from './loanFilter.mjs'
 
 const KIVA_API = 'https://api.kivaws.org/v1'
 const KIVA_WWW = 'https://www.kiva.org'
@@ -230,7 +230,7 @@ export async function loadLenderRssData(lenderId, portfolio, log = () => {}) {
     const cfg = portfolio[`pb_${slice}`]
     if (cfg?.enabled) {
       tasks.push(
-        fetchSuperGraphSlices(lenderId, slice, cfg.allactive ?? 'all', log, { required: true }).then((slices) => {
+        fetchSuperGraphSlices(lenderId, slice, balancerScope(cfg), log, { required: true }).then((slices) => {
           result.portfolio[`pb_${slice}`] = { ...cfg, values: resolveBalancerValues(cfg, slices, slice) }
         }),
       )

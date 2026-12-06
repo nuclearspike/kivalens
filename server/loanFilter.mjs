@@ -384,8 +384,18 @@ export function balancersInUse(c) {
   const mfi = resolvePartnerMode(c) === 'mfi'
   return BALANCER_SLICES.filter((slice) => portfolio[`pb_${slice}`]?.enabled && (slice !== 'partner' || mfi)).map((slice) => [
     slice,
-    portfolio[`pb_${slice}`].allactive ?? 'all',
+    balancerScope(portfolio[`pb_${slice}`]),
   ])
+}
+
+/**
+ * Which part of the lender's portfolio a balancer weighs: 'active' for the loans still
+ * being repaid, else the whole portfolio. A missing, blank or unknown setting is the
+ * whole portfolio, as the address (BALANCER_SETTINGS' absent), the summary, the
+ * Portfolio tab and the assistant read it; Kiva is never asked for a scope it lacks.
+ */
+export function balancerScope(config) {
+  return config?.allactive === 'active' ? 'active' : 'all'
 }
 
 /**
@@ -398,7 +408,7 @@ export function balancersInUse(c) {
 export function portfolioBalancer(config, sliceBy, ctx) {
   if (!config?.enabled) return config
   if (typeof ctx?.balancerSlices !== 'function') return config
-  const slices = ctx.balancerSlices(sliceBy, config.allactive ?? 'all')
+  const slices = ctx.balancerSlices(sliceBy, balancerScope(config))
   return Array.isArray(slices) ? { ...config, values: resolveBalancerValues(config, slices, sliceBy) } : null
 }
 

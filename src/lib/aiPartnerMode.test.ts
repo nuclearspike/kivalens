@@ -152,6 +152,26 @@ describe('the assistant never carries a balancer list', () => {
     portfolio: { pb_country: { enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all', values: [] } },
   })
 
+  it('says a count leaves the portfolio filters out, never as an exact number', async () => {
+    const { result } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } } }, showOnlyNone())
+    expect(result.note).toMatch(/^Up to 2 loans match this filter/)
+    expect(result.note).not.toMatch(/State this exact number/)
+  })
+
+  it('says when an edit turns a balancer off, which shows loans no count here measures', async () => {
+    const { result, applied } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } }, remove: ['pb_country'] }, showOnlyNone())
+    expect(applied?.portfolio.pb_country).toBeUndefined()
+    expect(result.note).toMatch(/turned off balancing by country: the lender now sees loans it was hiding/)
+    expect(result.note).not.toMatch(/BROADER/)
+  })
+
+  it('says when an edit turns a balancer on, which can hide some of the loans counted', async () => {
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
+    const { result } = await tool('set_criteria', { criteria: { portfolio: { pb_country: pb } } }, { loan: {}, partner: { direct: 'both' }, portfolio: {} })
+    expect(result.note).toMatch(/^Up to 3 loans/)
+    expect(result.note).toMatch(/also set balancing by country, which the browser applies with the lender's portfolio/)
+  })
+
   it('a loan-only edit hands the balancer back on and without its list, and counts every loan it applies to', async () => {
     const { applied, result } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } } }, showOnlyNone())
     expect(applied?.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'show', ltgt: 'gt', percent: 0, allactive: 'all' })

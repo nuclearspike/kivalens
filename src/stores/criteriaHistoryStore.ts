@@ -4,6 +4,7 @@ import { EMPTY_HISTORY, MAX_ENTRIES, recordChange, recordStart, restoreEntry, ty
 import { inSavedSearchMode, useCriteriaStore } from './criteriaStore'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 
 /**
  * The criteria history, kept in this browser (it is the lender's own trail, not
@@ -16,6 +17,21 @@ import { withoutBalancerLists } from '../../server/loanFilter.mjs'
 const STORAGE_KEY = 'kl_criteria_history'
 const SAVE_DELAY_MS = 400
 
+/** An entry without a balancer list: the same entry when it had none. */
+function withoutList<E extends { criteria?: unknown }>(e: E): E {
+  if (!e || typeof e !== 'object' || !e.criteria || typeof e.criteria !== 'object') return e
+  const criteria = withoutBalancerLists(e.criteria)
+  return criteria === e.criteria ? e : { ...e, criteria }
+}
+
+/** The stored History ({ version: 1, entries }) without balancer lists: the copy given when there are none. */
+function storedHistoryWithoutLists(stored: unknown): unknown {
+  const entries = (stored as { entries?: unknown } | null)?.entries
+  if (!Array.isArray(entries)) return stored
+  const kept = entries.map(withoutList)
+  return kept.some((e, i) => e !== entries[i]) ? { ...(stored as object), entries: kept } : stored
+}
+
 function load(): HistoryState {
   try {
     const raw = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as { version?: number; entries?: unknown } | null
@@ -27,22 +43,10 @@ function load(): HistoryState {
           Number.isFinite((e as HistoryEntry).at) && !!(e as HistoryEntry).criteria && typeof (e as HistoryEntry).criteria === 'object',
       )
     // An entry is the search's settings. A balancer list stored with one was worked out
-    // for whichever lender was set when it was recorded (withoutBalancerLists), and the
-    // copy without it replaces the stored one, so no list stays in this browser.
-    let dropped = false
-    const kept = entries.slice(0, MAX_ENTRIES).map((e) => {
-      const criteria = withoutBalancerLists(e.criteria)
-      if (criteria === e.criteria) return e
-      dropped = true
-      return { ...e, criteria }
-    })
-    if (dropped) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, entries: kept }))
-      } catch {
-        // Storage full or blocked: the next save writes the entries without their lists.
-      }
-    }
+    // for whichever lender was set when it was recorded (withoutBalancerLists); the stored
+    // copy loses it too, every entry of it, cleaned where it lies.
+    const kept = entries.slice(0, MAX_ENTRIES).map(withoutList)
+    dropStoredBalancerLists(STORAGE_KEY, storedHistoryWithoutLists)
     return { entries: kept, live: null }
   } catch {
     return EMPTY_HISTORY

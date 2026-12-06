@@ -1,5 +1,5 @@
 import { getKivaLoans } from '../api/kiva'
-import { resolveBalancerValues } from '../../server/loanFilter.mjs'
+import { balancerScope, resolveBalancerValues } from '../../server/loanFilter.mjs'
 import type { DescribeDeps, Translate } from './describeCriteria'
 
 /**
@@ -22,7 +22,7 @@ export function kivaDescribeDeps(
     aplusApplied: () => !!getKivaLoans()?.atheistListProcessed,
     partnerName: (id) => getKivaLoans()?.getPartner(Number(id))?.name,
     balancerCount: (sliceBy, config) => {
-      const slices = getKivaLoans()?.balancerSlices(sliceBy, config.allactive ?? 'all')
+      const slices = getKivaLoans()?.balancerSlices(sliceBy, balancerScope(config))
       return slices ? resolveBalancerValues(config, slices, sliceBy).length : undefined
     },
   }
