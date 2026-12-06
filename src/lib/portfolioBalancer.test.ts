@@ -184,6 +184,8 @@ describe('a balancer’s settings are read one way', () => {
     const odd = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: { toString: null }, allactive: ['all'] }
     expect(balancerSettings(odd)).toEqual({ hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' })
     expect(balancerSettings({ percent: Object.create(null) }).percent).toBe(0)
+    // What Number() reads, it still reads: a percent imported as [50] stays 50%.
+    expect(balancerSettings({ percent: [50] }).percent).toBe(50)
     const noFigures = { ...withPortfolio, balancerSlices: () => null }
     expect(ids({ loan: {}, partner: {}, portfolio: { pb_country: odd } }, noFigures)).toEqual([1, 2, 3, 4, 5])
   })

@@ -26,15 +26,22 @@ describe('reportProblem', () => {
 })
 
 describe('problems reported before the error collector listens', () => {
-  it('are held, at most 20, and handed over once', async () => {
+  it('are reported again when it starts, as often as each was, at most 20 messages; afterwards none are held', async () => {
     vi.resetModules()
     const fresh = await import('./reportProblem')
     for (let i = 0; i < 25; i++) fresh.reportProblem(`problem ${i}`)
-    const held = fresh.takeProblemsReportedBeforeListening()
-    expect(held).toHaveLength(20)
-    expect(held[0]).toBe('problem 0')
+    fresh.reportProblem('problem 0')
+    fresh.reportProblem('problem 0')
+    const seen: string[] = []
+    ;(globalThis as { reportError?: (e: unknown) => void }).reportError = (e) => seen.push((e as Error).message)
+    fresh.replayProblemsReportedBeforeListening()
+    expect(seen).toHaveLength(22)
+    expect(seen.slice(0, 3)).toEqual(['problem 0', 'problem 0', 'problem 0'])
+    expect(new Set(seen).size).toBe(20)
     fresh.reportProblem('after')
-    expect(fresh.takeProblemsReportedBeforeListening()).toEqual([])
+    seen.length = 0
+    fresh.replayProblemsReportedBeforeListening()
+    expect(seen).toEqual([])
   })
 })
 

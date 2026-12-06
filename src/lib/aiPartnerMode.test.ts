@@ -218,6 +218,7 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.countBefore).toBe(2)
     expect(result.count).toBe(3)
     expect(result.note).toMatch(/the loan and partner filters now let MORE loans through: 2 -> 3, counted before the portfolio filters/)
+    expect(result.note).toMatch(/It dropped sector .*: unless the user asked to remove it, say so and offer to put it back/)
     expect(result.note).not.toMatch(/BROADER|result set grew/)
   })
 
@@ -237,8 +238,37 @@ describe('the assistant never carries a balancer list', () => {
     const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } } }, lender)
     expect(result.count).toBeGreaterThan(result.countBefore)
     expect(result.note).toMatch(/BROADER, not narrower/)
-    expect(result.note).toMatch(/If the user asked to add or tighten a filter, one of their existing filters was dropped/)
-    expect(result.note).not.toMatch(/name the filter that is now missing/)
+    expect(result.note).toMatch(/No filter was dropped/)
+    expect(result.note).not.toMatch(/It dropped|name the filter that is now missing/)
+  })
+
+  it('adding a filter while raising a cap names no dropped filter', async () => {
+    // Codex round 5: a filter added and a cap raised in one call grew the count with every
+    // filter kept, and the note still said one was dropped.
+    const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { country_code: 'JO', limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } } }, lender)
+    expect(result.criteria.loan.country_code).toBe('JO')
+    expect(result.countBefore).toBe(2)
+    expect(result.count).toBe(3)
+    expect(result.note).toMatch(/No filter was dropped/)
+  })
+
+  it('a breakdown says "up to N" where a portfolio filter applies, and an exact number where none does', async () => {
+    // Codex round 5: set_criteria said "up to 3" and analyze_loans, on the same search, said
+    // to state exactly 3 and never zero.
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
+    const lender: Crit = { loan: {}, partner: { direct: 'both' }, portfolio: { pb_country: pb } }
+    const gated = (await tool('analyze_loans', { criteria: {} }, lender, 'somelender')).result
+    expect(gated.note).toMatch(/^Up to 3 loans match: the portfolio filters/)
+    expect(gated.note).not.toMatch(/State this exact number/)
+    const exact = (await tool('analyze_loans', { criteria: {} }, lender)).result
+    expect(exact.note).toMatch(/^3 loans match/)
+  })
+
+  it('the standing instructions call a capped count exact and a balanced one "up to N"', () => {
+    const prompt = buildSystemPrompt(state, 'somelender', null)
+    expect(prompt).toMatch(/The cap applies on the server, so its count is exact; balancers need the lender id/)
+    expect(prompt).not.toMatch(/Both need the lender id/)
   })
 
   it('a loan-only edit hands the balancer back on and without its list, and counts every loan it applies to', async () => {

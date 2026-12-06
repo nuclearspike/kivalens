@@ -12,7 +12,7 @@
 
 import type { ReportedError } from './payload'
 import { scrubAddresses, scrubMessage, scrubStack } from './scrub'
-import { takeProblemsReportedBeforeListening } from '../reportProblem'
+import { replayProblemsReportedBeforeListening } from '../reportProblem'
 
 export type { ReportedError }
 
@@ -112,15 +112,9 @@ export function installErrorReporting(opts: {
   }
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
-  // A problem reported before this listened (reportProblem) is kept now, under the page it
-  // was reported on, as its error event would have been.
-  try {
-    for (const message of takeProblemsReportedBeforeListening()) {
-      if (recordError({ message }, opts.route(), location.origin)) schedule()
-    }
-  } catch {
-    // never throws
-  }
+  // A problem reported before this listened (reportProblem) is reported again now, through
+  // the same reportError call, so it arrives as the error event a live report makes.
+  replayProblemsReportedBeforeListening()
   return () => {
     removeEventListener('error', onError)
     removeEventListener('unhandledrejection', onRejection)

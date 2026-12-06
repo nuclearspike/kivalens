@@ -307,6 +307,23 @@ function portfolioFiltersOf(c, lenderId) {
 }
 
 /**
+ * The loan and partner filters a search had that an edit left out, by field name. The
+ * portfolio filters have their own note (portfolioChangeNote), and the MFI/Direct mode
+ * is not a filter the lender sets values in.
+ */
+function droppedFilters(before, after) {
+  const set = (v) => v !== '' && v != null && !(Array.isArray(v) && v.length === 0) && !(typeof v === 'object' && !Array.isArray(v) && v.enabled === false)
+  const out = []
+  for (const sec of ['loan', 'partner']) {
+    for (const [k, v] of Object.entries(before?.[sec] ?? {})) {
+      if (sec === 'partner' && k === 'direct') continue
+      if (set(v) && !set(after?.[sec]?.[k])) out.push(k)
+    }
+  }
+  return out
+}
+
+/**
  * What a set_criteria call did to the portfolio filters that apply, for its note: ''
  * when nothing. With no loans counted, none shows in the browser either, so the note
  * names the change and claims nothing about what the lender sees.
@@ -638,11 +655,17 @@ async function execTool(name, args, sctx, sse) {
       const applyNote = previewOnly
         ? ' IMPORTANT — this analysis did NOT change the user\'s search; the results panel still shows the PREVIOUS filter. If the user described loans they want to FIND or SEE (any request naming the loans they are after, however phrased — "women in the middle east", "farmers in Peru", "oppressed women"), you MUST call set_criteria with these same criteria in THIS SAME TURN so the results actually update. Ending your turn with only a chart, or telling them a count without applying it, leaves their search unchanged and is WRONG. Skip set_criteria ONLY for a pure data question about a search they did not ask you to change (e.g. "how many loans are in Peru?").'
         : ''
+      // The portfolio filters apply in the browser, so where one applies the count bounds
+      // what the lender sees from above, as set_criteria says.
+      const upTo = Object.keys(portfolioFiltersOf(criteria, lenderId)).length
+        ? `Up to ${matched.length} loans match: the portfolio filters (balancing by the lender's Kiva portfolio, hiding loans they` +
+          ` already have) apply in the browser and can hide some or all of these, so say "up to ${matched.length}".`
+        : null
       const matchNote = matched.length === 0
         ? 'No loans match this criteria — tell the user and offer to relax or remove a filter; do NOT leave them stuck.'
         : charted
-          ? `${matched.length} loans match. ${charted} chart(s) for the most useful facets are ALREADY on the user's screen — reply with at most a ONE-LINE caption and NEVER restate any facet counts as a text list. If the user EXPLICITLY asked to break down by more dimensions than charted, call render_chart for each extra one — do NOT text-list them.`
-          : `${matched.length} loans match this criteria. State this exact number; NEVER tell them there are no/zero matching loans.`
+          ? `${upTo ?? `${matched.length} loans match.`} ${charted} chart(s) for the most useful facets are ALREADY on the user's screen — reply with at most a ONE-LINE caption and NEVER restate any facet counts as a text list. If the user EXPLICITLY asked to break down by more dimensions than charted, call render_chart for each extra one — do NOT text-list them.`
+          : upTo ?? `${matched.length} loans match this criteria. State this exact number; NEVER tell them there are no/zero matching loans.`
       return {
         count: matched.length,
         total_fundraising: state.allLoans.length,
@@ -869,11 +892,13 @@ async function execTool(name, args, sctx, sse) {
           note = `${count} loans match this filter. State this exact number to the user; NEVER tell them there are no/zero/none matching loans.`
         }
         if (beforeCount != null && count > beforeCount) {
-          // A loosened setting the user asked for (a higher cap, a wider range) grows the count
-          // too, so a dropped filter is named only when they asked to add or tighten one.
-          const dropped =
-            ' If the user asked to add or tighten a filter, one of their existing filters was dropped' +
-            ' (replace:true and empty-string clears both remove filters): name it and offer to put it back.'
+          // Which filters went is worked out here, not left to the model: a loosened setting
+          // (a higher cap, a wider range, more values) grows the count with none dropped.
+          const gone = droppedFilters(base, criteria)
+          const dropped = gone.length
+            ? ` It dropped ${gone.join(', ')} (replace:true and empty-string clears both remove filters): unless the user asked to` +
+              ` remove ${gone.length > 1 ? 'them' : 'it'}, say so and offer to put ${gone.length > 1 ? 'them' : 'it'} back.`
+            : ' No filter was dropped: a changed setting lets more loans through.'
           note += gated
             ? ` WARNING — the loan and partner filters now let MORE loans through: ${beforeCount} -> ${count}, counted` +
               ' before the portfolio filters, so what the lender sees may not have grown. NEVER call this "narrowed".' +
@@ -1531,7 +1556,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     '- loan ranges (<field>_min / <field>_max numbers): age, percent_female, still_needed, loan_amount, repaid_in, borrower_count, percent_funded, expiring_in_days, dollars_per_hour.',
     '- loan single: sort (one of: half_back, newest, expiring, popularity, still_needed), bonus_credit_eligibility, repayment_interval; free text: name, use.',
     '- portfolio: exclude_portfolio_loans ("true"), pb_sector/pb_country/pb_region/pb_activity/pb_partner/pb_gender balancers. pb_region balances by world region; pb_gender balances by borrower gender (Female/Male).',
-    'DIVERSIFY: loan.limit_to = {enabled:true, count:1, limit_by:"Partner"|"Country"|"Sector"|"Activity"} caps results to N per group (e.g. "one loan per country"). Portfolio balancers compare against the user\'s existing loans: portfolio.pb_country (or pb_region / pb_sector / pb_activity / pb_partner / pb_gender) = {enabled:true, hideshow:"hide", ltgt:"gt", percent:0, allactive:"all"} HIDES groups they already hold — ideal for "diversify me" / "countries I don\'t have". Both need the lender id and resolve in the browser, so quote the resulting count as "up to N", as the set_criteria note says.',
+    'DIVERSIFY: loan.limit_to = {enabled:true, count:1, limit_by:"Partner"|"Country"|"Sector"|"Activity"} caps results to N per group (e.g. "one loan per country"). Portfolio balancers compare against the user\'s existing loans: portfolio.pb_country (or pb_region / pb_sector / pb_activity / pb_partner / pb_gender) = {enabled:true, hideshow:"hide", ltgt:"gt", percent:0, allactive:"all"} HIDES groups they already hold — ideal for "diversify me" / "countries I don\'t have". The cap applies on the server, so its count is exact; balancers need the lender id and apply in the browser, so say "up to N" whenever the set_criteria note does.',
     'Use EXACT values from the vocabulary below. tags include the leading #. age is parsed from English text and is often missing, so an age range drops loans with unknown age — use it sparingly and widen if results collapse.',
     'GENDER — there is NO gender field; gender is expressed ONLY through the percent_female range (the share of the borrower group that is women). So you cannot just SAY "male"/"female" — you MUST set the range, and ALWAYS set BOTH percent_female_min AND percent_female_max in the same call so a previous gender filter cannot linger and contradict. WOMEN / female / mother / "women\'s group" → percent_female_min=50, percent_female_max=100. MEN / male / father / dad / son / "men\'s group" → percent_female_min=0, percent_female_max=50. (E.g. "a vegan father in retail" sets percent_female_min=0 AND percent_female_max=50, sector=Retail, tags=#Vegan.)',
     'PARENTS = the #Parent TAG, NOT a gender filter: "parent" / "parents" / "only parents" / "with kids" / "has children" → set loan.tags to include "#Parent" (gender-neutral). NEVER turn "parents" into a percent_female (women) filter — that is a different thing. Gendered parent words still set percent_female as above and MAY also add #Parent: "mothers" → tags:"#Parent" + percent_female 50-100; "fathers" → tags:"#Parent" + percent_female 0-50.',

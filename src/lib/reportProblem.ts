@@ -30,32 +30,57 @@ export function reasonOf(error: unknown): string {
 }
 
 /**
- * Problems reported before the error collector listens, at most MAX_HELD. The stores
- * report as their modules load (a stored copy whose balancer lists could not be dropped),
- * and the production bundle evaluates their chunk before the code that starts the
- * collector, wherever main.tsx imports it. The collector takes these when it starts
- * (takeProblemsReportedBeforeListening); null from then on.
+ * Problems reported before the error collector listens, each message with how often:
+ * at most MAX_HELD messages, each counted to MAX_REPEATS. The stores report as their
+ * modules load (a stored copy whose balancer lists could not be dropped), and the
+ * production bundle evaluates their chunk before the code that starts the collector,
+ * wherever main.tsx imports it. The collector replays these when it starts
+ * (replayProblemsReportedBeforeListening); null from then on.
  */
 const MAX_HELD = 20
-let held: string[] | null = []
+const MAX_REPEATS = 100
+let held: Map<string, number> | null = new Map()
+
+/**
+ * The one place a problem reaches the browser's reportError, so a replayed report makes
+ * the same error event, message, script and line, as one made live, and the collector
+ * counts both in one row.
+ */
+function send(message: string): void {
+  const report = (globalThis as { reportError?: (e: unknown) => void }).reportError
+  if (typeof report === 'function') report(new Error(message))
+}
 
 /** Report a failure the page handled itself. Never throws. */
 export function reportProblem(message: string): void {
   try {
-    if (held && held.length < MAX_HELD) held.push(message)
-    const report = (globalThis as { reportError?: (e: unknown) => void }).reportError
-    if (typeof report === 'function') report(new Error(message))
+    if (held) {
+      const seen = held.get(message)
+      if (seen !== undefined) held.set(message, Math.min(seen + 1, MAX_REPEATS))
+      else if (held.size < MAX_HELD) held.set(message, 1)
+    }
+    send(message)
   } catch {
     // Reporting a problem must never become one.
   }
 }
 
 /**
- * The problems reported before the error collector listened, handed over once, when it
- * starts (installErrorReporting). After that it hears each report as it is made.
+ * Reports again, once the error collector listens (installErrorReporting), the problems
+ * reported before it did, as often as each was. After that it hears each report as it is
+ * made. Never throws.
  */
-export function takeProblemsReportedBeforeListening(): string[] {
-  const out = held ?? []
+export function replayProblemsReportedBeforeListening(): void {
+  const replay = held
   held = null
-  return out
+  if (!replay) return
+  for (const [message, times] of replay) {
+    for (let i = 0; i < times; i++) {
+      try {
+        send(message)
+      } catch {
+        // Reporting a problem must never become one.
+      }
+    }
+  }
 }

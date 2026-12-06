@@ -320,6 +320,15 @@ export function filterPartners(c, ctx) {
 
 export const BALANCER_SLICES = ['sector', 'activity', 'partner', 'country', 'region', 'gender']
 
+/** Number(value), or NaN where an imported object refuses conversion ({"toString": null}). */
+function toNumber(value) {
+  try {
+    return Number(value)
+  } catch {
+    return NaN
+  }
+}
+
 /**
  * A balancer's settings as the filter applies them, the one reading the Portfolio tab's
  * row, the address, the summary and the assistant share. A setting that is missing,
@@ -336,8 +345,7 @@ export function balancerSettings(config) {
     if (s.values) {
       out[s.key] = s.values.includes(given) ? given : s.absent
     } else {
-      // Only a number or a numeric string counts: an imported object can refuse conversion.
-      const n = typeof given === 'number' ? given : typeof given === 'string' && given.trim() !== '' ? Number(given) : NaN
+      const n = given === null || given === undefined || given === '' ? NaN : toNumber(given)
       out[s.key] = Number.isFinite(n) ? Math.min(s.number.max, Math.max(s.number.min, n)) : s.absent
     }
   }
