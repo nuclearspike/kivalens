@@ -52,7 +52,8 @@ export function recordError(
   const source = typeof e.source === 'string' ? scrubAddresses(e.source, origin) : undefined
   if (IGNORED.some((re) => re.test(message))) return false
   if (source && FOREIGN_SOURCE.test(source)) return false
-  const key = `${route}\u0000${source === HANDLED_SOURCE ? `${HANDLED_SOURCE}\u0000` : ''}${message}`
+  // A tuple, so no message can be written to read as another row's key.
+  const key = JSON.stringify([route, source === HANDLED_SOURCE, message])
   const existing = pending.get(key)
   if (existing) {
     existing.count++

@@ -354,11 +354,11 @@ describe('the assistant never carries a balancer list', () => {
     // Codex round 8: a search with no Direct loan in it was told "N Direct loans drop out".
     const some = (await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan: {}, partner: { direct: 'both' }, portfolio: {} })).result
     expect(some.criteria.partner.direct).toBe('mfi')
-    expect(some.note).toMatch(/MFI Only took out 1 Direct loan matching the rest of the search/)
+    expect(some.note).toMatch(/MFI Only took out the 1 Direct loan the list showed/)
     const none = (await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} })).result
-    expect(none.note).toMatch(/MFI Only took no loan out: no Direct loan matches the rest of the search/)
+    expect(none.note).toMatch(/MFI Only took no loan out: the list showed no Direct loan/)
     const prompt = buildSystemPrompt(state, 'somelender', null)
-    expect(prompt).toMatch(/how many Direct loans that took out of their results, as the set_criteria note counts it/)
+    expect(prompt).toMatch(/how many Direct loans that took out of their results as the set_criteria note counts it \(none when the note gives no number\)/)
     expect(prompt).not.toMatch(/\d+ Direct loans drop out/)
   })
 
@@ -369,6 +369,37 @@ describe('the assistant never carries a balancer list', () => {
       const { result } = await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan, partner: { direct: 'both' }, portfolio: {} })
       expect(result.criteria.partner.direct).toBe('mfi')
       expect(result.note).toMatch(/MFI Only took no loan out/)
+    }
+  })
+
+  it('counts the Direct loans the list showed before an edit that also changes other filters', async () => {
+    // Codex round 10: adding Retail while turning MFI Only on changed loan 1 to another MFI
+    // loan, and the note counted a Direct loan from a list the lender never saw.
+    // The list showed loan 2 (Retail, MFI); the edit asks for Services, which in Both would
+    // include Direct loan 3, a loan the lender was never shown.
+    const lender: Crit = { loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' }, partner: { region: 'me' } } }, lender)
+    expect(result.criteria.partner.direct).toBe('mfi')
+    expect(result.note).toMatch(/MFI Only took no loan out/)
+  })
+
+  it('gives no Direct-loan number where a portfolio filter decides which loans the lender saw', async () => {
+    // Codex round 10: "exclude loans I've made" hid MFI loan 1, so the browser showed a Direct
+    // loan the server, which cannot apply the exclusion, never saw.
+    const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Country' } }, partner: { direct: 'both' }, portfolio: { exclude_portfolio_loans: 'true' } }
+    const { result } = await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, lender, 'somelender')
+    expect(result.criteria.partner.direct).toBe('mfi')
+    expect(result.note).toMatch(/give no number of Direct loans taken out/)
+    expect(result.note).not.toMatch(/took no loan out|took out the \d/)
+  })
+
+  it('treats blank or unreadable partner ids, social performance and partner countries as no filter, as the filter does', async () => {
+    // Codex round 10: partners " , " hid every loan in MFI Only while no filter showed.
+    for (const partner of [{ partners: ' , ' }, { partners: 'abc' }, { social_performance: ' ' }, { country_code: '  ' }]) {
+      const lender: Crit = { loan: {}, partner: { direct: 'mfi', ...partner }, portfolio: {} }
+      const { result } = await tool('set_criteria', { criteria: { loan: { sector: 'Retail' } } }, lender)
+      expect(result.countBefore).toBe(2)
+      expect(result.note).not.toMatch(/stopped applying/)
     }
   })
 

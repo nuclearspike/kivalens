@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { activeCriteria } from './criteriaActive'
-import { activeFilterIds } from '../../server/loanFilter.mjs'
+import { activeFilterIds, listHasValues, partnerIds, socialPerformanceIds } from '../../server/loanFilter.mjs'
 import { translate, type Locale } from '../i18n'
 import type { Criteria } from '../types'
 import en from '../i18n/locales/en'
@@ -290,10 +290,25 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     crit({}, { region: 'af' }),
     crit({ country_code: '  ', sector: [''], name: '山田', use: '!!!' }),
     crit({ country_code: 'JO, ', name: 'Ana!' }),
+    crit({}, { direct: 'mfi', partners: ' , ', social_performance: ' ', country_code: '  ' }),
+    crit({}, { direct: 'mfi', partners: 'abc,10', social_performance: '3' }),
   ]
   it.each(cases.map((c, i) => [i, c] as const))('case %i lists exactly the ids the filter module says are in force', (_i, c) => {
     const listed = activeCriteria(c).map((a) => a.id).filter((id) => !id.startsWith('portfolio.'))
     expect([...listed].sort()).toEqual([...activeFilterIds(c)].sort())
+  })
+
+  it('reads list entries without converting them, so an odd entry never throws', () => {
+    // Codex round 10: listHasValues turned { toString: null } into text, and a legacy feed with
+    // a valid country beside it failed with HTTP 500.
+    const odd = { toString: null }
+    expect(listHasValues([odd, 'JO'])).toBe(true)
+    expect(listHasValues([' ', '', null])).toBe(false)
+    expect(listHasValues(' , ')).toBe(false)
+    expect(partnerIds([odd, '10', 12, ' ', 'abc'])).toEqual([10, 12])
+    expect(partnerIds(' , ')).toEqual([])
+    expect(partnerIds(0)).toEqual([])
+    expect(socialPerformanceIds(' ,3, x')).toEqual([3])
   })
 
   it('leaves out what filters nothing', () => {
@@ -305,5 +320,7 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     expect(activeFilterIds(cases[10])).toEqual(['partner.direct', 'partner.region'])
     expect(activeFilterIds(cases[11])).toEqual([])
     expect(activeFilterIds(cases[12])).toEqual(['loan.country_code', 'loan.name'])
+    expect(activeFilterIds(cases[13])).toEqual(['partner.direct'])
+    expect(activeFilterIds(cases[14])).toEqual(['partner.direct', 'partner.social_performance', 'partner.partners'])
   })
 })

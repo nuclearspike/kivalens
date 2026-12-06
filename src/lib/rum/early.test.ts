@@ -107,6 +107,19 @@ describe('error reporting at page load', () => {
     expect(rows).toContainEqual(expect.objectContaining({ message: 'Load failed', source: undefined, stack: expect.stringContaining('TypeError'), count: 1 }))
   })
 
+  it('keeps a rejection apart from a problem whatever its message holds', async () => {
+    // Codex round 10: a rejection whose message began "reportProblem\u0000" matched the
+    // problem's key, and the two became one row.
+    vi.resetModules()
+    vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
+    await import('./early')
+    const { reportProblem } = await import('../reportProblem')
+    const { takeErrors } = await import('./errors')
+    reportProblem('Load failed')
+    dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: new TypeError('reportProblem\u0000Load failed') }))
+    expect(takeErrors()).toHaveLength(2)
+  })
+
   it('keeps an uncaught error that is only named like a reported problem', async () => {
     // Codex round 9: the collector skipped any error named ReportedProblem.
     vi.resetModules()

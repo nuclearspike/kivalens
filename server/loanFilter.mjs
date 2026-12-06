@@ -474,26 +474,15 @@ function buildPartnerTester(c, ctx) {
   const portfolio = c.portfolio ?? {}
   const partnerPool = ctx.partnerPool
 
-  let spArr = []
-  if (typeof partner.social_performance === 'string') {
-    spArr = partner.social_performance
-      .split(',')
-      .filter((sp) => sp && !Number.isNaN(Number(sp)))
-      .map((sp) => parseInt(sp, 10))
-  }
-
-  let partnersGiven = []
-  if (partner.partners) {
-    const p = partner.partners
-    partnersGiven = (Array.isArray(p) ? p : p.toString().split(',')).map((id) => parseInt(id, 10))
-  }
+  const spArr = socialPerformanceIds(partner.social_performance)
+  const partnersGiven = partnerIds(partner.partners)
 
   const ct = new CritTester(partner)
 
   if (partnerPool) ct.addAnyAllNoneTester('status', null, 'any', (p) => p.status)
 
-  if (partner.country_code) {
-    const codes = partner.country_code.split(',')
+  const codes = typeof partner.country_code === 'string' ? partner.country_code.split(',').filter((code) => code.trim() !== '') : []
+  if (codes.length > 0) {
     const mode = partner.country_code_all_any_none || 'any'
     if (mode === 'none') ct.testers.push((p) => !(p.countries || []).some((c2) => codes.includes(c2.iso_code)))
     else if (mode === 'all') ct.testers.push((p) => codes.every((code) => (p.countries || []).some((c2) => c2.iso_code === code)))
@@ -631,7 +620,30 @@ export function listModeOf(field, raw) {
  */
 export function listHasValues(v) {
   const entries = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []
-  return entries.some((e) => e != null && String(e).trim() !== '')
+  // Only text can be blank; anything else is a value, read without converting it, which can throw.
+  return entries.some((e) => e != null && (typeof e !== 'string' || e.trim() !== ''))
+}
+
+/** The partner ids a partners filter names: the entries that read as numbers; blank or unreadable ones name none. */
+export function partnerIds(v) {
+  if (!v) return []
+  let entries
+  try {
+    entries = Array.isArray(v) ? v : String(v).split(',')
+  } catch {
+    return []
+  }
+  return entries.map((id) => (typeof id === 'number' ? Math.trunc(id) : typeof id === 'string' ? parseInt(id, 10) : NaN)).filter(Number.isFinite)
+}
+
+/** The social performance ids a filter names: read from text only, entries that are numbers. */
+export function socialPerformanceIds(v) {
+  if (typeof v !== 'string') return []
+  return v
+    .split(',')
+    .filter((sp) => sp.trim() !== '' && !Number.isNaN(Number(sp)))
+    .map((sp) => parseInt(sp, 10))
+    .filter(Number.isFinite)
 }
 
 /**
@@ -687,16 +699,16 @@ export function activeFilterIds(c) {
   if (mode !== 'mfi') return out
   for (const k of PARTNER_FIELDS) {
     const v = partner[k]
-    // A list filters only with values the filter reads and a mode it knows; social performance is read from text only.
+    // A list filters only with values the filter reads and a mode it knows: partner and social
+    // performance ids as the partner tester parses them (partnerIds, socialPerformanceIds).
     const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
-    const applies = !isList
-      ? v != null && v !== ''
-      : (k === 'social_performance' ? typeof v === 'string' && v.trim() !== '' : listHasValues(v)) &&
-        listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    const hasValues =
+      k === 'partners' ? partnerIds(v).length > 0 : k === 'social_performance' ? socialPerformanceIds(v).length > 0 : listHasValues(v)
+    const applies = !isList ? v != null && v !== '' : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
     if (applies) out.push(`partner.${k}`)
   }
   // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.
-  if (typeof partner.country_code === 'string' && partner.country_code.trim()) out.push('partner.country_code')
+  if (typeof partner.country_code === 'string' && listHasValues(partner.country_code)) out.push('partner.country_code')
   for (const base of PARTNER_RANGE_FIELDS) {
     if (INERT_FIELDS.includes(base)) continue
     if (rangeBound(partner[`${base}_min`]) != null || rangeBound(partner[`${base}_max`]) != null) out.push(`partner.${base}`)
