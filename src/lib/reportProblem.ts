@@ -68,16 +68,19 @@ export function reportProblem(message: string): void {
 /**
  * Reports again, once the error collector listens (installErrorReporting), the problems
  * reported before it did, as often as each was. After that it hears each report as it is
- * made. Never throws.
+ * made. A browser without reportError makes no error event, so there each held message
+ * goes to `keep` instead, the collector's own record. Never throws.
  */
-export function replayProblemsReportedBeforeListening(): void {
+export function replayProblemsReportedBeforeListening(keep: (message: string) => void): void {
   const replay = held
   held = null
   if (!replay) return
+  const viaEvent = typeof (globalThis as { reportError?: unknown }).reportError === 'function'
   for (const [message, times] of replay) {
     for (let i = 0; i < times; i++) {
       try {
-        send(message)
+        if (viaEvent) send(message)
+        else keep(message)
       } catch {
         // Reporting a problem must never become one.
       }

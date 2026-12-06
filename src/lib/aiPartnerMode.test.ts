@@ -218,7 +218,7 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.countBefore).toBe(2)
     expect(result.count).toBe(3)
     expect(result.note).toMatch(/the loan and partner filters now let MORE loans through: 2 -> 3, counted before the portfolio filters/)
-    expect(result.note).toMatch(/It dropped sector .*: unless the user asked to remove it, say so and offer to put it back/)
+    expect(result.note).toMatch(/It stopped applying sector .*: unless the user asked for that, say so and offer to put it back/)
     expect(result.note).not.toMatch(/BROADER|result set grew/)
   })
 
@@ -227,7 +227,7 @@ describe('the assistant never carries a balancer list', () => {
     // told the model to quote the returned count exactly and that matching loans are the results.
     const prompt = buildSystemPrompt(state, 'somelender', null)
     expect(prompt).toMatch(/said as "up to N" when the result's note says so/)
-    expect(prompt).toMatch(/when the set_criteria note says "up to N", the portfolio filters .* decide how many of those show, possibly none/)
+    expect(prompt).toMatch(/when a tool result note says "up to N", the portfolio filters .* decide how many of those show, possibly none/)
     expect(prompt).not.toMatch(/quote the resulting count as approximate/)
   })
 
@@ -238,8 +238,8 @@ describe('the assistant never carries a balancer list', () => {
     const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } } }, lender)
     expect(result.count).toBeGreaterThan(result.countBefore)
     expect(result.note).toMatch(/BROADER, not narrower/)
-    expect(result.note).toMatch(/No filter was dropped/)
-    expect(result.note).not.toMatch(/It dropped|name the filter that is now missing/)
+    expect(result.note).toMatch(/Every filter still applies/)
+    expect(result.note).not.toMatch(/stopped applying|name the filter that is now missing/)
   })
 
   it('adding a filter while raising a cap names no dropped filter', async () => {
@@ -250,7 +250,53 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.criteria.loan.country_code).toBe('JO')
     expect(result.countBefore).toBe(2)
     expect(result.count).toBe(3)
-    expect(result.note).toMatch(/No filter was dropped/)
+    expect(result.note).toMatch(/Every filter still applies/)
+  })
+
+  it('names only filters that narrowed the search: not sort, not a partner filter kept inert in Both', async () => {
+    // Codex round 6: clearing sort and an inert region beside a raised cap was named "dropped sort, region".
+    const lender: Crit = { loan: { sort: 'newest', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both', region: 'af' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } }, remove: ['sort', 'region'] }, lender)
+    expect(result.count).toBeGreaterThan(result.countBefore)
+    expect(result.note).toMatch(/Every filter still applies/)
+    expect(result.note).not.toMatch(/stopped applying/)
+  })
+
+  it('names a partner filter that stopped applying when the mode left MFI Only, though it is still stored', async () => {
+    // Codex round 6: MFI Only with an Africa region (no loans) switched to Both, 0 -> 3, said no filter was dropped.
+    const lender: Crit = { loan: {}, partner: { direct: 'mfi', region: 'af' }, portfolio: {} }
+    const { result, applied } = await tool('set_criteria', { criteria: { partner: { direct: 'both' } } }, lender)
+    expect(applied?.partner.region).toBe('af')
+    expect([result.countBefore, result.count]).toEqual([0, 3])
+    expect(result.note).toMatch(/It stopped applying region/)
+  })
+
+  it('names a filter an edit dropped even when the count did not grow', async () => {
+    // Codex round 6: a filter swapped for another changed the results with no word, since the
+    // warning ran only on growth.
+    const lender: Crit = { loan: { sector: 'Services' }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: {}, partner: { direct: 'direct' } }, replace: true }, lender)
+    expect([result.countBefore, result.count]).toEqual([2, 1])
+    expect(result.note).toMatch(/It stopped applying sector/)
+    expect(result.note).not.toMatch(/BROADER/)
+  })
+
+  it('does not name a filter that is still set when another filter covers it', async () => {
+    // Direct loans here are all Services, so after the switch the sector filter narrows
+    // nothing; it still applies, and calling it dropped would be false.
+    const lender: Crit = { loan: { sector: 'Services' }, partner: { direct: 'both' }, portfolio: {} }
+    const { result, applied } = await tool('set_criteria', { criteria: { partner: { direct: 'direct' } } }, lender)
+    expect(applied?.loan.sector).toBe('Services')
+    expect([result.countBefore, result.count]).toEqual([2, 1])
+    expect(result.note).not.toMatch(/stopped applying/)
+  })
+
+  it('names a cap that was turned off, though its settings are still stored', async () => {
+    const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: false, count: 1, limit_by: 'Sector' } } } }, lender)
+    expect([result.countBefore, result.count]).toEqual([2, 3])
+    expect(result.note).toMatch(/It stopped applying limit_to/)
+    expect(result.note).not.toMatch(/Every filter still applies/)
   })
 
   it('a breakdown says "up to N" where a portfolio filter applies, and an exact number where none does', async () => {

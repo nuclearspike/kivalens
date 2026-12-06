@@ -307,17 +307,35 @@ function portfolioFiltersOf(c, lenderId) {
 }
 
 /**
- * The loan and partner filters a search had that an edit left out, by field name. The
- * portfolio filters have their own note (portfolioChangeNote), and the MFI/Direct mode
- * is not a filter the lender sets values in.
+ * The loan and partner fields that narrowed the search before an edit and are off after
+ * it, by field name. A field narrowed the search when taking it out let more loans through,
+ * so sort and a partner filter kept inert in Both are never named. It is off when it was
+ * cleared or disabled, or when it is a partner filter and the mode is not MFI Only. A field
+ * that is still set does not count as gone even when it no longer narrows anything: a
+ * raised cap is a changed setting, and a filter another one covers still applies. The
+ * portfolio filters have their own note (portfolioChangeNote), and the MFI/Direct mode is
+ * not a field the lender sets values in.
  */
-function droppedFilters(before, after) {
-  const set = (v) => v !== '' && v != null && !(Array.isArray(v) && v.length === 0) && !(typeof v === 'object' && !Array.isArray(v) && v.enabled === false)
+function isOff(value) {
+  if (value === undefined || value === null || value === '') return true
+  if (Array.isArray(value)) return value.length === 0
+  if (typeof value === 'object' && 'enabled' in value) return !value.enabled
+  return false
+}
+
+function filtersNoLongerApplied(before, after, ctx, beforeCount) {
+  const without = (c, sec, k) => {
+    const rest = { ...c[sec] }
+    delete rest[k]
+    return { ...c, [sec]: rest }
+  }
+  const partnersApply = resolvePartnerMode(after) === 'mfi'
   const out = []
   for (const sec of ['loan', 'partner']) {
-    for (const [k, v] of Object.entries(before?.[sec] ?? {})) {
+    for (const k of Object.keys(before?.[sec] ?? {})) {
       if (sec === 'partner' && k === 'direct') continue
-      if (set(v) && !set(after?.[sec]?.[k])) out.push(k)
+      if (!isOff(after?.[sec]?.[k]) && (sec === 'loan' || partnersApply)) continue
+      if (filterLoans(without(before, sec, k), ctx).length > beforeCount) out.push(k)
     }
   }
   return out
@@ -891,21 +909,23 @@ async function execTool(name, args, sctx, sse) {
         } else {
           note = `${count} loans match this filter. State this exact number to the user; NEVER tell them there are no/zero/none matching loans.`
         }
+        // Which filters stopped applying is worked out here, not left to the model: a loosened
+        // setting (a higher cap, a wider range, more values) grows the count with every filter
+        // still applied, and a swapped filter can leave the count as it was.
+        const gone = beforeCount != null ? filtersNoLongerApplied(base, criteria, loanCtx(state), beforeCount) : []
+        const goneNote = gone.length
+          ? ` It stopped applying ${gone.join(', ')} (replace:true and empty-string clears both remove filters, and partner` +
+            ` filters apply only in MFI Only): unless the user asked for that, say so and offer to put ${gone.length > 1 ? 'them' : 'it'} back.`
+          : ''
         if (beforeCount != null && count > beforeCount) {
-          // Which filters went is worked out here, not left to the model: a loosened setting
-          // (a higher cap, a wider range, more values) grows the count with none dropped.
-          const gone = droppedFilters(base, criteria)
-          const dropped = gone.length
-            ? ` It dropped ${gone.join(', ')} (replace:true and empty-string clears both remove filters): unless the user asked to` +
-              ` remove ${gone.length > 1 ? 'them' : 'it'}, say so and offer to put ${gone.length > 1 ? 'them' : 'it'} back.`
-            : ' No filter was dropped: a changed setting lets more loans through.'
           note += gated
             ? ` WARNING — the loan and partner filters now let MORE loans through: ${beforeCount} -> ${count}, counted` +
-              ' before the portfolio filters, so what the lender sees may not have grown. NEVER call this "narrowed".' +
-              dropped
+              ' before the portfolio filters, so what the lender sees may not have grown. NEVER call this "narrowed".'
             : ` WARNING — this made the search BROADER, not narrower: ${beforeCount} -> ${count} loans. NEVER call this` +
-              ' "narrowed"; say plainly that the result set grew.' +
-              dropped
+              ' "narrowed"; say plainly that the result set grew.'
+          note += goneNote || ' Every filter still applies: a changed setting lets more loans through.'
+        } else {
+          note += goneNote
         }
       }
       note += portfolioChangeNote(base, criteria, lenderId, count)
@@ -1531,7 +1551,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     '2. ACT FIRST, ASK AFTER. If you can form a reasonable interpretation of what they described, APPLY it with set_criteria NOW and then offer to refine in one line ("I focused on Jordan + women-led loans — want me to add Lebanon?"). Applying is instantly visible on the left and trivially changed, so a request that describes loans must NEVER end in only a question or only a chart. Ask a clarifying question BEFORE applying only when the request is so ambiguous that no sensible default exists — and even then, prefer applying your best guess and saying what you assumed.',
     '3. Call set_criteria to apply, then quote the match count FROM ITS RESULT. set_criteria MERGES onto the current filter and returns the full resulting criteria + count, so to add or change a filter just pass that one field — the rest are kept. To remove a filter, pass remove with its field key(s) (e.g. remove:["activity"], or remove:["percent_female_min","percent_female_max"] for the women filter); to clear everything call reset_criteria.',
     'EMPTY RESULTS / REMOVING FILTERS: if set_criteria returns count 0, do NOT leave the user stuck — say nothing matches and the likely reason (e.g. an activity may belong to a different sector than the one set), and offer to relax or remove the limiting filter. To REMOVE the limiting filter, call set_criteria with remove:[its field key(s)] — e.g. remove:["activity"], or remove:["percent_female_min","percent_female_max"] for the women filter (do NOT just omit the field; merging keeps omitted fields). Then check the new count — if it is still 0, a DIFFERENT filter is limiting, so remove that one too.',
-    'DIAGNOSING A SEARCH (no/few results): read the ACTUAL current criteria — it is in CONTEXT below ("Current criteria") and in every set_criteria result — and reason ONLY from those filters. NEVER invent or guess filters the user has not set (e.g. do not claim an "age filter" or "one loan per country" limit unless it is actually present in the criteria). Use analyze_loans to find which real filter is the limiter. And never say loans "match but are not showing": if N loans match the criteria, those N ARE the results — a non-zero match count is not "nothing showing". The one exception: when the set_criteria note says "up to N", the portfolio filters (balancing by the lender\'s portfolio, hiding loans they already have) apply in the browser and decide how many of those show, possibly none; the page says how many remain.',
+    'DIAGNOSING A SEARCH (no/few results): read the ACTUAL current criteria — it is in CONTEXT below ("Current criteria") and in every set_criteria result — and reason ONLY from those filters. NEVER invent or guess filters the user has not set (e.g. do not claim an "age filter" or "one loan per country" limit unless it is actually present in the criteria). Use analyze_loans to find which real filter is the limiter. And never say loans "match but are not showing": if N loans match the criteria, those N ARE the results — a non-zero match count is not "nothing showing". The one exception: when a tool result note says "up to N", the portfolio filters (balancing by the lender\'s portfolio, hiding loans they already have) apply in the browser and decide how many of those show, possibly none; the page says how many remain.',
     '4. Offer to save_search once the criteria is dialed in. AFTER you save, call point_at("saved-searches", "I saved your search here — reload it anytime!") so they can find it.',
     'CRITICAL — a described search MUST be applied, never just narrated: if the user names the loans they are looking for in ANY phrasing ("countries in the middle east with women who are oppressed", "farmers in peru", "women-led food businesses"), that turn MUST call set_criteria. Answering with only prose, only a list of country names/codes, only a chart, or only a clarifying question is WRONG — they asked to see loans, so change the search and THEN comment. Never tell them which countries/sectors qualify without also applying them.',
     'CRITICAL — never fake a filter change: EVERY time the search should change — INCLUDING a one-word confirmation of something you suggested ("yes", "sure", "yes vegan", "add women", "ok do it") — you MUST call set_criteria again THAT SAME TURN (just pass the changed field — it merges). The search only changes when set_criteria runs. NEVER say you "narrowed / added / applied / set / tagged" anything, and NEVER state a match count, unless you called set_criteria (or analyze_loans) THIS turn and are quoting the number it returned. Do not reuse a count from an earlier turn or describe a filter you did not just apply.',

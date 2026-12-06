@@ -113,8 +113,11 @@ export function installErrorReporting(opts: {
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
   // A problem reported before this listened (reportProblem) is reported again now, through
-  // the same reportError call, so it arrives as the error event a live report makes.
-  replayProblemsReportedBeforeListening()
+  // the same reportError call, so it arrives as the error event a live report makes; where
+  // the browser has no reportError it is kept here directly.
+  replayProblemsReportedBeforeListening((message) => {
+    if (recordError({ message }, opts.route(), location.origin)) schedule()
+  })
   return () => {
     removeEventListener('error', onError)
     removeEventListener('unhandledrejection', onRejection)

@@ -34,14 +34,25 @@ describe('problems reported before the error collector listens', () => {
     fresh.reportProblem('problem 0')
     const seen: string[] = []
     ;(globalThis as { reportError?: (e: unknown) => void }).reportError = (e) => seen.push((e as Error).message)
-    fresh.replayProblemsReportedBeforeListening()
+    fresh.replayProblemsReportedBeforeListening(() => {})
     expect(seen).toHaveLength(22)
     expect(seen.slice(0, 3)).toEqual(['problem 0', 'problem 0', 'problem 0'])
     expect(new Set(seen).size).toBe(20)
     fresh.reportProblem('after')
     seen.length = 0
-    fresh.replayProblemsReportedBeforeListening()
+    fresh.replayProblemsReportedBeforeListening(() => {})
     expect(seen).toEqual([])
+  })
+
+  it('go to the collector directly in a browser without reportError, which makes no event', async () => {
+    // Codex round 6: replaying through a missing reportError dropped every held report.
+    vi.resetModules()
+    delete (globalThis as { reportError?: unknown }).reportError
+    const fresh = await import('./reportProblem')
+    fresh.reportProblem('Dropping stored balancer lists failed: QuotaExceededError')
+    const kept: string[] = []
+    fresh.replayProblemsReportedBeforeListening((m) => kept.push(m))
+    expect(kept).toEqual(['Dropping stored balancer lists failed: QuotaExceededError'])
   })
 })
 
