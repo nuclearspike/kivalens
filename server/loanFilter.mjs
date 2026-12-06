@@ -125,7 +125,8 @@ export class CritTester {
 
   addAnyAllNoneTester(critName, values, defValue, selector, entityFieldIsArray) {
     if (!values) values = this.critGroup[critName]
-    if (values && values.length > 0) {
+    // A list of blank entries selects nothing, so it is no filter (listHasValues).
+    if (values && values.length > 0 && listHasValues(values)) {
       const allAnyNone = this.critGroup[`${critName}_all_any_none`] || defValue
       switch (allAnyNone) {
         case 'any':
@@ -204,7 +205,7 @@ export class CritTester {
 
   addArrayAllStartWithTester(crit, selector) {
     if (crit && crit.trim().length > 0) {
-      const raw = Array.isArray(crit) ? crit : crit.match(/(\w+)/g)
+      const raw = Array.isArray(crit) ? crit : searchTerms(crit)
       const termsArr = (raw || []).map((t) => t.toUpperCase())
       this.testers.push((e) =>
         termsArr.every((searchTerm) => selector(e).some((w) => w.startsWith(searchTerm))),
@@ -623,9 +624,23 @@ export function listModeOf(field, raw) {
   return raw === 'any' || raw === 'all' || raw === 'none' ? raw : null
 }
 
-/** A list's values as the filter reads them: text, or a list of them, with something in it. */
+/**
+ * A list has values when one of its entries (comma-separated text, or an array) is not
+ * blank: a list of blank entries selects nothing, and the filter applies none
+ * (addAnyAllNoneTester).
+ */
 export function listHasValues(v) {
-  return (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0)
+  const entries = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []
+  return entries.some((e) => e != null && String(e).trim() !== '')
+}
+
+/**
+ * The words a name or use search looks for (addArrayAllStartWithTester): runs of letters,
+ * digits and underscores in the ASCII range. Text with none (punctuation, or a script
+ * outside that range) searches for nothing, so it is no filter.
+ */
+export function searchTerms(text) {
+  return typeof text === 'string' ? text.match(/(\w+)/g) ?? [] : []
 }
 
 /** A range bound as the filter reads it; an absent, empty or unreadable one leaves that end open. */
@@ -658,7 +673,7 @@ export function activeFilterIds(c) {
     if (rangeBound(loan[`${base}_min`]) != null || rangeBound(loan[`${base}_max`]) != null) out.push(`loan.${base}`)
   }
   for (const k of LOAN_SINGLES) if (loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
-  for (const k of ['name', 'use']) if (typeof loan[k] === 'string' && loan[k].trim()) out.push(`loan.${k}`)
+  for (const k of ['name', 'use']) if (searchTerms(loan[k]).length > 0) out.push(`loan.${k}`)
   // Unset, the group is Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to
   if (lt && lt.enabled && LIMIT_BY_VALUES.includes(lt.limit_by ?? 'Partner')) out.push('loan.limit_to')

@@ -167,8 +167,10 @@ export declare function balancesByPartner(criteria: unknown): boolean
 export declare function resolvePartnerMode(criteria: unknown): PartnerMode
 /** A list's mode as the filter reads it: the default when unset, null for a value it does not know. */
 export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null
-/** A list's values as the filter reads them: text, or a list of them, with something in it. */
+/** A list has values when one of its entries (comma-separated text, or an array) is not blank. */
 export declare function listHasValues(v: unknown): boolean
+/** The words a name or use search looks for; none means the text is no filter. */
+export declare function searchTerms(text: unknown): string[]
 /** A range bound as the filter reads it; null leaves that end open. */
 export declare function rangeBound(v: unknown): number | null
 /** The loan and partner filters that constrain the search, by id ('loan.sector', 'partner.direct', …). */

@@ -57,12 +57,15 @@ describe('problems reported before the error collector listens', () => {
     expect(kept).toEqual(['Dropping stored balancer lists failed: QuotaExceededError', 'Dropping stored balancer lists failed: QuotaExceededError'])
   })
 
-  it('are told from errors the page did not handle', async () => {
-    const { ReportedProblem, isReportedProblem } = await import('./reportProblem')
-    expect(isReportedProblem(new ReportedProblem('x'))).toBe(true)
-    expect(isReportedProblem({ name: 'ReportedProblem' })).toBe(true)
-    for (const other of [new Error('x'), new TypeError('x'), null, undefined, 'ReportedProblem']) expect(isReportedProblem(other)).toBe(false)
-    expect(isReportedProblem(Object.defineProperty({}, 'name', { get: () => { throw new Error('getter broke') } }))).toBe(false)
+  it('are told from errors the page did not handle by the very error handed to reportError, never by name', async () => {
+    // Codex round 9: judging by name dropped an unrelated uncaught error so named.
+    const { ReportedProblem, isReportedProblem, reportProblem: report } = await import('./reportProblem')
+    const handed: unknown[] = []
+    ;(globalThis as { reportError?: (e: unknown) => void }).reportError = (e) => handed.push(e)
+    report('Reading portfolio figures from Kiva failed: HTTP 502')
+    expect(handed).toHaveLength(1)
+    expect(isReportedProblem(handed[0])).toBe(true)
+    for (const other of [new ReportedProblem('x'), { name: 'ReportedProblem' }, new Error('x'), null, undefined, 'ReportedProblem']) expect(isReportedProblem(other)).toBe(false)
   })
 })
 

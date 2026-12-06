@@ -288,6 +288,8 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     crit({}, { direct: 'both', region: 'me', partner_risk_rating_min: 3 }),
     crit({}, { direct: 'direct', region: 'me' }),
     crit({}, { region: 'af' }),
+    crit({ country_code: '  ', sector: [''], name: '山田', use: '!!!' }),
+    crit({ country_code: 'JO, ', name: 'Ana!' }),
   ]
   it.each(cases.map((c, i) => [i, c] as const))('case %i lists exactly the ids the filter module says are in force', (_i, c) => {
     const listed = activeCriteria(c).map((a) => a.id).filter((id) => !id.startsWith('portfolio.'))
@@ -301,5 +303,7 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     expect(activeFilterIds(cases[8])).toEqual([])
     expect(activeFilterIds(cases[9])).toEqual(['partner.direct'])
     expect(activeFilterIds(cases[10])).toEqual(['partner.direct', 'partner.region'])
+    expect(activeFilterIds(cases[11])).toEqual([])
+    expect(activeFilterIds(cases[12])).toEqual(['loan.country_code', 'loan.name'])
   })
 })

@@ -36,6 +36,13 @@ const everSeen = new Set<string>()
  * the caller schedules a report. `origin` is this site's; what is taken out of
  * the error, and why, is in scrub.ts.
  */
+/**
+ * The source a problem the page handled (reportProblem) is kept under, so it is never one
+ * row with an error the page did not handle that has the same message, here or in the
+ * collector, which tells rows apart by route, message, source and line.
+ */
+export const HANDLED_SOURCE = 'reportProblem'
+
 export function recordError(
   e: { message?: unknown; stack?: unknown; source?: unknown; line?: unknown; col?: unknown },
   route: string,
@@ -45,7 +52,7 @@ export function recordError(
   const source = typeof e.source === 'string' ? scrubAddresses(e.source, origin) : undefined
   if (IGNORED.some((re) => re.test(message))) return false
   if (source && FOREIGN_SOURCE.test(source)) return false
-  const key = `${route}\u0000${message}`
+  const key = `${route}\u0000${source === HANDLED_SOURCE ? `${HANDLED_SOURCE}\u0000` : ''}${message}`
   const existing = pending.get(key)
   if (existing) {
     existing.count++
@@ -115,10 +122,10 @@ export function installErrorReporting(opts: {
   }
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
-  // Problems the page handled, those reported before this listened first: the message alone
-  // (no script or line), so one problem is one row in every browser.
+  // Problems the page handled, those reported before this listened first: the message under
+  // HANDLED_SOURCE, with no line, so one problem is one row in every browser.
   const stopProblems = sendProblemsTo((message) => {
-    if (recordError({ message }, opts.route(), location.origin)) schedule()
+    if (recordError({ message, source: HANDLED_SOURCE }, opts.route(), location.origin)) schedule()
   })
   return () => {
     stopProblems()

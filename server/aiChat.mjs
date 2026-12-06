@@ -12,7 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { activeFilterIds, balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, partnerModeGaps, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
+import { activeFilterIds, balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
@@ -909,10 +909,11 @@ async function execTool(name, args, sctx, sse) {
         } else {
           note += goneNote
         }
-        // MFI Only takes out the Direct loans that match the rest of the search, not every
-        // Direct loan loaded: a search for one country may have none.
+        // MFI Only takes out the Direct loans this search would list in the mode it left, with
+        // its caps applied, not every Direct loan loaded: a search for one country may list none.
         if (resolvePartnerMode(base) !== 'mfi' && resolvePartnerMode(criteria) === 'mfi') {
-          const n = partnerModeGaps(criteria, loanCtx(state)).directNotShown
+          const inModeLeft = { ...criteria, partner: { ...criteria.partner, direct: resolvePartnerMode(base) } }
+          const n = filterLoans(inModeLeft, loanCtx(state)).filter((l) => l.partner_id == null).length
           note += n === 0
             ? ' MFI Only took no loan out: no Direct loan matches the rest of the search, so do not say any dropped out.'
             : ` MFI Only took out ${gated ? 'up to ' : ''}${n} Direct loan${n === 1 ? '' : 's'} matching the rest of the search:` +

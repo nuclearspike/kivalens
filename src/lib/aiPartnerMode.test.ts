@@ -362,6 +362,25 @@ describe('the assistant never carries a balancer list', () => {
     expect(prompt).not.toMatch(/\d+ Direct loans drop out/)
   })
 
+  it('counts no Direct loan taken out when the caps had already left none in the list', async () => {
+    // Codex round 9: with one loan per country, or an imported cap of one result, the list
+    // was loan 1 before and after, and the note said MFI Only took a Direct loan out.
+    for (const loan of [{ country_code: 'JO', limit_to: { enabled: true, count: 1, limit_by: 'Country' } }, { limit_results: 1 }]) {
+      const { result } = await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan, partner: { direct: 'both' }, portfolio: {} })
+      expect(result.criteria.partner.direct).toBe('mfi')
+      expect(result.note).toMatch(/MFI Only took no loan out/)
+    }
+  })
+
+  it('treats a blank list and text with no word to search as no filter, as the filter does', async () => {
+    // Codex round 9: a country list of spaces hid every loan with no filter shown, and a name
+    // in a script the search does not read, or punctuation, showed as a filter and hid nothing.
+    const lender: Crit = { loan: { country_code: '  ', name: '山田', use: '!!!' }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } }, replace: true }, lender)
+    expect([result.countBefore, result.count]).toEqual([3, 2])
+    expect(result.note).not.toMatch(/stopped applying|BROADER/)
+  })
+
   it('names a cap that was turned off, though its settings are still stored', async () => {
     const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
     const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: false, count: 1, limit_by: 'Sector' } } } }, lender)

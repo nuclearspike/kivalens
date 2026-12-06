@@ -28,11 +28,7 @@ export function reasonOf(error: unknown): string {
   }
 }
 
-/**
- * The error reportError is given for a problem, so the collector can tell it from an
- * error the page did not handle: it keeps problems from sendProblemsTo, and skips their
- * error events.
- */
+/** The error reportError is given for a problem, named so in the console. */
 export class ReportedProblem extends Error {
   constructor(message: string) {
     super(message)
@@ -40,10 +36,17 @@ export class ReportedProblem extends Error {
   }
 }
 
-/** True for the error reportProblem hands to reportError. Never throws. */
+/** The very errors reportProblem handed to reportError: an error is never judged by its name. */
+const handedToReportError = new WeakSet<object>()
+
+/**
+ * True for an error reportProblem handed to reportError, whose event the collector skips
+ * since it keeps the problem from sendProblemsTo. An error that only looks like one (an
+ * uncaught ReportedProblem, or another error so named) is not. Never throws.
+ */
 export function isReportedProblem(error: unknown): boolean {
   try {
-    return error instanceof ReportedProblem || (error as { name?: unknown } | null)?.name === 'ReportedProblem'
+    return typeof error === 'object' && error !== null && handedToReportError.has(error)
   } catch {
     return false
   }
@@ -84,7 +87,11 @@ export function reportProblem(message: string): void {
   }
   try {
     const report = (globalThis as { reportError?: (e: unknown) => void }).reportError
-    if (typeof report === 'function') report(new ReportedProblem(message))
+    if (typeof report === 'function') {
+      const error = new ReportedProblem(message)
+      handedToReportError.add(error)
+      report(error)
+    }
   } catch {
     // Reporting a problem must never become one.
   }

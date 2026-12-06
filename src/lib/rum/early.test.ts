@@ -80,14 +80,43 @@ describe('error reporting at page load', () => {
   it('counts a problem reported before it starts and again after it in one row', async () => {
     chromiumReportError()
     const rows = await heldThenLive('Dropping stored balancer lists failed: QuotaExceededError')
-    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: undefined, line: undefined })])
+    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: 'reportProblem', line: undefined })])
   })
 
   it('makes the same row in a browser without reportError, so one problem is one row in every browser', async () => {
     // Codex rounds 7 and 8: the held reports made one row there and Chromium's events another.
     delete (globalThis as { reportError?: unknown }).reportError
     const rows = await heldThenLive('Dropping stored balancer lists failed: QuotaExceededError')
-    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: undefined, line: undefined })])
+    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: 'reportProblem', line: undefined })])
+  })
+
+  it('keeps a problem and an unhandled rejection with the same message as two rows, the rejection with its stack', async () => {
+    // Codex round 9: the problem, kept first, took the rejection's count and dropped its stack.
+    chromiumReportError()
+    vi.resetModules()
+    vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
+    await import('./early')
+    const { reportProblem } = await import('../reportProblem')
+    const { takeErrors } = await import('./errors')
+    reportProblem('Load failed')
+    const rejected = new TypeError('Load failed')
+    dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: rejected }))
+    const rows = takeErrors()
+    expect(rows).toHaveLength(2)
+    expect(rows).toContainEqual(expect.objectContaining({ message: 'Load failed', source: 'reportProblem', count: 1 }))
+    expect(rows).toContainEqual(expect.objectContaining({ message: 'Load failed', source: undefined, stack: expect.stringContaining('TypeError'), count: 1 }))
+  })
+
+  it('keeps an uncaught error that is only named like a reported problem', async () => {
+    // Codex round 9: the collector skipped any error named ReportedProblem.
+    vi.resetModules()
+    vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
+    await import('./early')
+    const { ReportedProblem } = await import('../reportProblem')
+    const { takeErrors } = await import('./errors')
+    const lookalike = new ReportedProblem('thrown, not reported')
+    dispatchEvent(new ErrorEvent('error', { error: lookalike, message: 'Uncaught ReportedProblem: thrown, not reported', filename: 'https://www.kivalens.org/assets/index.js', lineno: 91 }))
+    expect(takeErrors()).toEqual([expect.objectContaining({ message: 'Uncaught ReportedProblem: thrown, not reported', line: 91 })])
   })
 
   it('still keeps an error the page did not handle from its event, with its script and line', async () => {
