@@ -229,6 +229,9 @@ describe('the assistant never carries a balancer list', () => {
     expect(prompt).toMatch(/said as "up to N" when the result's note says so/)
     expect(prompt).toMatch(/when a tool result note says "up to N", the portfolio filters .* decide how many of those show, possibly none/)
     expect(prompt).not.toMatch(/quote the resulting count as approximate/)
+    // Codex round 7: the MFI/Direct rule still sent the model to analyze_loans for "exact numbers".
+    expect(prompt).toMatch(/use analyze_loans for the numbers, said the way its note says \(exact, or "up to N"\)/)
+    expect(prompt).not.toMatch(/analyze_loans for exact numbers/)
   })
 
   it('a raised cap grows the count without claiming a filter was dropped', async () => {
@@ -253,7 +256,7 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.note).toMatch(/Every filter still applies/)
   })
 
-  it('names only filters that narrowed the search: not sort, not a partner filter kept inert in Both', async () => {
+  it('names only filters that applied: not sort, not a partner filter kept inert in Both', async () => {
     // Codex round 6: clearing sort and an inert region beside a raised cap was named "dropped sort, region".
     const lender: Crit = { loan: { sort: 'newest', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both', region: 'af' }, portfolio: {} }
     const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } }, remove: ['sort', 'region'] }, lender)
@@ -288,6 +291,26 @@ describe('the assistant never carries a balancer list', () => {
     const { result, applied } = await tool('set_criteria', { criteria: { partner: { direct: 'direct' } } }, lender)
     expect(applied?.loan.sector).toBe('Services')
     expect([result.countBefore, result.count]).toEqual([2, 1])
+    expect(result.note).not.toMatch(/stopped applying/)
+  })
+
+  it('names every filter an edit cleared, though neither narrowed the search alone', async () => {
+    // Codex round 7: Jordan and a one-per-sector cap cleared together grew the count while
+    // taking out either alone did not, and the note said every filter still applied.
+    const lender: Crit = { loan: { country_code: 'JO', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { country_code: '', limit_to: { enabled: false, count: 1, limit_by: 'Sector' } } } }, lender)
+    expect(result.note).toMatch(/It stopped applying country_code, limit_to/)
+    expect(result.note).not.toMatch(/Every filter still applies/)
+  })
+
+  it('does not call a list whose match mode was cleared a dropped filter', async () => {
+    // Codex round 7: clearing country_code_all_any_none turned "not Jordan" into "Jordan",
+    // and the note said the country filter had stopped applying.
+    const lender: Crit = { loan: { country_code: 'JO', country_code_all_any_none: 'none' }, partner: { direct: 'both' }, portfolio: {} }
+    const { result, applied } = await tool('set_criteria', { criteria: { loan: { country_code_all_any_none: '' } } }, lender)
+    expect(applied?.loan.country_code).toBe('JO')
+    expect([result.countBefore, result.count]).toEqual([0, 3])
+    expect(result.note).toMatch(/Every filter still applies/)
     expect(result.note).not.toMatch(/stopped applying/)
   })
 
