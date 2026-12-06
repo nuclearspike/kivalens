@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { balancersCounted, balancersInUse, filterLoans, partnerCriteriaSet, portfolioBalancer, rangeCounter, rangeDistributions, resolveBalancerValues, withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { balancerSettings, balancersCounted, balancersInUse, filterLoans, partnerCriteriaSet, portfolioBalancer, rangeCounter, rangeDistributions, resolveBalancerValues, withoutBalancerLists } from '../../server/loanFilter.mjs'
 import { balancingState, enabledBalancers } from './balancingStatus'
 import type { Criteria } from '../types'
 
@@ -157,6 +157,29 @@ describe('which part of the portfolio a balancer weighs', () => {
       expect(balancersInUse({ portfolio: { pb_country: config } }), String(allactive)).toEqual([['country', 'all']])
     }
     expect(balancersInUse({ portfolio: { pb_country: { enabled: true, allactive: 'active' } } })).toEqual([['country', 'active']])
+  })
+})
+
+describe('a balancer’s settings are read one way', () => {
+  it('reads a missing, blank or odd setting as the filter applies it, and a percent outside 0 to 100 as the nearer end', () => {
+    expect(balancerSettings({ hideshow: 'show', ltgt: 'gt', percent: 15, allactive: 'active' })).toEqual({ hideshow: 'show', ltgt: 'gt', percent: 15, allactive: 'active' })
+    expect(balancerSettings({})).toEqual({ hideshow: 'hide', ltgt: 'lt', percent: 0, allactive: 'all' })
+    expect(balancerSettings({ hideshow: 'sideways', ltgt: '', percent: 'abc', allactive: 'everything' })).toEqual({ hideshow: 'hide', ltgt: 'lt', percent: 0, allactive: 'all' })
+    expect(balancerSettings({ percent: '5' }).percent).toBe(5)
+    expect(balancerSettings({ percent: 150 }).percent).toBe(100)
+    expect(balancerSettings({ percent: -3 }).percent).toBe(0)
+    expect(balancerSettings(null)).toEqual({ hideshow: 'hide', ltgt: 'lt', percent: 0, allactive: 'all' })
+  })
+
+  it('the filter applies a percent above 100 as 100, the most the row and an address can say', () => {
+    const slices = [{ id: 'PE', name: 'Peru', value: 20, percent: 100 }]
+    expect(resolveBalancerValues({ ltgt: 'lt', percent: 150 }, slices, 'country')).toEqual([])
+    expect(resolveBalancerValues({ ltgt: 'gt', percent: 'abc' }, slices, 'country')).toEqual(['Peru'])
+  })
+
+  it('a "show" it does not know hides, as the row says', () => {
+    const config = { enabled: true, hideshow: 'Show', ltgt: 'gt', percent: 0, allactive: 'all' }
+    expect(ids({ loan: {}, partner: {}, portfolio: { pb_country: config } }, withPortfolio)).toEqual([3, 5])
   })
 })
 

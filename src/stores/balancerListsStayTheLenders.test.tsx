@@ -132,10 +132,14 @@ describe("another lender's list never hides loans from this lender", () => {
   })
 
   /**
-   * Another tab writes `newer` to `key` just after this page has read it, as a second tab
-   * saving a search during this page's load would.
+   * Another tab writes `newer` to `key` just after this page's first read of it, before
+   * the cleanup reads it again, as a second tab saving a search while this page loads
+   * would. The cleanup writes what it read in the same step, so it keeps that write. It
+   * does not cover a write landing between the cleanup's own read and write, which no
+   * storage API makes atomic, nor the page's later saves, which rewrite the whole copy
+   * from memory (last writer wins across tabs, a separate matter).
    */
-  const anotherTabWritesAfterTheRead = (key: string, newer: unknown) => {
+  const anotherTabWritesAfterThePageReads = (key: string, newer: unknown) => {
     const read = Storage.prototype.getItem
     let done = false
     return vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, k: string) {
@@ -149,11 +153,11 @@ describe("another lender's list never hides loans from this lender", () => {
   }
   const entry = (id: string, values?: unknown[]) => ({ id, at: Date.now(), criteria: countriesIDontHave(false, values) })
 
-  it('History entries stored with a list lose it on disk as the page loads, every entry, and a newer entry another tab wrote stays', async () => {
+  it('History entries stored with a list lose it on disk as the page loads, every entry, and the cleanup keeps an entry another tab wrote after the page read them', async () => {
     // 51 entries: the page keeps 50, and the 51st's list goes too.
     const stored = [...Array.from({ length: 50 }, (_, i) => entry(`e${i}`)), entry('e50', ['Kenya'])]
     window.localStorage.setItem('kl_criteria_history', JSON.stringify({ version: 1, entries: stored }))
-    anotherTabWritesAfterTheRead('kl_criteria_history', { version: 1, entries: [entry('from-b', ['Kenya']), ...stored] })
+    anotherTabWritesAfterThePageReads('kl_criteria_history', { version: 1, entries: [entry('from-b', ['Kenya']), ...stored] })
     vi.resetModules()
     const fresh = await import('./criteriaHistoryStore')
     vi.restoreAllMocks()
@@ -164,13 +168,13 @@ describe("another lender's list never hides loans from this lender", () => {
   })
 
   for (const version of [4, undefined]) {
-    it(`a stored search copy of ${version ? `version ${version}` : 'no version'} loses its lists in memory and on disk, keeping a search another tab saved meanwhile`, async () => {
+    it(`a stored search copy of ${version ? `version ${version}` : 'no version'} loses its lists in memory and on disk, and the cleanup keeps a search another tab saved after the page read it`, async () => {
       const copy = (searches: Record<string, Criteria>) => ({
         state: { lastKnown: countriesIDontHave(false, ['Kenya']), savedSearches: searches, lastSwitch: null },
         ...(version ? { version } : {}),
       })
       window.localStorage.setItem('kivalens-criteria', JSON.stringify(copy({ imported: countriesIDontHave(false, ['Kenya']) })))
-      anotherTabWritesAfterTheRead('kivalens-criteria', copy({ imported: countriesIDontHave(false, ['Kenya']), fromB: countriesIDontHave(true, ['Peru']) }))
+      anotherTabWritesAfterThePageReads('kivalens-criteria', copy({ imported: countriesIDontHave(false, ['Kenya']), fromB: countriesIDontHave(true, ['Peru']) }))
       await act(async () => useCriteriaStore.persist.rehydrate())
       vi.restoreAllMocks()
       expect(storedList()).toBeUndefined()

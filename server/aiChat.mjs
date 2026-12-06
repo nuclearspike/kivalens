@@ -12,7 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
+import { balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
@@ -203,13 +203,7 @@ function validateCriteria(input, vocab) {
 }
 
 function normalizeBalancer(c) {
-  return {
-    enabled: !!c.enabled,
-    hideshow: c.hideshow === 'show' ? 'show' : 'hide',
-    ltgt: c.ltgt === 'gt' ? 'gt' : 'lt',
-    percent: num(c.percent) ?? 0,
-    allactive: c.allactive === 'active' ? 'active' : 'all',
-  }
+  return { enabled: !!c.enabled, ...balancerSettings(c) }
 }
 
 // Merge a (validated) delta onto the current criteria so the model can pass just
@@ -295,35 +289,45 @@ function searchInForce(sctx) {
 }
 
 /**
- * The portfolio filters a search applies in the browser, each with its settings: the
- * balancers in use (balancersInUse) and hiding the lender's own loans. The server's
- * counts leave all of them out, since they need the lender's portfolio, so a change to
- * one is a change no count here can measure.
+ * The portfolio filters a search applies in the browser for this lender, each with its
+ * settings: the balancers in use (balancersInUse: balance by partner only in MFI Only)
+ * and hiding the lender's own loans. With no lender ID none applies (each hides nothing
+ * until one is set), so none is listed. The server's counts leave all of them out, since
+ * they need the lender's portfolio: where one applies, a count here is an upper bound.
  */
-function portfolioFiltersOf(c) {
+function portfolioFiltersOf(c, lenderId) {
   const out = {}
-  for (const [slice, scope] of balancersInUse(c)) {
-    const b = c.portfolio[`pb_${slice}`]
-    out[`balancing by ${slice}`] = `${b.hideshow === 'show' ? 'show' : 'hide'}:${b.ltgt === 'gt' ? 'gt' : 'lt'}:${Number(b.percent) || 0}:${scope}`
+  if (!lenderId) return out
+  for (const [slice] of balancersInUse(c)) {
+    const b = balancerSettings(c.portfolio[`pb_${slice}`])
+    out[`balancing by ${slice}`] = `${b.hideshow}:${b.ltgt}:${b.percent}:${b.allactive}`
   }
   if (c?.portfolio?.exclude_portfolio_loans === 'true') out['hiding loans they already have'] = 'on'
   return out
 }
 
-/** What a set_criteria call did to the portfolio filters, for its note: '' when nothing. */
-function portfolioChangeNote(before, after) {
-  const was = portfolioFiltersOf(before)
-  const now = portfolioFiltersOf(after)
+/**
+ * What a set_criteria call did to the portfolio filters that apply, for its note: ''
+ * when nothing. With no loans counted, none shows in the browser either, so the note
+ * names the change and claims nothing about what the lender sees.
+ */
+function portfolioChangeNote(before, after, lenderId, count) {
+  const was = portfolioFiltersOf(before, lenderId)
+  const now = portfolioFiltersOf(after, lenderId)
   const off = Object.keys(was).filter((k) => !(k in now))
   const onOrChanged = Object.keys(now).filter((k) => was[k] !== now[k])
   let note = ''
   if (off.length) {
-    note +=
-      ` This also turned off ${off.join(' and ')}: the lender now sees loans it was hiding, which` +
-      ' neither count here shows. Do NOT say the search narrowed; tell them plainly what was turned off.'
+    note += ` This also turned off ${off.join(' and ')}.`
+    if (count !== 0) {
+      note +=
+        ' Loans it was hiding may now show, which no count here measures, so do NOT call the result narrower or' +
+        ' broader from these counts; tell them plainly what was turned off.'
+    }
   }
   if (onOrChanged.length) {
-    note += ` This also set ${onOrChanged.join(' and ')}, which the browser applies with the lender's portfolio: they may see fewer loans than these counts.`
+    note += ` This also set ${onOrChanged.join(' and ')}, which the browser applies with the lender's portfolio.`
+    if (count !== 0) note += ' It can hide some or all of the loans counted here.'
   }
   return note
 }
@@ -850,28 +854,34 @@ async function execTool(name, args, sctx, sse) {
         ' see the results on the left; do NOT say nothing matches and do NOT ask them to come back.'
       if (filterable) {
         count = filterLoans(criteria, loanCtx(state)).length
-        const portfolioGated = criteria.portfolio?.exclude_portfolio_loans === 'true' ||
-          ['pb_sector', 'pb_country', 'pb_activity', 'pb_partner', 'pb_region', 'pb_gender'].some((k) => criteria.portfolio?.[k]?.enabled)
+        // Portfolio filters only ever hide more, and only the browser can apply them, so
+        // where one applies the counts here bound what the lender sees from above.
+        const gatedAfter = Object.keys(portfolioFiltersOf(criteria, lenderId)).length > 0
+        const gated = gatedAfter || Object.keys(portfolioFiltersOf(base, lenderId)).length > 0
         if (count === 0) {
           note = 'No loans match this filter. Tell the user nothing matches and offer to relax or remove a limiting filter (see EMPTY RESULTS) — do NOT leave them stuck.'
-        } else if (portfolioGated) {
-          // Portfolio filters only ever hide more, and only the browser can apply them.
+        } else if (gatedAfter) {
           note =
             `Up to ${count} loans match this filter: the portfolio filters (balancing by the lender's Kiva portfolio,` +
-            ' hiding loans they already have) apply in the browser and can hide some of these. Say "up to' +
-            ` ${count}", never quote it as exact; NEVER tell them there are no/zero/none matching loans.`
+            ' hiding loans they already have) apply in the browser and can hide some or all of these, and the page' +
+            ` shows how many remain. Say "up to ${count}", never quote it as exact, and do not offer a number of your own.`
         } else {
           note = `${count} loans match this filter. State this exact number to the user; NEVER tell them there are no/zero/none matching loans.`
         }
         if (beforeCount != null && count > beforeCount) {
-          note +=
-            ` WARNING — this made the search BROADER, not narrower: ${beforeCount} -> ${count} loans.` +
-            ' If the user was adding or refining a filter, you have dropped one of their existing filters' +
-            ' (replace:true and empty-string clears both remove filters). NEVER call this "narrowed".' +
-            ' Say plainly that the result set grew, name the filter that is now missing, and offer to put it back.'
+          note += gated
+            ? ` WARNING — the loan and partner filters now let MORE loans through: ${beforeCount} -> ${count}, counted` +
+              ' before the portfolio filters, so what the lender sees may not have grown.' +
+              ' If the user was adding or refining a filter, you have dropped one of their existing filters' +
+              ' (replace:true and empty-string clears both remove filters). NEVER call this "narrowed".' +
+              ' Name the filter that is now missing and offer to put it back.'
+            : ` WARNING — this made the search BROADER, not narrower: ${beforeCount} -> ${count} loans.` +
+              ' If the user was adding or refining a filter, you have dropped one of their existing filters' +
+              ' (replace:true and empty-string clears both remove filters). NEVER call this "narrowed".' +
+              ' Say plainly that the result set grew, name the filter that is now missing, and offer to put it back.'
         }
       }
-      note += portfolioChangeNote(base, criteria)
+      note += portfolioChangeNote(base, criteria, lenderId, count)
       const balancing = lenderId ? [] : balancersInUse(criteria).map(([slice]) => slice)
       if (balancing.length) note += lenderIdNeededNote(balancing)
       return { ok: true, count, countBefore: beforeCount, criteria, note }

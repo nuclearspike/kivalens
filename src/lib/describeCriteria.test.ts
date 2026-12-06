@@ -77,6 +77,13 @@ describe('portfolio balancers in words', () => {
     expect(line({ enabled: true, hideshow: 'hide', ltgt: 'gt' }).value).toBe('hide those already in my total portfolio')
   })
 
+  it('says an odd setting the way the filter applies it', () => {
+    const line = (b: Record<string, unknown>) => describeCriteria(withPortfolio({ pb_country: b }), deps).find((l) => l.id === 'portfolio.pb_country')!
+    expect(line(bal({ percent: 150 })).value).toBe('hide those with more than 100% of my total portfolio')
+    expect(line(bal({ percent: 'abc' })).value).toBe('hide those already in my total portfolio')
+    expect(line(bal({ hideshow: 'Show', allactive: 'everything' })).value).toBe('hide those already in my total portfolio')
+  })
+
   it('says how many that is for the lender now, once their portfolio has been read', () => {
     const seen: string[] = []
     const withCount = { ...deps, balancerCount: (slice: string, b: { allactive?: string }) => (seen.push(`${slice}:${b.allactive}`), slice === 'country' ? 79 : undefined) }

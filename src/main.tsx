@@ -1,3 +1,5 @@
+// First, so errors and reported problems are kept from the moment the stores load (early.ts).
+import { landing, measuring, view } from './lib/rum/early'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
@@ -5,36 +7,15 @@ import { router } from './App'
 import { I18nProvider, firstLanguageReady } from './i18n'
 import { applyThemeChoice, readThemeChoice } from './lib/theme'
 import { installGlassLens } from './lib/glassLens'
-import { COLLECTOR_URL, routeLabel, shouldMeasure } from './lib/rum/config'
-import { installErrorReporting, takeErrors } from './lib/rum/errors'
-import { makeViewId } from './lib/rum/payload'
-import { send } from './lib/rum/send'
+import { COLLECTOR_URL } from './lib/rum/config'
 import { currentVisit } from './lib/visits'
 import 'rc-slider/assets/index.css'
 import './styles/base/index.scss'
 import './styles/main.scss'
 
-// Real-user measurement (src/lib/rum): errors are caught from the very start, and
-// the timing module loads once the page has painted. Only the public hosts report.
-if (shouldMeasure()) {
-  // Room for this site's own API requests among the loan photos until the timing
-  // module starts observing (the browser's default holds 250 entries).
-  try {
-    performance.setResourceTimingBufferSize(1000)
-  } catch {
-    // not supported: some API timings may be missing
-  }
-  const view = makeViewId()
-  const landing = routeLabel(location.pathname)
-  installErrorReporting({
-    route: () => routeLabel(location.pathname),
-    flush: () => {
-      const errors = takeErrors()
-      if (errors.length) {
-        send(COLLECTOR_URL, { v: 1, view, host: location.host, route: landing, version: __KL_VERSION__, final: false, errors })
-      }
-    },
-  })
+// Real-user measurement (src/lib/rum): errors are caught from the very start (early.ts),
+// and the timing module loads once the page has painted. Only the public hosts report.
+if (measuring) {
   const startMeasuring = () => {
     const idle = (cb: () => void) =>
       typeof requestIdleCallback === 'function' ? requestIdleCallback(cb, { timeout: 5000 }) : setTimeout(cb, 2000)

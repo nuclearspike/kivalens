@@ -12,7 +12,7 @@
  * when absent; dateMs() handles Date | string | number.
  */
 
-import { APLUS_RANGE_FIELDS, listModeDefault } from './criteriaFields.mjs'
+import { APLUS_RANGE_FIELDS, BALANCER_SETTINGS, listModeDefault } from './criteriaFields.mjs'
 
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
@@ -173,7 +173,7 @@ export class CritTester {
 
   addBalancer(crit, selector) {
     if (crit && crit.enabled) {
-      if (crit.hideshow === 'show') {
+      if (balancerSettings(crit).hideshow === 'show') {
         if (Array.isArray(crit.values) && crit.values.length === 0) this.failAll = true
         else this.addFieldContainsOneOfArrayTester(crit.values, selector)
       } else {
@@ -321,13 +321,36 @@ export function filterPartners(c, ctx) {
 export const BALANCER_SLICES = ['sector', 'activity', 'partner', 'country', 'region', 'gender']
 
 /**
+ * A balancer's settings as the filter applies them, the one reading the Portfolio tab's
+ * row, the address, the summary and the assistant share. A setting that is missing,
+ * blank or not one of its choices reads as BALANCER_SETTINGS' absent (hide, less than,
+ * 0%, the whole portfolio), and a percent outside 0 to 100 as the nearer end, so a
+ * search imported or stored with an odd value shows, applies and travels in an address
+ * as one balancer. It does not reject an odd value, as the address reader does: a
+ * stored search the lender kept still balances.
+ */
+export function balancerSettings(config) {
+  const out = {}
+  for (const s of BALANCER_SETTINGS) {
+    const given = config?.[s.key]
+    if (s.values) {
+      out[s.key] = s.values.includes(given) ? given : s.absent
+    } else {
+      const n = given === null || given === undefined || given === '' ? NaN : Number(given)
+      out[s.key] = Number.isFinite(n) ? Math.min(s.number.max, Math.max(s.number.min, n)) : s.absent
+    }
+  }
+  return out
+}
+
+/**
  * A balancer's show/hide list from the lender's distribution: gt keeps the slices
  * above the percent, lt those below; partner slices are numeric ids, the rest names.
  */
 export function resolveBalancerValues(config, slices, sliceBy) {
-  const threshold = config.percent ?? 0
+  const { ltgt, percent: threshold } = balancerSettings(config)
   const filtered =
-    config.ltgt === 'gt'
+    ltgt === 'gt'
       ? slices.filter((s) => s.percent > threshold)
       : slices.filter((s) => s.percent < threshold)
   return sliceBy === 'partner'
@@ -390,12 +413,11 @@ export function balancersInUse(c) {
 
 /**
  * Which part of the lender's portfolio a balancer weighs: 'active' for the loans still
- * being repaid, else the whole portfolio. A missing, blank or unknown setting is the
- * whole portfolio, as the address (BALANCER_SETTINGS' absent), the summary, the
- * Portfolio tab and the assistant read it; Kiva is never asked for a scope it lacks.
+ * being repaid, else the whole portfolio, a missing, blank or unknown setting included
+ * (balancerSettings), so Kiva is never asked for a scope it lacks.
  */
 export function balancerScope(config) {
-  return config?.allactive === 'active' ? 'active' : 'all'
+  return balancerSettings(config).allactive
 }
 
 /**

@@ -108,6 +108,25 @@ describe('a Portfolio-tab balancer row', () => {
     expect(container.textContent).not.toMatch(/Kenya/)
   })
 
+  it('shows a scope it does not know as the whole portfolio, which is what the filter weighs', async () => {
+    // Codex round 3, 2026-12-06: an imported allactive "everything" showed Active while the
+    // filter applied the whole portfolio.
+    const fetchBalancerData = vi.fn(async () => ({ slices: [{ id: 'KE', name: 'Kenya', value: 1, percent: 100 }], total_sum: 1 }))
+    useCriteriaStore.setState({ fetchBalancerData } as never)
+    useUtilsStore.setState({ lenderId: 'lender-a' })
+    const odd = { loan: {}, partner: { direct: 'both' }, portfolio: { pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'everything' } } } as unknown as Criteria
+    const { container } = render(
+      <I18nProvider>
+        <MemoryRouter>
+          <PortfolioCriteriaPanel criteria={odd} onUpdate={vi.fn()} onRequestMfiOnly={async () => false} />
+        </MemoryRouter>
+      </I18nProvider>,
+    )
+    await settle()
+    expect(container.querySelector('#bal-aa-pb_country')?.textContent).toBe('Total')
+    expect(fetchBalancerData).toHaveBeenCalledWith('country', expect.objectContaining({ allactive: 'all' }))
+  })
+
   it('shows none of the previous lender’s figures when the new lender’s read fails', async () => {
     const answers: Record<string, ReturnType<typeof held>> = {}
     useCriteriaStore.setState({

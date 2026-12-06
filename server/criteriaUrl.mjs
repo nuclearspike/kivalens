@@ -37,7 +37,7 @@ import {
   RANGE_FIELDS,
   STRING_FIELDS,
 } from './criteriaFields.mjs'
-import { limitToCount, resolvePartnerMode } from './loanFilter.mjs'
+import { balancerSettings, limitToCount, resolvePartnerMode } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -73,12 +73,11 @@ function writeRange(params, name, group) {
 
 function writeBalancer(params, name, value) {
   if (!value || value.enabled !== true) return
-  params.set(
-    name,
-    // A setting the saved balancer lacks (missing, null or blank) is written as the
-    // filter reads it (absent), never left empty for the reader to fill differently.
-    BALANCER_SETTINGS.map((s) => (value[s.key] === undefined || value[s.key] === null || value[s.key] === '' ? s.absent : value[s.key])).join(':'),
-  )
+  // Each setting as the filter applies it (balancerSettings), so a stored balancer with a
+  // missing or odd setting travels as the balancer the lender sees, and the reader, which
+  // drops a balancer with a setting it does not know, keeps it.
+  const settings = balancerSettings(value)
+  params.set(name, BALANCER_SETTINGS.map((s) => settings[s.key]).join(':'))
 }
 
 function writeLimitTo(params, value) {

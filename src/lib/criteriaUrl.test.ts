@@ -303,6 +303,14 @@ describe('an address means the search it was written from', () => {
     expect(criteriaToSearch(c)).toBe('?pb_country=hide:gt:0:all')
   })
 
+  it('writes a balancer with an odd setting as the filter applies it, so reading it back keeps the balancer', () => {
+    // Codex round 3, 2026-12-06: an imported search with allactive "everything" balanced in
+    // the browser and wrote pb_country=hide:gt:0:everything, which the reader drops.
+    const c = { loan: {}, partner: {}, portfolio: { pb_country: { enabled: true, hideshow: 'sideways', ltgt: 'gt', percent: 150, allactive: 'everything' } } } as unknown as Criteria
+    expect(criteriaToSearch(c)).toBe('?pb_country=hide:gt:100:all')
+    expect(roundTrip(c)?.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 100, allactive: 'all' })
+  })
+
   it('writes a limit per group as the count the filter keeps', () => {
     for (const [count, written] of [[0, 1], [-1, 1], ['abc', 1], [2.5, 2], [3, 3]] as const) {
       const c = { loan: { limit_to: { enabled: true, count, limit_by: 'Country' } }, partner: {}, portfolio: {} } as unknown as Criteria
@@ -322,12 +330,18 @@ describe('the MFI/Direct mode survives what the address cannot carry', () => {
   // Codex round 2, 2026-12-05: a setting the reader refuses implied MFI Only on the
   // search, so the address left the mode out and its feed ran Both.
   it('writes MFI Only when the setting that implied it is refused on reading', () => {
-    const balancer = { loan: {}, partner: { direct: 'mfi' }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 101, allactive: 'all' } } }
-    const range = { loan: {}, partner: { direct: 'mfi', loans_posted_min: 2_000_000 }, portfolio: {} }
-    for (const c of [balancer, range] as unknown as Criteria[]) {
-      expect(criteriaToSearch(c)).toContain('direct=mfi')
-      expect(resolvePartnerMode(roundTrip(c) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
-    }
+    const range = { loan: {}, partner: { direct: 'mfi', loans_posted_min: 2_000_000 }, portfolio: {} } as unknown as Criteria
+    expect(criteriaToSearch(range)).toContain('direct=mfi')
+    expect(resolvePartnerMode(roundTrip(range) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
+  })
+
+  it('keeps balance by partner, and with it MFI Only, when its percent is past 100', () => {
+    // The address writes the percent the filter applies (balancerSettings: 100), which the
+    // reader accepts, where it once wrote 101 and the reader dropped the balancer.
+    const c = { loan: {}, partner: { direct: 'mfi' }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 101, allactive: 'all' } } } as unknown as Criteria
+    const back = roundTrip(c)!
+    expect(back.portfolio.pb_partner).toEqual({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 100, allactive: 'all' })
+    expect(resolvePartnerMode(back)).toBe('mfi')
   })
 
   it('writes the MFI Only a search saved before the modes implies by a filter the address cannot carry', () => {

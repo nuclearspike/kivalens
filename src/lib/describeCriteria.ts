@@ -2,6 +2,7 @@ import type { BalancerConfig, Criteria } from '../types'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { FIELD_CHOICES, SORT_OPTIONS } from './criteriaOptions'
 import { APLUS_RANGE_FIELDS, DEFAULT_FEED_NAME, RANGES_PASSING_UNRATED } from '../../server/criteriaFields.mjs'
+import { balancerSettings } from '../../server/loanFilter.mjs'
 
 /**
  * A search, in the words the criteria panel uses: one line per thing it sets.
@@ -119,18 +120,17 @@ export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'rang
 /**
  * A balancer in words, "hide those with more than 5% of my total portfolio", and how
  * many that is for the lender now once their portfolio has been read. Read the way
- * the filter reads it (resolveBalancerValues): gt is "more than", anything else
- * "less than", and a missing percent is 0.
+ * the filter reads it (balancerSettings): gt is "more than", anything else "less than",
+ * and a missing percent is 0.
  */
 function balancerRule(b: BalancerConfig, sliceBy: string, deps: DescribeDeps): string {
-  const show = b.hideshow === 'show'
-  const more = b.ltgt === 'gt'
-  // No percent, or a blank one, compares as 0 in the filter.
-  const raw = b.percent as unknown
-  const percent = raw === undefined || raw === null || raw === '' ? 0 : Number(raw)
+  const settings = balancerSettings(b)
+  const show = settings.hideshow === 'show'
+  const more = settings.ltgt === 'gt'
+  const percent = settings.percent
   // More than 0% is any at all, the rule both built-in portfolio searches use: "already in my portfolio".
   const any = more && percent === 0
-  const params = { percent: String(percent), scope: deps.t(b.allactive === 'active' ? 'balancer_scope_active' : 'balancer_scope_all') }
+  const params = { percent: String(percent), scope: deps.t(settings.allactive === 'active' ? 'balancer_scope_active' : 'balancer_scope_all') }
   const rule = any
     ? deps.t(show ? 'balancer_rule_show_any' : 'balancer_rule_hide_any', params)
     : show

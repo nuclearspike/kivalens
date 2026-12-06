@@ -22,9 +22,9 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
-import { BALANCER_SETTINGS, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
+import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
@@ -634,17 +634,13 @@ const BALANCER_DEFAULTS: BalancerConfig = { enabled: false, hideshow: 'hide', lt
 
 /**
  * A balancer's settings as its row shows them. One that is on shows what the filter
- * applies: a setting it lacks reads as the filter reads it (BALANCER_SETTINGS' absent,
- * so a missing percent is 0, not the 10 a new balancer starts at). One that is off shows
- * the settings switching it on would store.
+ * applies (balancerSettings: a missing percent is 0, not the 10 a new balancer starts
+ * at, and an odd scope is the whole portfolio). One that is off shows the settings
+ * switching it on would store.
  */
 function balancerAsShown(value: BalancerConfig | undefined): BalancerConfig {
   if (!value?.enabled) return { ...BALANCER_DEFAULTS, ...value }
-  const shown: Record<string, unknown> = { ...value }
-  for (const s of BALANCER_SETTINGS) {
-    if (shown[s.key] === undefined || shown[s.key] === null || shown[s.key] === '') shown[s.key] = s.absent
-  }
-  return shown as unknown as BalancerConfig
+  return { ...value, ...balancerSettings(value) }
 }
 
 function BalancingRow({

@@ -114,7 +114,7 @@ export interface BalancerSlice {
 export declare const BALANCER_SLICES: readonly string[]
 /** A balancer's show/hide list from the lender's distribution: gt keeps slices above the percent, lt below; partner ids are numbers. */
 export declare function resolveBalancerValues(
-  config: { ltgt?: string; percent?: number },
+  config: { ltgt?: unknown; percent?: unknown },
   slices: readonly BalancerSlice[],
   sliceBy: string,
 ): Array<string | number>
@@ -131,11 +131,17 @@ export declare function portfolioBalancer<T extends { enabled?: boolean; allacti
 /** A balancer's settings with no list. */
 type WithoutList<B> = B extends object ? Omit<B, 'values'> : B
 /** A portfolio group whose balancers carry no list. */
-type PortfolioWithoutLists<P> = P extends object ? { [K in keyof P]: K extends `pb_${string}` ? WithoutList<P[K]> : P[K] } : P
+type PortfolioWithoutLists<P> = P extends object
+  ? { [K in keyof P]: K extends `pb_${string}` ? WithoutList<P[K]> : string extends K ? WithoutList<P[K]> : P[K] }
+  : P
 /** Criteria whose balancers carry no list. */
 export type WithoutBalancerLists<T> = T extends object ? { [K in keyof T]: K extends 'portfolio' ? PortfolioWithoutLists<T[K]> : T[K] } : T
 /** The same criteria with no balancer list in them; the criteria given when there is none to drop. */
 export declare function withoutBalancerLists<T>(criteria: T): WithoutBalancerLists<T>
+/** A balancer's settings as the filter applies them: an odd or missing one reads as BALANCER_SETTINGS' absent, a percent clamped to 0..100. */
+export declare function balancerSettings(
+  config: { hideshow?: unknown; ltgt?: unknown; percent?: unknown; allactive?: unknown } | null | undefined,
+): { hideshow: 'hide' | 'show'; ltgt: 'lt' | 'gt'; percent: number; allactive: 'all' | 'active' }
 /** The part of the lender's portfolio a balancer weighs: 'active', else 'all' (missing, blank or unknown included). */
 export declare function balancerScope(config: { allactive?: unknown } | null | undefined): 'all' | 'active'
 /** The balancers the search applies, as [slice, all-or-active] pairs (balance by partner only in MFI Only). */
