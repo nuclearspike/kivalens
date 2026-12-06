@@ -2,7 +2,8 @@
  * Browser errors go back to the collector instead of ending in the console, where
  * nobody sees them (Paul's standing rule: a failure in the browser is logged on
  * the server). Installed first thing at startup (early.ts), so an error during load is
- * kept, and a problem reported before it listened (reportProblem) is handed over then.
+ * kept. A failure the page handled itself (reportProblem) is handed over as a message,
+ * those reported before it listened included.
  *
  * One entry per distinct message, with a count: a broken render loop is one line
  * that says 400, not 400 lines. The first new message is sent a few seconds later
@@ -12,7 +13,7 @@
 
 import type { ReportedError } from './payload'
 import { scrubAddresses, scrubMessage, scrubStack } from './scrub'
-import { replayProblemsReportedBeforeListening } from '../reportProblem'
+import { isReportedProblem, sendProblemsTo } from '../reportProblem'
 
 export type { ReportedError }
 
@@ -95,6 +96,8 @@ export function installErrorReporting(opts: {
   }
   const onError = (ev: ErrorEvent) => {
     try {
+      // A problem the page handled is kept from sendProblemsTo, below; its event is the console's.
+      if (isReportedProblem(ev.error)) return
       const err = ev.error as { stack?: unknown } | undefined
       if (recordError({ message: ev.message, stack: err?.stack, source: ev.filename, line: ev.lineno, col: ev.colno }, opts.route(), location.origin)) schedule()
     } catch {
@@ -112,13 +115,13 @@ export function installErrorReporting(opts: {
   }
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
-  // A problem reported before this listened (reportProblem) is reported again now, through
-  // the same reportError call, so it arrives as the error event a live report makes; where
-  // the browser has no reportError it is kept here directly.
-  replayProblemsReportedBeforeListening((message) => {
+  // Problems the page handled, those reported before this listened first: the message alone
+  // (no script or line), so one problem is one row in every browser.
+  const stopProblems = sendProblemsTo((message) => {
     if (recordError({ message }, opts.route(), location.origin)) schedule()
   })
   return () => {
+    stopProblems()
     removeEventListener('error', onError)
     removeEventListener('unhandledrejection', onRejection)
     if (timer !== null) clearTimeout(timer)

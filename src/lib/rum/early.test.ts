@@ -16,7 +16,9 @@ const originalReportError = (globalThis as { reportError?: unknown }).reportErro
 /**
  * reportError as Chromium dispatches it: an error event whose message is "Uncaught Error:
  * <message>" and whose script is the one the Error was made in (analysis/2026-10-16_guardrails/
- * reporterror-check.md). The script stands in as the line of the stack that made it.
+ * reporterror-check.md). The script stands in as the line of the stack that made it. The
+ * collector keeps a handled problem from its message, not from this event, so it is one row
+ * in every browser.
  */
 function chromiumReportError() {
   ;(globalThis as { reportError?: unknown }).reportError = (e: Error) => {
@@ -59,28 +61,45 @@ describe('error reporting at page load', () => {
     await import('./early')
     const { takeErrors } = await import('./errors')
 
-    expect(takeErrors().map((e) => e.message)).toEqual([expect.stringMatching(/^Uncaught Error: Dropping stored balancer lists failed: QuotaExceededError/)])
+    expect(takeErrors().map((e) => e.message)).toEqual(['Dropping stored balancer lists failed: QuotaExceededError'])
   })
 
-  it('counts a problem reported before it starts and again after it in one row', async () => {
-    // A held report is sent again through the same reportError call a live one uses, so the
-    // browser builds the same error event (message, script, line) and the collector keeps
-    // one row with a count, not one row per path.
-    chromiumReportError()
+  async function heldThenLive(message: string) {
     vi.resetModules()
     vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
     const { reportProblem } = await import('../reportProblem')
     const unheard = (e: Event) => e.preventDefault()
     addEventListener('error', unheard)
-    reportProblem('Dropping stored balancer lists failed: QuotaExceededError')
+    reportProblem(message)
     removeEventListener('error', unheard)
     await import('./early')
-    reportProblem('Dropping stored balancer lists failed: QuotaExceededError')
-    const { takeErrors } = await import('./errors')
-    expect(takeErrors()).toEqual([expect.objectContaining({ message: 'Uncaught Error: Dropping stored balancer lists failed: QuotaExceededError', count: 2 })])
+    reportProblem(message)
+    return (await import('./errors')).takeErrors()
+  }
+
+  it('counts a problem reported before it starts and again after it in one row', async () => {
+    chromiumReportError()
+    const rows = await heldThenLive('Dropping stored balancer lists failed: QuotaExceededError')
+    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: undefined, line: undefined })])
   })
 
-  it('keeps a problem reported after it starts once, from its error event', async () => {
+  it('makes the same row in a browser without reportError, so one problem is one row in every browser', async () => {
+    // Codex rounds 7 and 8: the held reports made one row there and Chromium's events another.
+    delete (globalThis as { reportError?: unknown }).reportError
+    const rows = await heldThenLive('Dropping stored balancer lists failed: QuotaExceededError')
+    expect(rows).toEqual([expect.objectContaining({ message: 'Dropping stored balancer lists failed: QuotaExceededError', count: 2, source: undefined, line: undefined })])
+  })
+
+  it('still keeps an error the page did not handle from its event, with its script and line', async () => {
+    vi.resetModules()
+    vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
+    await import('./early')
+    const { takeErrors } = await import('./errors')
+    dispatchEvent(new ErrorEvent('error', { error: new TypeError('x is undefined'), message: 'Uncaught TypeError: x is undefined', filename: 'https://www.kivalens.org/assets/index.js', lineno: 7 }))
+    expect(takeErrors()).toEqual([expect.objectContaining({ message: 'Uncaught TypeError: x is undefined', line: 7, count: 1 })])
+  })
+
+  it('keeps a problem reported after it starts once, though its error event reaches the collector too', async () => {
     chromiumReportError()
     vi.resetModules()
     vi.doMock('./config', async (load) => ({ ...(await load<typeof import('./config')>()), shouldMeasure: () => true }))
@@ -88,6 +107,6 @@ describe('error reporting at page load', () => {
     const { reportProblem } = await import('../reportProblem')
     const { takeErrors } = await import('./errors')
     reportProblem('Reading portfolio figures from Kiva failed: HTTP 502')
-    expect(takeErrors()).toEqual([expect.objectContaining({ message: 'Uncaught Error: Reading portfolio figures from Kiva failed: HTTP 502', count: 1 })])
+    expect(takeErrors()).toEqual([expect.objectContaining({ message: 'Reading portfolio figures from Kiva failed: HTTP 502', count: 1 })])
   })
 })

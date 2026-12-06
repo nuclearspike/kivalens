@@ -1,7 +1,9 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { limitToCount, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault } from '../../server/criteriaFields.mjs'
+import { activeFilterIds, limitToCount, listModeOf, rangeBound as bound, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
+
+export { listModeOf }
 import { PARTNER_SLIDERS } from './sliderConfig'
 
 // `limit_by`'s VALUE ('Partner' / 'Country' / 'Sector' / 'Activity') is persisted
@@ -50,27 +52,7 @@ function modifierOf(field: string, raw: unknown, count: number): 'all' | 'none' 
   return m === 'all' && count > 1 ? 'all' : undefined
 }
 
-/**
- * A list's mode as the filter reads it (addAnyAllNoneTester): no mode of its own (or
- * any other empty value) is the default, and otherwise only these three words; with
- * anything else, a list or a number included, the filter applies nothing (null).
- */
-export function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null {
-  if (!raw) return listModeDefault(field)
-  return raw === 'any' || raw === 'all' || raw === 'none' ? raw : null
-}
-
-/** A list's values as the filter reads them: text, or a list of them, with something in it. */
-const listHasValues = (v: unknown) => (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0)
-
 const listCount = (v: unknown) => (Array.isArray(v) ? v.length : String(v ?? '').split(',').filter((p) => p.trim()).length)
-
-/** A range bound as the filter reads it; an absent or empty one leaves that end open. */
-function bound(v: unknown): number | null {
-  if (v === undefined || v === null || v === '') return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
-}
 
 // Values are catalog keys (src/i18n/locales/en.ts), rendered via t(label).
 // Every field of the registry (server/criteriaFields.mjs) has a label here or in
@@ -126,6 +108,9 @@ function fmt(v: unknown): string {
 /** Enumerate the filters currently constraining the search, most-specific first. */
 export function activeCriteria(c: Criteria): ActiveCrit[] {
   const out: ActiveCrit[] = []
+  // Which filters are in force is the filter module's rule (activeFilterIds), shared with
+  // the assistant; this adds how each is shown and removed.
+  const on = new Set(activeFilterIds(c))
   const loan = c.loan || {}
   const partner = c.partner || {}
   const portfolio = c.portfolio || {}
@@ -133,7 +118,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // loan multi-selects
   for (const [k, label] of Object.entries(LOAN_MULTI)) {
     const v = loan[k]
-    if (listHasValues(v) && listModeOf(k, loan[`${k}_all_any_none`]) !== null) {
+    if (on.has(`loan.${k}`)) {
       out.push({
         id: `loan.${k}`,
         label,
@@ -153,7 +138,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   for (const base of LOAN_RANGE_FIELDS) {
     const min = bound(loan[`${base}_min`])
     const max = bound(loan[`${base}_max`])
-    if (min != null || max != null) {
+    if (on.has(`loan.${base}`)) {
       out.push({
         id: `loan.${base}`,
         label: LOAN_RANGE[base] ?? base,
@@ -172,13 +157,13 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // loan singles + free text
   for (const [k, label] of Object.entries(LOAN_SINGLE)) {
     const v = loan[k]
-    if (v != null && v !== '') {
+    if (on.has(`loan.${k}`)) {
       out.push({ id: `loan.${k}`, label, value: fmt(v), without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
     }
   }
   for (const k of ['name', 'use']) {
     const v = loan[k]
-    if (typeof v === 'string' && v.trim()) {
+    if (typeof v === 'string' && on.has(`loan.${k}`)) {
       out.push({ id: `loan.${k}`, label: k === 'name' ? 'name' : 'use_description_2', value: v, without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
     }
   }
@@ -188,7 +173,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to as { enabled?: boolean; count?: number; limit_by?: string } | undefined
   const limitBy = lt?.limit_by ?? 'Partner'
-  if (lt && lt.enabled && LIMIT_BY_VALUES.includes(limitBy)) {
+  if (lt && on.has('loan.limit_to')) {
     out.push({
       id: 'loan.limit_to',
       label: 'limit_count_per_group',
@@ -201,9 +186,8 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // A cap on the number of results: KivaLens sets it for its own searches, so a lender's
   // search has one only when it was imported with one. The filter keeps that many.
   // A whole number of at least 1, as the filter reads it; anything else caps nothing.
-  const limitResults = Number(loan.limit_results)
-  if (loan.limit_results != null && loan.limit_results !== '' && Number.isFinite(limitResults) && limitResults >= 1) {
-    const count = Math.floor(limitResults)
+  if (on.has('loan.limit_results')) {
+    const count = Math.floor(Number(loan.limit_results))
     out.push({
       id: 'loan.limit_results',
       label: count === 1 ? 'first_count_results_one' : 'first_count_results',
@@ -217,7 +201,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // removing either means going back to Both — not deleting the value, which on a
   // search saved before the modes existed would resolve straight back to MFI Only.
   const mode = resolvePartnerMode(c)
-  if (mode !== 'both') {
+  if (on.has('partner.direct')) {
     out.push({
       id: 'partner.direct',
       label: 'mfi_direct',
@@ -229,29 +213,22 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
       },
     })
   }
-  // Partner criteria apply only in MFI Only. In Both and Direct Only they are kept
-  // but change nothing, so offering to remove one would promise results it cannot give.
+  // Partner criteria apply only in MFI Only (activeFilterIds leaves them out elsewhere). In
+  // Both and Direct Only they are kept but change nothing, so offering to remove one would
+  // promise results it cannot give; balance by partner, below, follows the same rule.
   const partnerApplies = mode === 'mfi'
 
   // partner fields
   for (const [k, label] of Object.entries(PARTNER_FIELD)) {
-    if (!partnerApplies) break
     const v = partner[k]
-    // A list (partners, regions, social performance, religion) filters only with values
-    // the filter reads and a mode it knows; social performance is read from text only.
-    const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
-    const applies = !isList
-      ? v != null && v !== ''
-      : (k === 'social_performance' ? typeof v === 'string' && v.trim() !== '' : listHasValues(v)) &&
-        listModeOf(k, partner[`${k}_all_any_none`]) !== null
-    if (applies) {
+    if (on.has(`partner.${k}`)) {
       out.push({ id: `partner.${k}`, label, value: fmt(v), modifier: modifierOf(k, partner[`${k}_all_any_none`], listCount(v)), without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n } })
     }
   }
   // The countries a partner works in: the Partners page's filter, which reaches a
   // search only in an imported one. The filter applies it in MFI Only, like the rest.
   const partnerCountries = partner.country_code
-  if (partnerApplies && typeof partnerCountries === 'string' && partnerCountries.trim()) {
+  if (typeof partnerCountries === 'string' && on.has('partner.country_code')) {
     out.push({
       id: 'partner.country_code',
       // Not "Country", which is the borrower's: this is where the partner works.
@@ -264,12 +241,10 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
 
   // partner ranges: the ones the filter applies, labelled as their sliders are.
   // An inert field (INERT_FIELDS) is carried but filters nothing, so it is not listed.
-  for (const base of partnerApplies ? PARTNER_RANGE_FIELDS : []) {
-    if (INERT_FIELDS.includes(base)) continue
+  for (const base of PARTNER_RANGE_FIELDS) {
+    if (!on.has(`partner.${base}`)) continue
     const min = bound(partner[`${base}_min`])
     const max = bound(partner[`${base}_max`])
-    // Match the loan-range guard: a present-but-empty bound is not a filter.
-    if (min == null && max == null) continue
     out.push({ id: `partner.${base}`, label: PARTNER_SLIDERS[base]?.label ?? base, value: `${min ?? '–'} – ${max ?? '–'}`, range: { min, max }, without: (cc) => { const n = clone(cc); delete n.partner[`${base}_min`]; delete n.partner[`${base}_max`]; return n } })
   }
 

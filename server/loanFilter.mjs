@@ -12,7 +12,9 @@
  * when absent; dateMs() handles Date | string | number.
  */
 
-import { APLUS_RANGE_FIELDS, BALANCER_SETTINGS, listModeDefault } from './criteriaFields.mjs'
+import {
+  APLUS_RANGE_FIELDS, BALANCER_SETTINGS, FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault,
+} from './criteriaFields.mjs'
 
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
@@ -609,6 +611,82 @@ export function resolvePartnerMode(c) {
   const stored = c?.partner?.direct
   if (PARTNER_MODES.has(stored)) return stored
   return partnerCriteriaSet(c) || balancesByPartner(c) ? 'mfi' : 'both'
+}
+
+/**
+ * A list's mode as the filter reads it (addAnyAllNoneTester): no mode of its own (or any
+ * other empty value) is the default, and otherwise only these three words; with anything
+ * else, a list or a number included, the filter applies nothing (null).
+ */
+export function listModeOf(field, raw) {
+  if (!raw) return listModeDefault(field)
+  return raw === 'any' || raw === 'all' || raw === 'none' ? raw : null
+}
+
+/** A list's values as the filter reads them: text, or a list of them, with something in it. */
+export function listHasValues(v) {
+  return (typeof v === 'string' && v.trim() !== '') || (Array.isArray(v) && v.length > 0)
+}
+
+/** A range bound as the filter reads it; an absent, empty or unreadable one leaves that end open. */
+export function rangeBound(v) {
+  if (v === undefined || v === null || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+const LOAN_LISTS = ['sector', 'activity', 'country_code', 'themes', 'tags']
+const LOAN_SINGLES = ['bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability']
+const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 'charges_fees_and_interest']
+
+/**
+ * The loan and partner filters that constrain this search, by id ('loan.sector',
+ * 'loan.loan_amount' for a range, 'partner.direct' for MFI Only or Direct Only): each one
+ * the filter applies, and nothing it carries without applying. The page lists these as
+ * the filters the lender can remove (activeCriteria in src/lib/criteriaActive.ts, which
+ * adds the portfolio filters), and the assistant names those an edit turned off
+ * (aiChat.mjs), so the two cannot disagree on what is in force.
+ */
+export function activeFilterIds(c) {
+  const loan = c?.loan ?? {}
+  const partner = c?.partner ?? {}
+  const out = []
+  for (const k of LOAN_LISTS) {
+    if (listHasValues(loan[k]) && listModeOf(k, loan[`${k}_all_any_none`]) !== null) out.push(`loan.${k}`)
+  }
+  for (const base of LOAN_RANGE_FIELDS) {
+    if (rangeBound(loan[`${base}_min`]) != null || rangeBound(loan[`${base}_max`]) != null) out.push(`loan.${base}`)
+  }
+  for (const k of LOAN_SINGLES) if (loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
+  for (const k of ['name', 'use']) if (typeof loan[k] === 'string' && loan[k].trim()) out.push(`loan.${k}`)
+  // Unset, the group is Partner, as the panel shows it; a group the filter does not know limits nothing.
+  const lt = loan.limit_to
+  if (lt && lt.enabled && LIMIT_BY_VALUES.includes(lt.limit_by ?? 'Partner')) out.push('loan.limit_to')
+  // A whole number of at least 1, as the filter reads it; anything else caps nothing.
+  const limitResults = Number(loan.limit_results)
+  if (loan.limit_results != null && loan.limit_results !== '' && Number.isFinite(limitResults) && limitResults >= 1) out.push('loan.limit_results')
+  // Both is no filter at all; MFI Only and Direct Only are.
+  const mode = resolvePartnerMode(c)
+  if (mode !== 'both') out.push('partner.direct')
+  // Partner criteria apply only in MFI Only; in Both and Direct Only they are kept but change nothing.
+  if (mode !== 'mfi') return out
+  for (const k of PARTNER_FIELDS) {
+    const v = partner[k]
+    // A list filters only with values the filter reads and a mode it knows; social performance is read from text only.
+    const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
+    const applies = !isList
+      ? v != null && v !== ''
+      : (k === 'social_performance' ? typeof v === 'string' && v.trim() !== '' : listHasValues(v)) &&
+        listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    if (applies) out.push(`partner.${k}`)
+  }
+  // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.
+  if (typeof partner.country_code === 'string' && partner.country_code.trim()) out.push('partner.country_code')
+  for (const base of PARTNER_RANGE_FIELDS) {
+    if (INERT_FIELDS.includes(base)) continue
+    if (rangeBound(partner[`${base}_min`]) != null || rangeBound(partner[`${base}_max`]) != null) out.push(`partner.${base}`)
+  }
+  return out
 }
 
 /** The same criteria with the mode written in, so lifting one criterion to measure it cannot change the mode. */

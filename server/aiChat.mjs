@@ -12,8 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
-import { INERT_FIELDS } from './criteriaFields.mjs'
+import { activeFilterIds, balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, partnerModeGaps, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
@@ -308,35 +307,20 @@ function portfolioFiltersOf(c, lenderId) {
 }
 
 /**
- * The loan and partner filters that applied before an edit and do not after it, by field
- * name. A filter applies while it is set (not blank, not an empty list, not disabled) and,
- * for a partner filter, while the mode is MFI Only. A filter still set does not count as
- * gone: a raised cap or a wider range is a changed setting. This is read from the fields,
- * not by counting loans: two filters that each narrow nothing alone can narrow the search
- * together, and a filter another one covers still applies. Never named: sort, the
- * `_all_any_none` companion of a list (clearing it changes how the list matches, and the
- * list still applies), fields the filter does not apply (INERT_FIELDS), the MFI/Direct mode,
- * and the portfolio filters, which have their own note (portfolioChangeNote).
+ * The loan and partner filters in force before an edit and not after it, by id
+ * ('loan.country_code', 'partner.region'; the mode as partner.direct="mfi"), read from
+ * the filter module's one rule of what is in force (activeFilterIds), the rule the page's
+ * removable filters use. A filter still in force is a changed setting, so a raised cap or a
+ * filter another covers is never called dropped, and two cleared together are both named
+ * though neither narrowed the search alone, which counting loans would miss. Sort, a list's
+ * match mode, the inert fields and blank values are not filters in force; the portfolio
+ * filters have their own note (portfolioChangeNote).
  */
-function isOff(value) {
-  if (value === undefined || value === null || value === '') return true
-  if (Array.isArray(value)) return value.length === 0
-  if (typeof value === 'object' && 'enabled' in value) return !value.enabled
-  return false
-}
-
-const NEVER_NAMED = new Set(['sort', 'direct', ...INERT_FIELDS.flatMap((f) => [`${f}_min`, `${f}_max`])])
-
 function filtersNoLongerApplied(before, after) {
-  const applies = (c, sec, k) => !isOff(c?.[sec]?.[k]) && (sec === 'loan' || resolvePartnerMode(c) === 'mfi')
-  const out = []
-  for (const sec of ['loan', 'partner']) {
-    for (const k of Object.keys(before?.[sec] ?? {})) {
-      if (NEVER_NAMED.has(k) || k.endsWith('_all_any_none')) continue
-      if (applies(before, sec, k) && !applies(after, sec, k)) out.push(k)
-    }
-  }
-  return out
+  const still = new Set(activeFilterIds(after))
+  return activeFilterIds(before)
+    .filter((id) => !still.has(id))
+    .map((id) => (id === 'partner.direct' ? `partner.direct="${resolvePartnerMode(before)}"` : id))
 }
 
 /**
@@ -924,6 +908,15 @@ async function execTool(name, args, sctx, sse) {
           note += goneNote || ' Every filter still applies: a changed setting lets more loans through.'
         } else {
           note += goneNote
+        }
+        // MFI Only takes out the Direct loans that match the rest of the search, not every
+        // Direct loan loaded: a search for one country may have none.
+        if (resolvePartnerMode(base) !== 'mfi' && resolvePartnerMode(criteria) === 'mfi') {
+          const n = partnerModeGaps(criteria, loanCtx(state)).directNotShown
+          note += n === 0
+            ? ' MFI Only took no loan out: no Direct loan matches the rest of the search, so do not say any dropped out.'
+            : ` MFI Only took out ${gated ? 'up to ' : ''}${n} Direct loan${n === 1 ? '' : 's'} matching the rest of the search:` +
+              ' say that number when you tell the user the search shows MFI loans only.'
         }
       }
       note += portfolioChangeNote(base, criteria, lenderId, count)
@@ -1592,7 +1585,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     'COUNTS / "Showing X of Y": Y is every loaded fundraising loan; X is those matching the CURRENT criteria.' +
       (extra.total ? ` Right now the user sees ${extra.shown} of ${extra.total}.` : ''),
     loansFilterable(state)
-      ? `MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). There are currently ${directCount} Direct loans and ${mfiCount} MFI loans loaded. PARTNER CRITERIA (star rating, region, religion, social performance, specific partners, charges interest, the other partner sliders, balance-by-partner) describe a loan's FIELD PARTNER, and a Direct loan has none, so they apply ONLY in "mfi". In "both" and "direct" they stay on screen, greyed and not applied, and values the user kept that way are theirs: leave them as they are and never switch the mode because of them. So whenever you set a NEW partner criterion, also set partner.direct="mfi" — the server does this for you if you forget, but say so to the user: their search now shows MFI loans only, and ${directCount} Direct loans drop out. A search saved before these modes existed has no value: with any partner criterion it is read as "mfi", otherwise as "both". When the user asks why the shown count is below the total, the count bar under the results already says it — Direct loans not shown under MFI Only, MFI loans not shown under Direct Only, and loans they already lent to hidden by the exclude-funded filter — plus any criteria they set; never invent a generic reason, and use analyze_loans for the numbers, said the way its note says (exact, or "up to N").`
+      ? `MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). There are currently ${directCount} Direct loans and ${mfiCount} MFI loans loaded. PARTNER CRITERIA (star rating, region, religion, social performance, specific partners, charges interest, the other partner sliders, balance-by-partner) describe a loan's FIELD PARTNER, and a Direct loan has none, so they apply ONLY in "mfi". In "both" and "direct" they stay on screen, greyed and not applied, and values the user kept that way are theirs: leave them as they are and never switch the mode because of them. So whenever you set a NEW partner criterion, also set partner.direct="mfi" — the server does this for you if you forget, but say so to the user: their search now shows MFI loans only, and how many Direct loans that took out of their results, as the set_criteria note counts it, never the ${directCount} Direct loans loaded in all. A search saved before these modes existed has no value: with any partner criterion it is read as "mfi", otherwise as "both". When the user asks why the shown count is below the total, the count bar under the results already says it — Direct loans not shown under MFI Only, MFI loans not shown under Direct Only, and loans they already lent to hidden by the exclude-funded filter — plus any criteria they set; never invent a generic reason, and use analyze_loans for the numbers, said the way its note says (exact, or "up to N").`
       : 'MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). Partner criteria describe a loan\'s field partner and apply ONLY in "mfi"; values the user kept greyed in "both" or "direct" are theirs, so leave them as they are and never switch the mode because of them; whenever you set a new one, also set partner.direct="mfi" and tell the user their search now shows MFI loans only. Loan data is still loading, so per-mode counts are NOT available yet — never state Direct/MFI counts until a tool returns them.',
     'BUG REPORTS (a QUIET, reactive capability — NEVER advertise, offer, or bring it up on your own): engage this ONLY when the USER initiates — they say something is broken / not working / wrong / "there is a bug" / an error, OR they explicitly ask (e.g. "can I file a bug report?" — answer yes, happily). Do NOT proactively suggest filing a bug report, and do not mention that this capability exists otherwise. When they DO raise an issue: assume they mean KivaLens (this tool), NOT Kiva.org; briefly gather what they did, what they expected, and what actually happened (plus the page or loan involved). Then CALL report_bug with what you have (summary at minimum) — that call is what actually flags it for the maintainer, so a report you only reply to in prose is a report that gets lost. Do not interrogate them for every field; one clarifying question at most, and file it even if partial. report_bug also opens the Send Feedback dialog on the page with their report already filled in. Afterwards reassure them briefly and warmly that it is recorded, and that pressing Send in that dialog lets them follow it under My Reports (and an email there gets them a reply) — never promise a fix or a timeline, never redirect them to Kiva.org support for a KivaLens problem, and never offer GitHub or email as a way to reach the maintainer: Send Feedback is the one channel.',
     'SEARCH IS LIVE — there is NO search / apply / submit / go button anywhere, and NOTHING the user has to do to make a filter take effect. The results re-filter automatically and CONTINUOUSLY, the instant any criterion changes — whether they change it on the panel or you change it with set_criteria — so the list on the left is always already showing their current matches. When they ask how to run, start, or submit the search, or what they must do to apply their criteria/filters, the answer is NOTHING: say that plainly first, tell them the results on the left already reflect every filter they have set (quote the current match count from CONTEXT when it is present), and if it would help them spot where, call point_at {target:"results"} with a short callout, then offer to refine. NEVER describe an apply step, NEVER tell them to click or press anything to run a search, and NEVER offer to "apply" or "run" criteria that are already set — that offer is a no-op that teaches a step which does not exist. (set_criteria CHANGES filters; it is not an apply step.)',

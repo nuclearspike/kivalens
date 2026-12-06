@@ -218,7 +218,7 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.countBefore).toBe(2)
     expect(result.count).toBe(3)
     expect(result.note).toMatch(/the loan and partner filters now let MORE loans through: 2 -> 3, counted before the portfolio filters/)
-    expect(result.note).toMatch(/It stopped applying sector .*: unless the user asked for that, say so and offer to put it back/)
+    expect(result.note).toMatch(/It stopped applying loan\.sector .*: unless the user asked for that, say so and offer to put it back/)
     expect(result.note).not.toMatch(/BROADER|result set grew/)
   })
 
@@ -271,7 +271,7 @@ describe('the assistant never carries a balancer list', () => {
     const { result, applied } = await tool('set_criteria', { criteria: { partner: { direct: 'both' } } }, lender)
     expect(applied?.partner.region).toBe('af')
     expect([result.countBefore, result.count]).toEqual([0, 3])
-    expect(result.note).toMatch(/It stopped applying region/)
+    expect(result.note).toMatch(/It stopped applying partner\.direct="mfi", partner\.region /)
   })
 
   it('names a filter an edit dropped even when the count did not grow', async () => {
@@ -280,7 +280,7 @@ describe('the assistant never carries a balancer list', () => {
     const lender: Crit = { loan: { sector: 'Services' }, partner: { direct: 'both' }, portfolio: {} }
     const { result } = await tool('set_criteria', { criteria: { loan: {}, partner: { direct: 'direct' } }, replace: true }, lender)
     expect([result.countBefore, result.count]).toEqual([2, 1])
-    expect(result.note).toMatch(/It stopped applying sector/)
+    expect(result.note).toMatch(/It stopped applying loan\.sector /)
     expect(result.note).not.toMatch(/BROADER/)
   })
 
@@ -299,7 +299,7 @@ describe('the assistant never carries a balancer list', () => {
     // taking out either alone did not, and the note said every filter still applied.
     const lender: Crit = { loan: { country_code: 'JO', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
     const { result } = await tool('set_criteria', { criteria: { loan: { country_code: '', limit_to: { enabled: false, count: 1, limit_by: 'Sector' } } } }, lender)
-    expect(result.note).toMatch(/It stopped applying country_code, limit_to/)
+    expect(result.note).toMatch(/It stopped applying loan\.country_code, loan\.limit_to /)
     expect(result.note).not.toMatch(/Every filter still applies/)
   })
 
@@ -314,11 +314,59 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.note).not.toMatch(/stopped applying/)
   })
 
+  it('names only filters in force: not blank search text, and not a cap on results of 0', async () => {
+    // Codex round 8: whitespace-only text and limit_results 0 filter nothing, and clearing
+    // them was called dropping a filter.
+    for (const loan of [{ use: '  ' }, { limit_results: 0 }]) {
+      const lender: Crit = { loan, partner: { direct: 'both' }, portfolio: {} }
+      const { result } = await tool('set_criteria', { criteria: { loan: { country_code: 'JO' } }, replace: true }, lender)
+      expect(result.note).not.toMatch(/stopped applying/)
+    }
+  })
+
+  it('names the partner country that stopped applying, and not the borrower country that still applies', async () => {
+    // Codex round 8: "stopped applying country_code" could not say which of the two it was.
+    const lender: Crit = { loan: { country_code: 'JO' }, partner: { direct: 'mfi', country_code: 'JO' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { partner: { direct: 'both' } } }, lender)
+    expect(result.note).toMatch(/It stopped applying partner\.direct="mfi", partner\.country_code /)
+    expect(result.note).not.toMatch(/loan\.country_code/)
+  })
+
+  it('names MFI Only when an edit leaves it, though a filter was added', async () => {
+    // Codex round 8: adding Jordan while going from MFI Only to Both let a Direct loan in, and
+    // the note said every filter still applied.
+    const lender: Crit = { loan: {}, partner: { direct: 'mfi' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { country_code: 'JO' }, partner: { direct: 'both' } } }, lender)
+    expect([result.countBefore, result.count]).toEqual([2, 3])
+    expect(result.note).toMatch(/It stopped applying partner\.direct="mfi" /)
+    expect(result.note).not.toMatch(/Every filter still applies/)
+  })
+
+  it('names a cap whose group the filter does not know, since it caps nothing', async () => {
+    // Codex round 8: limit_by "Region" is accepted and the filter stops capping.
+    const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Region' } } } }, lender)
+    expect([result.countBefore, result.count]).toEqual([2, 3])
+    expect(result.note).toMatch(/It stopped applying loan\.limit_to /)
+  })
+
+  it('counts the Direct loans MFI Only takes out of this search, not every Direct loan loaded', async () => {
+    // Codex round 8: a search with no Direct loan in it was told "N Direct loans drop out".
+    const some = (await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan: {}, partner: { direct: 'both' }, portfolio: {} })).result
+    expect(some.criteria.partner.direct).toBe('mfi')
+    expect(some.note).toMatch(/MFI Only took out 1 Direct loan matching the rest of the search/)
+    const none = (await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, { loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} })).result
+    expect(none.note).toMatch(/MFI Only took no loan out: no Direct loan matches the rest of the search/)
+    const prompt = buildSystemPrompt(state, 'somelender', null)
+    expect(prompt).toMatch(/how many Direct loans that took out of their results, as the set_criteria note counts it/)
+    expect(prompt).not.toMatch(/\d+ Direct loans drop out/)
+  })
+
   it('names a cap that was turned off, though its settings are still stored', async () => {
     const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
     const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: false, count: 1, limit_by: 'Sector' } } } }, lender)
     expect([result.countBefore, result.count]).toEqual([2, 3])
-    expect(result.note).toMatch(/It stopped applying limit_to/)
+    expect(result.note).toMatch(/It stopped applying loan\.limit_to /)
     expect(result.note).not.toMatch(/Every filter still applies/)
   })
 

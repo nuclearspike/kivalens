@@ -165,6 +165,14 @@ export declare function partnerCriteriaSet(criteria: unknown): boolean
 export declare function balancesByPartner(criteria: unknown): boolean
 /** The MFI/Direct mode: the stored value, or — for a search saved before it existed — MFI when it filters on the partner, else Both. */
 export declare function resolvePartnerMode(criteria: unknown): PartnerMode
+/** A list's mode as the filter reads it: the default when unset, null for a value it does not know. */
+export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null
+/** A list's values as the filter reads them: text, or a list of them, with something in it. */
+export declare function listHasValues(v: unknown): boolean
+/** A range bound as the filter reads it; null leaves that end open. */
+export declare function rangeBound(v: unknown): number | null
+/** The loan and partner filters that constrain the search, by id ('loan.sector', 'partner.direct', …). */
+export declare function activeFilterIds(criteria: unknown): string[]
 /** Loans matching every other criterion that the mode or the already-lent filter keeps out of view. */
 export declare function partnerModeGaps(
   criteria: unknown,

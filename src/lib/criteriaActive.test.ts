@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { activeCriteria } from './criteriaActive'
+import { activeFilterIds } from '../../server/loanFilter.mjs'
 import { translate, type Locale } from '../i18n'
 import type { Criteria } from '../types'
 import en from '../i18n/locales/en'
@@ -266,5 +267,39 @@ describe('activeCriteria — MFI or Direct', () => {
     const mfi = crit({ partner: { direct: 'mfi', ...kept } })
     expect(byId(mfi, 'partner.region')).toBeDefined()
     expect(byId(mfi, 'partner.partner_risk_rating')).toBeDefined()
+  })
+})
+
+describe('the filters in force are the filter module\'s one rule (activeFilterIds)', () => {
+  // The assistant names the filters an edit turned off from activeFilterIds; the page lists
+  // the removable filters from it. A filter one of them knows and the other does not would
+  // let the two disagree on what is in force (Codex round 8, 2026-12-06).
+  const crit = (loan: Record<string, unknown>, partner: Record<string, unknown> = {}): Criteria =>
+    ({ loan, partner, portfolio: {} }) as unknown as Criteria
+  const cases: Criteria[] = [
+    crit({ sector: 'Services', country_code: 'JO', country_code_all_any_none: 'none', themes: ['Green'], tags: '' }),
+    crit({ sector: 'Services', sector_all_any_none: 'bogus' }),
+    crit({ loan_amount_min: 100, age_max: '', repaid_in_min: 'abc', still_needed_max: 0 }),
+    crit({ use: '  ', name: 'Ana', repayment_interval: 'monthly', bonus_credit_eligibility: '' }),
+    crit({ limit_to: { enabled: true, count: 2, limit_by: 'Sector' }, limit_results: 0 }),
+    crit({ limit_to: { enabled: true, count: 1, limit_by: 'Region' }, limit_results: '3' }),
+    crit({ limit_to: { enabled: false, limit_by: 'Partner' }, sort: 'newest' }),
+    crit({}, { direct: 'mfi', region: 'me', religion: 'Secular', partners: [10], social_performance: ' ', charges_fees_and_interest: 'true', country_code: 'JO', partner_risk_rating_min: 3, average_loan_size_percent_per_capita_income_min: 5 }),
+    crit({}, { direct: 'both', region: 'me', partner_risk_rating_min: 3 }),
+    crit({}, { direct: 'direct', region: 'me' }),
+    crit({}, { region: 'af' }),
+  ]
+  it.each(cases.map((c, i) => [i, c] as const))('case %i lists exactly the ids the filter module says are in force', (_i, c) => {
+    const listed = activeCriteria(c).map((a) => a.id).filter((id) => !id.startsWith('portfolio.'))
+    expect([...listed].sort()).toEqual([...activeFilterIds(c)].sort())
+  })
+
+  it('leaves out what filters nothing', () => {
+    expect(activeFilterIds(cases[3])).toEqual(['loan.repayment_interval', 'loan.name'])
+    expect(activeFilterIds(cases[4])).toEqual(['loan.limit_to'])
+    expect(activeFilterIds(cases[5])).toEqual(['loan.limit_results'])
+    expect(activeFilterIds(cases[8])).toEqual([])
+    expect(activeFilterIds(cases[9])).toEqual(['partner.direct'])
+    expect(activeFilterIds(cases[10])).toEqual(['partner.direct', 'partner.region'])
   })
 })

@@ -26,33 +26,43 @@ describe('reportProblem', () => {
 })
 
 describe('problems reported before the error collector listens', () => {
-  it('are reported again when it starts, as often as each was, at most 20 messages; afterwards none are held', async () => {
+  it('are handed to it when it starts, as often as each was, at most 20 messages; then each as it is reported', async () => {
     vi.resetModules()
     const fresh = await import('./reportProblem')
     for (let i = 0; i < 25; i++) fresh.reportProblem(`problem ${i}`)
     fresh.reportProblem('problem 0')
     fresh.reportProblem('problem 0')
-    const seen: string[] = []
-    ;(globalThis as { reportError?: (e: unknown) => void }).reportError = (e) => seen.push((e as Error).message)
-    fresh.replayProblemsReportedBeforeListening(() => {})
-    expect(seen).toHaveLength(22)
-    expect(seen.slice(0, 3)).toEqual(['problem 0', 'problem 0', 'problem 0'])
-    expect(new Set(seen).size).toBe(20)
+    const kept: string[] = []
+    const stop = fresh.sendProblemsTo((m) => kept.push(m))
+    expect(kept).toHaveLength(22)
+    expect(kept.slice(0, 3)).toEqual(['problem 0', 'problem 0', 'problem 0'])
+    expect(new Set(kept).size).toBe(20)
     fresh.reportProblem('after')
-    seen.length = 0
-    fresh.replayProblemsReportedBeforeListening(() => {})
-    expect(seen).toEqual([])
+    expect(kept.at(-1)).toBe('after')
+    stop()
+    fresh.reportProblem('once it stopped')
+    expect(kept).not.toContain('once it stopped')
   })
 
-  it('go to the collector directly in a browser without reportError, which makes no event', async () => {
-    // Codex round 6: replaying through a missing reportError dropped every held report.
+  it('reach it in a browser without reportError, held and live alike', async () => {
+    // Codex round 6: replaying through a missing reportError dropped every held report;
+    // round 8: a report made there after the collector started reached nothing.
     vi.resetModules()
     delete (globalThis as { reportError?: unknown }).reportError
     const fresh = await import('./reportProblem')
     fresh.reportProblem('Dropping stored balancer lists failed: QuotaExceededError')
     const kept: string[] = []
-    fresh.replayProblemsReportedBeforeListening((m) => kept.push(m))
-    expect(kept).toEqual(['Dropping stored balancer lists failed: QuotaExceededError'])
+    fresh.sendProblemsTo((m) => kept.push(m))
+    fresh.reportProblem('Dropping stored balancer lists failed: QuotaExceededError')
+    expect(kept).toEqual(['Dropping stored balancer lists failed: QuotaExceededError', 'Dropping stored balancer lists failed: QuotaExceededError'])
+  })
+
+  it('are told from errors the page did not handle', async () => {
+    const { ReportedProblem, isReportedProblem } = await import('./reportProblem')
+    expect(isReportedProblem(new ReportedProblem('x'))).toBe(true)
+    expect(isReportedProblem({ name: 'ReportedProblem' })).toBe(true)
+    for (const other of [new Error('x'), new TypeError('x'), null, undefined, 'ReportedProblem']) expect(isReportedProblem(other)).toBe(false)
+    expect(isReportedProblem(Object.defineProperty({}, 'name', { get: () => { throw new Error('getter broke') } }))).toBe(false)
   })
 })
 
