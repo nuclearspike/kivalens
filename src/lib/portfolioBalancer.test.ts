@@ -177,6 +177,17 @@ describe('a balancer’s settings are read one way', () => {
     expect(resolveBalancerValues({ ltgt: 'gt', percent: 'abc' }, slices, 'country')).toEqual(['Peru'])
   })
 
+  it('never throws on what an imported search holds, and a balancer whose figures are missing still applies nothing', () => {
+    // Codex round 4, 2026-12-06: the saved-search importer takes {"toString": null}, which
+    // Number() refuses; reading the scope converted the percent and threw before the filter
+    // could find the figures missing.
+    const odd = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: { toString: null }, allactive: ['all'] }
+    expect(balancerSettings(odd)).toEqual({ hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' })
+    expect(balancerSettings({ percent: Object.create(null) }).percent).toBe(0)
+    const noFigures = { ...withPortfolio, balancerSlices: () => null }
+    expect(ids({ loan: {}, partner: {}, portfolio: { pb_country: odd } }, noFigures)).toEqual([1, 2, 3, 4, 5])
+  })
+
   it('a "show" it does not know hides, as the row says', () => {
     const config = { enabled: true, hideshow: 'Show', ltgt: 'gt', percent: 0, allactive: 'all' }
     expect(ids({ loan: {}, partner: {}, portfolio: { pb_country: config } }, withPortfolio)).toEqual([3, 5])

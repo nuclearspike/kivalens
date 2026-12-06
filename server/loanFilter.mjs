@@ -327,7 +327,7 @@ export const BALANCER_SLICES = ['sector', 'activity', 'partner', 'country', 'reg
  * 0%, the whole portfolio), and a percent outside 0 to 100 as the nearer end, so a
  * search imported or stored with an odd value shows, applies and travels in an address
  * as one balancer. It does not reject an odd value, as the address reader does: a
- * stored search the lender kept still balances.
+ * stored search the lender kept still balances. It never throws, whatever a search holds.
  */
 export function balancerSettings(config) {
   const out = {}
@@ -336,7 +336,8 @@ export function balancerSettings(config) {
     if (s.values) {
       out[s.key] = s.values.includes(given) ? given : s.absent
     } else {
-      const n = given === null || given === undefined || given === '' ? NaN : Number(given)
+      // Only a number or a numeric string counts: an imported object can refuse conversion.
+      const n = typeof given === 'number' ? given : typeof given === 'string' && given.trim() !== '' ? Number(given) : NaN
       out[s.key] = Number.isFinite(n) ? Math.min(s.number.max, Math.max(s.number.min, n)) : s.absent
     }
   }

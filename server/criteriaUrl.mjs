@@ -72,7 +72,9 @@ function writeRange(params, name, group) {
 }
 
 function writeBalancer(params, name, value) {
-  if (!value || value.enabled !== true) return
+  // On as the filter, the row and the summary read it (any true value), so a balancer
+  // imported with enabled "true" travels with the search it applies to.
+  if (!value?.enabled) return
   // Each setting as the filter applies it (balancerSettings), so a stored balancer with a
   // missing or odd setting travels as the balancer the lender sees, and the reader, which
   // drops a balancer with a setting it does not know, keeps it.

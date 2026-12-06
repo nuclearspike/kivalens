@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 // means "apply partner filters", which needs MFI Only. Otherwise a plain question
 // ("break down my search") or a loan-only edit switched the lender to MFI Only and
 // every Direct loan quietly left their results.
-import { execTool, validateCriteria } from '../../server/aiChat.mjs'
+import { buildSystemPrompt, execTool, validateCriteria } from '../../server/aiChat.mjs'
 
 const mkLoan = (o: Record<string, unknown>) => ({
   status: 'fundraising',
@@ -219,6 +219,26 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.count).toBe(3)
     expect(result.note).toMatch(/the loan and partner filters now let MORE loans through: 2 -> 3, counted before the portfolio filters/)
     expect(result.note).not.toMatch(/BROADER|result set grew/)
+  })
+
+  it('the standing instructions let the assistant say "up to N", and never call those loans the results', () => {
+    // Codex round 4, 2026-12-06: the tool note said "up to 3" while the system prompt still
+    // told the model to quote the returned count exactly and that matching loans are the results.
+    const prompt = buildSystemPrompt(state, 'somelender', null)
+    expect(prompt).toMatch(/said as "up to N" when the result's note says so/)
+    expect(prompt).toMatch(/when the set_criteria note says "up to N", the portfolio filters .* decide how many of those show, possibly none/)
+    expect(prompt).not.toMatch(/quote the resulting count as approximate/)
+  })
+
+  it('a raised cap grows the count without claiming a filter was dropped', async () => {
+    // Codex round 4: raising "one per sector" to two triggered "name the filter that is now
+    // missing" with every filter still there.
+    const lender: Crit = { loan: { limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } } }, lender)
+    expect(result.count).toBeGreaterThan(result.countBefore)
+    expect(result.note).toMatch(/BROADER, not narrower/)
+    expect(result.note).toMatch(/If the user asked to add or tighten a filter, one of their existing filters was dropped/)
+    expect(result.note).not.toMatch(/name the filter that is now missing/)
   })
 
   it('a loan-only edit hands the balancer back on and without its list, and counts every loan it applies to', async () => {

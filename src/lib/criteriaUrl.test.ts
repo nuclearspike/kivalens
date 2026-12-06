@@ -311,6 +311,11 @@ describe('an address means the search it was written from', () => {
     expect(roundTrip(c)?.portfolio.pb_country).toEqual({ enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 100, allactive: 'all' })
   })
 
+  it('writes a balancer imported as enabled "true", which the filter applies', () => {
+    const c = { loan: {}, partner: {}, portfolio: { pb_country: { enabled: 'true', hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } } } as unknown as Criteria
+    expect(criteriaToSearch(c)).toBe('?pb_country=hide:gt:0:all')
+  })
+
   it('writes a limit per group as the count the filter keeps', () => {
     for (const [count, written] of [[0, 1], [-1, 1], ['abc', 1], [2.5, 2], [3, 3]] as const) {
       const c = { loan: { limit_to: { enabled: true, count, limit_by: 'Country' } }, partner: {}, portfolio: {} } as unknown as Criteria
