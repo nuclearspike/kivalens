@@ -350,11 +350,11 @@ describe('the assistant never carries a balancer list', () => {
     expect(result.note).toMatch(/It stopped applying loan\.limit_to /)
   })
 
-  it('gives no number of Direct loans MFI Only takes out, and points to the count bar, which counts them', async () => {
+  it('says MFI Only takes Direct loans out, with no number and no count to look at', async () => {
     // Codex rounds 8-11: every number the server gave could disagree with the browser's list. Its
     // copy of the catalog can be older or newer, it cannot apply the lender's portfolio filters,
-    // and a cap picks among the loans it has. The browser's count bar counts the Direct loans
-    // MFI Only leaves out from the list it shows.
+    // and a cap picks among the loans it has. Codex round 12: the count bar is no stand-in, since
+    // it counts matches before a cap and is hidden when no loan matches.
     const capByCountry = { enabled: true, count: 1, limit_by: 'Country' }
     const searches: Array<[Crit, Record<string, unknown>, string | null]> = [
       [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
@@ -365,16 +365,21 @@ describe('the assistant never carries a balancer list', () => {
       [{ loan: { limit_to: capByCountry }, partner: { direct: 'both' }, portfolio: { exclude_portfolio_loans: 'true' } }, { partner: { region: 'me' } }, 'somelender'],
       // A portfolio filter that starts with the edit did not shape the list the lender saw.
       [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' }, portfolio: { exclude_portfolio_loans: 'true' } }, 'somelender'],
+      // No loan matches, so the page shows no count bar at all.
+      [{ loan: { sector: 'Nothing Has This' }, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
     ]
     for (const [lender, edit, lenderId] of searches) {
       const { result } = await tool('set_criteria', { criteria: edit }, lender, lenderId)
       expect(result.criteria.partner.direct).toBe('mfi')
-      expect(result.note).toMatch(/Give no number of Direct loans taken out: the count bar under the results shows how many Direct loans MFI Only leaves out/)
+      expect(result.note).toMatch(/The search shows MFI loans only from here, so Direct loans are not in the results\. Give no number of Direct loans taken out and point the user to no count of them/)
+      expect(result.note).not.toMatch(/shows how many Direct loans|point the user there/)
       expect(result.note).not.toMatch(/took no loan out|took out the \d|\d+ Direct loans? (taken|the list)|decide which loans the lender saw/)
     }
+    const { result: none } = await tool('set_criteria', { criteria: searches[7][1] }, searches[7][0], searches[7][2])
+    expect(none.count).toBe(0)
     const prompt = buildSystemPrompt(state, 'somelender', null)
-    expect(prompt).toMatch(/the count bar under the results shows how many Direct loans that leaves out\. Never give a number of Direct loans taken out yourself/)
-    expect(prompt).not.toMatch(/as the set_criteria note counts it|\d+ Direct loans drop out/)
+    expect(prompt).toMatch(/so Direct loans are not in the results\. Never give a number of Direct loans taken out and never point the user to a count of them/)
+    expect(prompt).not.toMatch(/shows how many Direct loans that leaves out|as the set_criteria note counts it|\d+ Direct loans drop out/)
   })
 
   it('a reset is the search a later edit in the same reply starts from', async () => {

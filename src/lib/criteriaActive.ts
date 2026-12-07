@@ -1,7 +1,7 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, rangeBound as bound, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
+import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, partnerIds, rangeBound as bound, resolvePartnerMode, socialPerformanceIds } from '../../server/loanFilter.mjs'
+import { FIELD_GROUP, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 export { listModeOf }
 import { PARTNER_SLIDERS } from './sliderConfig'
@@ -53,6 +53,18 @@ function modifierOf(field: string, raw: unknown, count: number): 'all' | 'none' 
 }
 
 const listCount = (v: unknown) => listEntries(v).length
+
+/**
+ * The entries a partner list applies, as the partner tester reads them: partner and social
+ * performance ids that read as numbers (partnerIds, socialPerformanceIds), and the list's
+ * entries for the rest (listEntries). A chip names these and counts them for "All", so it
+ * says what the filter applies.
+ */
+function partnerTerms(k: string, v: unknown): string[] {
+  if (k === 'partners') return partnerIds(v).map(String)
+  if (k === 'social_performance') return socialPerformanceIds(v).map(String)
+  return listEntries(v)
+}
 
 // Values are catalog keys (src/i18n/locales/en.ts), rendered via t(label).
 // Every field of the registry (server/criteriaFields.mjs) has a label here or in
@@ -128,7 +140,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
       out.push({
         id: `loan.${k}`,
         label,
-        value: fmt(Array.isArray(v) ? v : String(v).split(',')),
+        value: listEntries(v).join(', '),
         modifier: modifierOf(k, loan[`${k}_all_any_none`], listCount(v)),
         without: (cc) => {
           const n = clone(cc)
@@ -228,7 +240,14 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   for (const [k, label] of Object.entries(PARTNER_FIELD)) {
     const v = partner[k]
     if (on.has(`partner.${k}`)) {
-      out.push({ id: `partner.${k}`, label, value: fmt(v), modifier: modifierOf(k, partner[`${k}_all_any_none`], listCount(v)), without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n } })
+      const terms = FIELD_GROUP.has(`${k}_all_any_none`) ? partnerTerms(k, v) : null
+      out.push({
+        id: `partner.${k}`,
+        label,
+        value: terms ? terms.join(', ') : fmt(v),
+        modifier: terms ? modifierOf(k, partner[`${k}_all_any_none`], terms.length) : undefined,
+        without: (cc) => { const n = clone(cc); delete n.partner[k]; delete n.partner[`${k}_all_any_none`]; return n },
+      })
     }
   }
   // The countries a partner works in: the Partners page's filter, which reaches a

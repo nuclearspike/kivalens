@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 // The shared filter is plain JS in server/ so the prod server can import it too.
 import { filterLoans, filterPartners, sortLoans } from '../../server/loanFilter.mjs'
+import { criteriaFromParams, criteriaToSearch } from '../../server/criteriaUrl.mjs'
+import { activeCriteria } from './criteriaActive'
+import type { Criteria } from '../types'
 
 // Minimal but representative fixtures exercising the criteria the filter reads.
 const mkLoan = (o: Record<string, unknown>) => ({
@@ -309,5 +312,51 @@ describe('shared loanFilter.partnerOptionCounts', () => {
 
   it('applies the page\'s name search through accept', () => {
     expect(counts({}, ['status'], ((p: { id: number }) => p.id !== 3) as never).status).toEqual({ active: 2 })
+  })
+})
+
+describe('a list applies the entries its address carries', () => {
+  // Codex round 12: an entry that cannot be read as text was required by the filter, so the
+  // page matched nothing, while the address left it out and a feed read from the address
+  // listed every loan; and a blank entry beside one value hid every loan under All while the
+  // chip, counting one value, dropped "All". The filter, the chip and the address read a list
+  // as the same entries (listEntries; partner ids as partnerIds).
+  const tagged = [
+    mkLoan({ id: 1, sector: 'Retail', partner_id: 10, kls_tags: ['Women'] }),
+    mkLoan({ id: 2, sector: 'Food', partner_id: 20, kls_tags: ['Women', 'Repeat'] }),
+    mkLoan({ id: 5, sector: 'Agriculture', partner_id: 10, kls_tags: [] }),
+  ]
+  const ids = (c: Record<string, unknown>) =>
+    filterLoans(c, { loans: tagged, activePartners, atheistListProcessed: false })
+      .map((l: { id: number }) => l.id)
+      .sort((a: number, b: number) => a - b)
+  const odd = { toString: null }
+  const readable = { toString: () => 'Women' }
+  const search = (loan: Record<string, unknown>, partner: Record<string, unknown> = {}) =>
+    ({ loan, partner: { direct: 'both', ...partner }, portfolio: {} }) as unknown as Criteria
+  // An address with no search fields reads as no search: every loan.
+  const viaAddress = (c: Criteria) =>
+    criteriaFromParams(new URLSearchParams(criteriaToSearch(c).replace(/^\?/, ''))) ?? search({})
+  const cases: Array<[string, Criteria, string, number[], { value: string; modifier?: string } | null]> = [
+    ['unreadable entry beside a tag, All', search({ tags: [odd, 'Women'], tags_all_any_none: 'all' }), 'loan.tags', [1, 2], { value: 'Women' }],
+    ['blank entry beside a tag, All', search({ tags: ['Women', ' '], tags_all_any_none: 'all' }), 'loan.tags', [1, 2], { value: 'Women' }],
+    ['blank entry in text, All', search({ tags: 'Women, ', tags_all_any_none: 'all' }), 'loan.tags', [1, 2], { value: 'Women' }],
+    ['entry that reads as a tag, All', search({ tags: [readable], tags_all_any_none: 'all' }), 'loan.tags', [1, 2], { value: 'Women' }],
+    ['only an unreadable entry', search({ tags: [odd], tags_all_any_none: 'all' }), 'loan.tags', [1, 2, 5], null],
+    ['two tags and a blank, All', search({ tags: ['Women', 'Repeat', ' '], tags_all_any_none: 'all' }), 'loan.tags', [2], { value: 'Women, Repeat', modifier: 'all' }],
+    ['unreadable entry beside a tag, None', search({ tags: [odd, 'Repeat'], tags_all_any_none: 'none' }), 'loan.tags', [1, 5], { value: 'Repeat', modifier: 'none' }],
+    ['blank entry beside a sector, Any', search({ sector: ['Retail', ' '] }), 'loan.sector', [1], { value: 'Retail' }],
+    ['blank entry beside a region, All', search({}, { direct: 'mfi', region: ['af', ' '], region_all_any_none: 'all' }), 'partner.region', [1, 5], { value: 'af' }],
+    ['a partner id beside one that is not, All', search({}, { direct: 'mfi', partners: 'abc,10', partners_all_any_none: 'all' }), 'partner.partners', [1, 5], { value: '10' }],
+  ]
+  it.each(cases)('%s: the page, the address and the chip agree', (_name, c, id, expected, chip) => {
+    const read = viaAddress(c)
+    expect(ids(c)).toEqual(expected)
+    expect(ids(read)).toEqual(expected)
+    for (const from of [c, read]) {
+      const found = activeCriteria(from).find((a) => a.id === id)
+      if (chip === null) expect(found).toBeUndefined()
+      else expect({ value: found?.value, modifier: found?.modifier }).toEqual({ value: chip.value, modifier: chip.modifier })
+    }
   })
 })

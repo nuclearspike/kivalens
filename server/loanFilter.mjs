@@ -124,9 +124,13 @@ export class CritTester {
   }
 
   addAnyAllNoneTester(critName, values, defValue, selector, entityFieldIsArray) {
-    if (!values) values = this.critGroup[critName]
-    // A list of blank entries selects nothing, so it is no filter (listHasValues).
-    if (values && values.length > 0 && listHasValues(values)) {
+    // A list read from the criteria applies the entries its address carries (listEntries):
+    // blank and unreadable entries name nothing, so the page, the chips and a feed read from
+    // the address apply one list. It is not compared entry by entry as given, where an
+    // unreadable entry would be required and match no loan. Callers that parse their own
+    // ids (partners, social performance) pass them.
+    if (!values) values = listEntries(this.critGroup[critName])
+    if (values.length > 0) {
       const allAnyNone = this.critGroup[`${critName}_all_any_none`] || defValue
       switch (allAnyNone) {
         case 'any':
@@ -614,14 +618,11 @@ export function listModeOf(field, raw) {
 }
 
 /**
- * A list has values when one of its entries (comma-separated text, or an array) is not
- * blank: a list of blank entries selects nothing, and the filter applies none
- * (addAnyAllNoneTester).
+ * A list has values when it has an entry the filter applies (listEntries): a list of blank
+ * or unreadable entries selects nothing, and the filter applies none (addAnyAllNoneTester).
  */
 export function listHasValues(v) {
-  const entries = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []
-  // Only text can be blank; anything else is a value, read without converting it, which can throw.
-  return entries.some((e) => e != null && (typeof e !== 'string' || e.trim() !== ''))
+  return listEntries(v).length > 0
 }
 
 /**
