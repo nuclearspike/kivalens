@@ -121,7 +121,7 @@ function sanitizeLimitTo(value: unknown): PlainRecord | null {
     result.count = value.count
   }
   if ('limit_by' in value) {
-    if (!['Partner', 'Country', 'Sector', 'Activity'].includes(String(value.limit_by))) return null
+    if (!['Partner', 'Country', 'Sector', 'Activity'].includes(value.limit_by as string)) return null
     result.limit_by = value.limit_by
   }
   return result
@@ -138,11 +138,11 @@ function sanitizeBalancer(value: unknown): PlainRecord | null {
     result.enabled = value.enabled
   }
   if ('hideshow' in value) {
-    if (!['hide', 'show'].includes(String(value.hideshow))) return null
+    if (!['hide', 'show'].includes(value.hideshow as string)) return null
     result.hideshow = value.hideshow
   }
   if ('ltgt' in value) {
-    if (!['lt', 'gt'].includes(String(value.ltgt))) return null
+    if (!['lt', 'gt'].includes(value.ltgt as string)) return null
     result.ltgt = value.ltgt
   }
   if ('percent' in value) {
@@ -151,7 +151,7 @@ function sanitizeBalancer(value: unknown): PlainRecord | null {
     result.percent = percent
   }
   if ('allactive' in value) {
-    if (!['all', 'active'].includes(String(value.allactive))) return null
+    if (!['all', 'active'].includes(value.allactive as string)) return null
     result.allactive = value.allactive
   }
   return result
@@ -249,8 +249,9 @@ export function parseSearchPreset(raw: string | null): Criteria | null {
     // and the engine reads an unset mode from the partner criteria. Anything else
     // that is not one of the three fails the whole preset closed.
     if (value !== '') {
-      if (!PARTNER_MODES.has(String(value))) return null
-      direct = String(value)
+      // Compared as given: String() would throw on an object whose toString is not a function.
+      if (typeof value !== 'string' || !PARTNER_MODES.has(value)) return null
+      direct = value
     }
   }
   const sanitizedPartner = sanitizeFlatGroup(

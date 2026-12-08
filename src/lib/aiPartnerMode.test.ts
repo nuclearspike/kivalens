@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 // ("break down my search") or a loan-only edit switched the lender to MFI Only and
 // every Direct loan quietly left their results.
 import { buildSystemPrompt, execTool, validateCriteria } from '../../server/aiChat.mjs'
+import { filterLoans } from '../../server/loanFilter.mjs'
 
 const mkLoan = (o: Record<string, unknown>) => ({
   status: 'fundraising',
@@ -527,5 +528,53 @@ describe('an RSS feed made by the assistant carries partner filters only in MFI 
 
   it('a feed the assistant describes with a new partner filter is MFI Only', async () => {
     expect(await feedPartner(keptInBoth(), { criteria: { partner: { region: 'me' } } })).toEqual({ direct: 'mfi', region: 'me' })
+  })
+})
+
+describe('the assistant counts the search the lender sees', () => {
+  // Loan 1 carries #Animals and repays monthly; loans 2 and 3 repay irregularly.
+  const seen = {
+    ...state,
+    allLoans: [
+      mkLoan({ id: 1, kls_tags: ['#Animals'] }),
+      mkLoan({ id: 2, kls_tags: ['#Parent'], terms: { repayment_interval: 'irregular' } }),
+      mkLoan({ id: 3, kls_tags: ['#Parent'], terms: { repayment_interval: 'irregular' } }),
+    ],
+  }
+  async function on(name: string, args: Record<string, unknown>, lender: Crit) {
+    const events: Array<{ type: string; criteria?: Crit }> = []
+    const result = await execTool(name, args, { state: seen, lenderId: null, criteria: lender, basket: [] }, (e: { type: string }) => events.push(e))
+    return { result, applied: events.find((e) => e.type === 'apply_criteria')?.criteria }
+  }
+  const page = (lender: Crit) => filterLoans(lender, { loans: seen.allLoans, activePartners: seen.activePartners, atheistListProcessed: true }).length
+
+  it('reads an imported list holding an unreadable entry as the page does', async () => {
+    // Codex review of fe74044c: tags [{toString: null}, "#Animals"] threw in analyze_loans,
+    // list_results and generate_rss_feed, while the page filtered to #Animals.
+    const lender = { loan: { tags: [{ toString: null }, '#Animals'] }, partner: { direct: 'both' }, portfolio: {} } as unknown as Crit
+    expect(page(lender)).toBe(1)
+    expect((await on('analyze_loans', {}, lender)).result.count).toBe(1)
+    expect((await on('list_results', {}, lender)).result.count).toBe(1)
+    expect(String((await on('generate_rss_feed', {}, lender)).result.url)).toContain('%23Animals')
+  })
+
+  it('keeps an imported cap on results, so its figure is the one the page shows', async () => {
+    // Codex review of fe74044c: analyze_loans dropped limit_results and called the uncapped
+    // count exact, and the instructions send the lender to it for the reasons a count is low.
+    const lender = { loan: { limit_results: 1 }, partner: { direct: 'both' }, portfolio: {} } as unknown as Crit
+    expect(page(lender)).toBe(1)
+    const { result } = await on('analyze_loans', {}, lender)
+    expect(result.count).toBe(1)
+    expect(JSON.stringify(result)).not.toContain('did NOT change')
+    expect((await on('list_results', {}, lender)).result.count).toBe(1)
+  })
+
+  it('removes a repayment choice named on its own, and a list goes with its mode', async () => {
+    // Codex review of fe74044c: remove ["Monthly"] left both repayment choices in place.
+    const lender = { loan: { repayment_interval: 'Monthly, Irregularly', tags: '#Parent', tags_all_any_none: 'none' }, partner: { direct: 'both' }, portfolio: {} } as unknown as Crit
+    const { applied } = await on('set_criteria', { remove: ['monthly', 'tags'] }, lender)
+    expect(applied?.loan.repayment_interval).toBe('Irregularly')
+    expect(applied?.loan).not.toHaveProperty('tags')
+    expect(applied?.loan).not.toHaveProperty('tags_all_any_none')
   })
 })

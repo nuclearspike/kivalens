@@ -13,7 +13,25 @@
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
 import { freshCriteria } from './criteriaFields.mjs'
-import { activeFilterIds, balancerSettings, balancersInUse, filterLoans, groupBy, filterPartners, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from './loanFilter.mjs'
+import {
+  activeFilterIds,
+  balancerSettings,
+  balancersInUse,
+  filterLoans,
+  groupBy,
+  filterPartners,
+  LOAN_ANY_LISTS,
+  limitToCount,
+  listEntries,
+  partnerCriteriaSet,
+  partnerIdTexts,
+  rangeBound,
+  resolvePartnerMode,
+  resultsCap,
+  socialPerformanceIds,
+  valueText,
+  withoutBalancerLists,
+} from './loanFilter.mjs'
 // Gate every filterLoans call on this, never on state.ready — see its doc comment.
 import { loansFilterable, awaitLoansFilterable, rehydrateWarmCache, processLoan } from './klCore.mjs'
 import { fetchSuperGraphSlices, fetchLenderProfile } from './lenderData.mjs'
@@ -126,7 +144,10 @@ const LOAN_RANGE = new Set([
   'repaid_in', 'borrower_count', 'percent_female', 'age', 'still_needed', 'loan_amount',
   'dollars_per_hour', 'percent_funded', 'expiring_in_days', 'disbursal_in_days',
 ])
-const LOAN_PASS = new Set(['sort', 'name', 'use', 'bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability'])
+// Read by the filter as the text they hold, so only text passes.
+const LOAN_PASS = new Set(['sort', 'name', 'use', 'bonus_credit_eligibility'])
+// Lists with no Any/All/None, read as the filter reads them (listEntries), not clamped to a vocabulary.
+const LOAN_LIST_PASS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_VOCAB = new Set(['region', 'social_performance', 'religion', 'partners'])
 const PARTNER_RANGE = new Set([
   'partner_risk_rating', 'partner_arrears', 'loans_at_risk_rate', 'partner_default', 'portfolio_yield',
@@ -134,13 +155,18 @@ const PARTNER_RANGE = new Set([
   'loans_posted', 'fundraising_loan_count',
 ])
 const PARTNER_PASS = new Set(['charges_fees_and_interest'])
+// Every list a value can be removed from by naming it (set_criteria's remove).
+const REMOVABLE_LISTS = [
+  ...['sector', 'activity', 'country_code', 'themes', 'tags', ...LOAN_ANY_LISTS].map((f) => ['loan', f]),
+  ...['region', 'social_performance', 'religion', 'partners', 'country_code'].map((f) => ['partner', f]),
+]
 // The MFI/Direct mode: anything else from the model is dropped rather than guessed at.
 const PARTNER_MODES = new Set(['both', 'mfi', 'direct'])
 const AAN = new Set(['any', 'all', 'none', ''])
 
 function clampCsv(value, allowed) {
-  const items = Array.isArray(value) ? value : String(value ?? '').split(',')
-  const clean = items.map((s) => String(s).trim()).filter(Boolean)
+  // The entries as the filter reads them (listEntries): an entry that cannot be read as text is left out.
+  const clean = listEntries(value)
   // If the vocabulary is not loaded yet (empty list), do NOT drop the model's
   // values — dropping silently diverges the server count from the on-site client
   // (which never clamps). Pass them through; an unknown value simply won't match.
@@ -154,9 +180,39 @@ function clampCsv(value, allowed) {
   return kept.join(',')
 }
 
+// A range end as the filter reads it (rangeBound); an unreadable one is no bound.
 function num(v) {
-  const n = typeof v === 'number' ? v : parseFloat(v)
-  return Number.isFinite(n) ? n : undefined
+  return rangeBound(v) ?? undefined
+}
+
+const isText = (v) => typeof v === 'string'
+
+/**
+ * The partner lists as the partner tester reads them: ids in digits (partnerIdTexts), social
+ * performance ids from text only (socialPerformanceIds), the other lists' entries (listEntries).
+ */
+function partnerListText(k, v) {
+  if (k === 'partners') return partnerIdTexts(v).join(',')
+  if (k === 'social_performance') return socialPerformanceIds(v).join(',')
+  return listEntries(v).join(',')
+}
+
+/**
+ * The model's criteria in the forms the search stores: a yes/no given as true or false is
+ * "true" or "false", and a list given as an array is comma-separated text. Only the model's
+ * own input is read this way; the lender's search is read as the filter reads it, so a count
+ * here agrees with the page.
+ */
+function modelCriteria(input) {
+  const out = { loan: {}, partner: {}, portfolio: {} }
+  for (const group of ['loan', 'partner', 'portfolio']) {
+    const given = input?.[group]
+    if (!given || typeof given !== 'object') continue
+    for (const [k, v] of Object.entries(given)) {
+      out[group][k] = typeof v === 'boolean' ? String(v) : Array.isArray(v) ? listEntries(v).join(',') : v
+    }
+  }
+  return out
 }
 
 function validateCriteria(input, vocab) {
@@ -170,32 +226,41 @@ function validateCriteria(input, vocab) {
       const csv = clampCsv(v, vocab[LOAN_VOCAB_FIELDS[k]] || [])
       if (csv) out.loan[k] = csv
     } else if (LOAN_PASS.has(k)) {
-      if (v != null && v !== '') out.loan[k] = String(v)
+      if (isText(v) && v !== '') out.loan[k] = v
+    } else if (LOAN_LIST_PASS.has(k)) {
+      const csv = listEntries(v).join(',')
+      if (csv) out.loan[k] = csv
+    } else if (k === 'limit_results') {
+      // An imported search's cap on results, kept so a count says what the lender sees.
+      const cap = resultsCap(v)
+      if (cap != null) out.loan.limit_results = cap
     } else if (k === 'limit_to' && v && typeof v === 'object') {
-      out.loan.limit_to = { enabled: !!v.enabled, count: num(v.count) ?? 1, limit_by: String(v.limit_by || 'Partner') }
+      // The group as given (unset is Partner): one the filter does not know limits nothing, and
+      // set_criteria says so rather than drop the change. The count as the filter keeps it.
+      out.loan.limit_to = { enabled: !!v.enabled, count: limitToCount(v), limit_by: v.limit_by ?? 'Partner' }
     } else {
       const m = k.match(/^(.+)_(min|max)$/)
       const aan = k.match(/^(.+)_all_any_none$/)
       if (m && LOAN_RANGE.has(m[1])) { const n = num(v); if (n != null) out.loan[k] = n }
-      else if (aan && aan[1] in LOAN_VOCAB_FIELDS && AAN.has(String(v))) {
+      else if (aan && aan[1] in LOAN_VOCAB_FIELDS && isText(v) && AAN.has(v)) {
         // Coerce a nonsensical "all" on a single-value field to "any" so the
         // model can never produce a guaranteed-empty country/sector/activity filter.
-        out.loan[k] = String(v) === 'all' && LOAN_SINGLE_VALUE.has(aan[1]) ? 'any' : String(v)
+        out.loan[k] = v === 'all' && LOAN_SINGLE_VALUE.has(aan[1]) ? 'any' : v
       }
     }
   }
   for (const [k, v] of Object.entries(inPartner)) {
-    if (k === 'direct') { if (PARTNER_MODES.has(String(v))) out.partner.direct = String(v) }
-    else if (PARTNER_PASS.has(k)) { if (v != null && v !== '') out.partner[k] = String(v) }
-    else if (PARTNER_VOCAB.has(k)) { const s = Array.isArray(v) ? v.join(',') : String(v ?? ''); if (s) out.partner[k] = s }
+    if (k === 'direct') { if (isText(v) && PARTNER_MODES.has(v)) out.partner.direct = v }
+    else if (PARTNER_PASS.has(k)) { if (isText(v) && v !== '') out.partner[k] = v }
+    else if (PARTNER_VOCAB.has(k)) { const s = partnerListText(k, v); if (s) out.partner[k] = s }
     else {
       const m = k.match(/^(.+)_(min|max)$/)
       const aan = k.match(/^(.+)_all_any_none$/)
       if (m && PARTNER_RANGE.has(m[1])) { const n = num(v); if (n != null) out.partner[k] = n }
-      else if (aan && PARTNER_VOCAB.has(aan[1]) && AAN.has(String(v))) out.partner[k] = String(v)
+      else if (aan && PARTNER_VOCAB.has(aan[1]) && isText(v) && AAN.has(v)) out.partner[k] = v
     }
   }
-  if (inPortfolio.exclude_portfolio_loans != null) out.portfolio.exclude_portfolio_loans = String(inPortfolio.exclude_portfolio_loans)
+  if (isText(inPortfolio.exclude_portfolio_loans)) out.portfolio.exclude_portfolio_loans = inPortfolio.exclude_portfolio_loans
   for (const pb of ['pb_sector', 'pb_country', 'pb_activity', 'pb_partner', 'pb_region', 'pb_gender']) {
     const c = inPortfolio[pb]
     if (c && typeof c === 'object') out.portfolio[pb] = normalizeBalancer(c)
@@ -594,7 +659,7 @@ async function execTool(name, args, sctx, sse) {
       // filters (that bug reported 5198 global women instead of the real 226 in PE/EC).
       const aBase = searchInForce(sctx)
       const aArg = criteriaArg(args)
-      const aDelta = Object.keys(aArg).length ? validateCriteria(aArg, vocab) : null
+      const aDelta = Object.keys(aArg).length ? validateCriteria(modelCriteria(aArg), vocab) : null
       const criteria = applyModelPartnerIntent(validateCriteria(aDelta ? mergeCriteria(aBase, aDelta) : aBase, vocab), aDelta, aBase)
       const matched = filterLoans(criteria, loanCtx(state))
       const facets = {}
@@ -763,7 +828,7 @@ async function execTool(name, args, sctx, sse) {
     case 'generate_rss_feed': {
       const argCrit = criteriaArg(args)
       const lender = searchInForce(sctx)
-      const described = Object.keys(argCrit).length ? validateCriteria(argCrit, getTaxonomy(state).vocab) : null
+      const described = Object.keys(argCrit).length ? validateCriteria(modelCriteria(argCrit), getTaxonomy(state).vocab) : null
       const criteria = described ? applyModelPartnerIntent(described, described, lender) : validateCriteria(lender, getTaxonomy(state).vocab)
       // Partner criteria apply only in MFI Only, so the feed carries them only then,
       // as the browser's prepForRSS does. Both is written out here rather than left
@@ -817,7 +882,7 @@ async function execTool(name, args, sctx, sse) {
     case 'set_criteria': {
       const base = searchInForce(sctx)
       const raw = criteriaArg(args)
-      const delta = validateCriteria(raw, vocab)
+      const delta = validateCriteria(modelCriteria(raw), vocab)
       // Merge onto the current filter by default so passing only the changed
       // field never wipes the others; replace:true sets the criteria wholesale.
       let criteria
@@ -842,20 +907,23 @@ async function execTool(name, args, sctx, sse) {
       // that value, e.g. "Cereals"). Handling both makes removal robust to how the
       // model phrases it — far more reliable than empty-string clears.
       if (Array.isArray(args.remove)) {
-        const MULTI = ['sector', 'activity', 'country_code', 'themes', 'tags']
         for (const entry of args.remove) {
-          const k = String(entry)
-          // field-key removal
-          delete criteria.loan[k]
-          delete criteria.partner[k]
-          delete criteria.portfolio[k]
-          // value removal from any multi-select CSV (case-insensitive)
-          for (const f of MULTI) {
-            const cur = criteria.loan[f]
-            if (typeof cur === 'string' && cur) {
-              const kept = cur.split(',').map((s) => s.trim()).filter((v) => v && v.toLowerCase() !== k.toLowerCase())
-              if (kept.length) criteria.loan[f] = kept.join(',')
-              else delete criteria.loan[f]
+          const k = valueText(entry)
+          if (!k) continue
+          // field-key removal; a list goes with its Any/All/None, so setting it again starts from the default
+          for (const sec of ['loan', 'partner', 'portfolio']) {
+            delete criteria[sec][k]
+            delete criteria[sec][`${k}_all_any_none`]
+          }
+          // value removal from every list (case-insensitive), its entries read as the filter reads them
+          for (const [sec, f] of REMOVABLE_LISTS) {
+            const entries = sec === 'partner' ? partnerListText(f, criteria[sec][f]).split(',').filter(Boolean) : listEntries(criteria[sec][f])
+            if (!entries.length) continue
+            const kept = entries.filter((v) => v.toLowerCase() !== k.toLowerCase())
+            if (kept.length) criteria[sec][f] = kept.join(',')
+            else {
+              delete criteria[sec][f]
+              delete criteria[sec][`${f}_all_any_none`]
             }
           }
         }
@@ -977,9 +1045,9 @@ async function execTool(name, args, sctx, sse) {
       if (!(await awaitReady(sctx))) return { ready: false, note: 'Loan data is still loading for the assistant, so a list is not available yet — but the search on the left is live and the results are already visible on the user screen. Do NOT tell them nothing matches and do NOT ask them to come back.' }
       const base = searchInForce(sctx)
       const argCrit = criteriaArg(args)
-      const delta = Object.keys(argCrit).length ? validateCriteria(argCrit, vocab) : null
+      const delta = Object.keys(argCrit).length ? validateCriteria(modelCriteria(argCrit), vocab) : null
       const crit = applyModelPartnerIntent(validateCriteria(delta ? mergeCriteria(base, delta) : base, vocab), delta, base)
-      if (args.sort) crit.loan = { ...crit.loan, sort: String(args.sort) }
+      if (isText(args.sort) && args.sort) crit.loan = { ...crit.loan, sort: args.sort }
       const matched = filterLoans(crit, loanCtx(state))
       const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20)
       return {
@@ -1016,7 +1084,7 @@ async function execTool(name, args, sctx, sse) {
       await awaitReady(sctx)
       const pool = state.partners || []
       if (!pool.length) return { note: 'Field-partner data is not loaded yet.' }
-      const validated = validateCriteria({ partner: criteriaArg(args).partner || args.partner || {}, loan: {}, portfolio: {} }, vocab)
+      const validated = validateCriteria(modelCriteria({ partner: criteriaArg(args).partner || args.partner || {} }), vocab)
       // Default to ACTIVE partners (matches the on-site Partners page); closed/
       // inactive partners have no fundraising loans.
       const partnerCrit = { ...validated.partner, status: validated.partner.status || 'active' }

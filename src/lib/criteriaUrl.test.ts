@@ -7,8 +7,10 @@ import {
   isCriteriaParam,
   withCriteria,
 } from '../../server/criteriaUrl.mjs'
-import { FIELD_GROUP } from '../../server/criteriaFields.mjs'
+import { FIELD_GROUP, MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
+import { ACTIVITY_OPTIONS } from './criteriaOptions'
 import { parseSearchPreset } from './searchPreset'
+import { activeCriteria } from './criteriaActive'
 import { resolvePartnerMode } from '../../server/loanFilter.mjs'
 import type { Criteria } from '../types'
 
@@ -170,8 +172,16 @@ describe('an address a lender typed, or that went stale', () => {
   })
 
   it('refuses a value longer than a field may hold', () => {
-    expect(read(`?use=${'x'.repeat(1001)}`)).toBeNull()
-    expect(read(`?use=${'x'.repeat(1000)}`)).not.toBeNull()
+    expect(read(`?use=${'x'.repeat(MAX_STRING_LENGTH + 1)}`)).toBeNull()
+    expect(read(`?use=${'x'.repeat(MAX_STRING_LENGTH)}`)).not.toBeNull()
+  })
+
+  it('carries every list the panel can write, every activity at once included', () => {
+    // At 1,000 characters a field could not hold a lender's choice of more than about half
+    // the activities, and the address left the activity filter out.
+    const every = ACTIVITY_OPTIONS.map((o) => o.value).join(',')
+    expect(every.length).toBeGreaterThan(1000)
+    expect(roundTrip({ loan: { activity: every }, partner: {}, portfolio: {} } as Criteria)?.loan.activity).toBe(every)
   })
 
   it('never puts a field in the wrong group, whatever the address claims', () => {
@@ -276,6 +286,45 @@ describe('a list the filter applies reaches the address as the filter reads it',
     const plain = criteriaToParams({ loan: { themes: 'Group', sector: 'odd:Retail' }, partner: {}, portfolio: {} } as unknown as Criteria)
     expect([plain.get('themes'), plain.get('sector')]).toEqual(['Group', 'odd:Retail'])
   })
+
+  it('reads back a list as long as a field may hold, with the mode written before it', () => {
+    // Codex review of fe74044c: the mode written before a theme of the longest length took the
+    // parameter past the field's length, and the reader dropped the whole list.
+    const long = 'x'.repeat(MAX_STRING_LENGTH - 'any:'.length)
+    expect(roundTrip({ loan: { themes: `any:${long}` }, partner: {}, portfolio: {} } as unknown as Criteria)?.loan)
+      .toEqual({ themes: `any:${long}`, themes_all_any_none: 'all' })
+    expect(roundTrip({ loan: { sector: 'x'.repeat(MAX_STRING_LENGTH), sector_all_any_none: 'none' }, partner: {}, portfolio: {} } as unknown as Criteria)?.loan)
+      .toEqual({ sector: 'x'.repeat(MAX_STRING_LENGTH), sector_all_any_none: 'none' })
+  })
+
+  it('writes a partner id of any size in digits, so it is read back as the same id', () => {
+    // Codex review of fe74044c: 1e21 was written "1e+21", which the filter reads as partner 1.
+    const c = { loan: {}, partner: { direct: 'mfi', partners: '1000000000000000000000,10' }, portfolio: {} } as unknown as Criteria
+    expect(criteriaToParams(c).get('partners')).toBe('1000000000000000000000,10')
+    expect(roundTrip(c)?.partner.partners).toBe('1000000000000000000000,10')
+  })
+
+  it('reads repayment choices written with spaces after the commas as the summary does', () => {
+    // Codex review of fe74044c: ?repayment_interval=Monthly,+Irregularly was summarised as both
+    // choices while the filter kept " Irregularly" and matched Monthly loans only.
+    const back = read({ loan: { repayment_interval: 'Monthly, Irregularly' }, partner: {}, portfolio: {} })!
+    expect(back.loan.repayment_interval).toBe('Monthly, Irregularly')
+    expect(activeCriteria(back).find((c) => c.id === 'loan.repayment_interval')?.value).toBe('Monthly, Irregularly')
+  })
+})
+
+describe('an address carries the numbers the search applies, however large', () => {
+  it('keeps a limit per group above 100, which the panel can set', () => {
+    const c = { loan: { limit_to: { enabled: true, count: 150, limit_by: 'Country' } }, partner: {}, portfolio: {} } as unknown as Criteria
+    expect(roundTrip(c)?.loan.limit_to).toEqual({ enabled: true, count: 150, limit_by: 'Country' })
+  })
+
+  it('keeps a range end past a million', () => {
+    const c = { loan: { loan_amount_min: 2_000_000 }, partner: {}, portfolio: {} } as unknown as Criteria
+    expect(criteriaToSearch(c)).toBe('?loan_amount=2000000..')
+    expect(roundTrip(c)?.loan.loan_amount_min).toBe(2_000_000)
+    expect(roundTrip({ loan: { loan_amount_max: 1e21 }, partner: {}, portfolio: {} } as unknown as Criteria)?.loan.loan_amount_max).toBe(1e21)
+  })
 })
 
 describe('the registry', () => {
@@ -377,9 +426,9 @@ describe('the MFI/Direct mode survives what the address cannot carry', () => {
   // Codex round 2, 2026-12-05: a setting the reader refuses implied MFI Only on the
   // search, so the address left the mode out and its feed ran Both.
   it('writes MFI Only when the setting that implied it is refused on reading', () => {
-    const range = { loan: {}, partner: { direct: 'mfi', loans_posted_min: 2_000_000 }, portfolio: {} } as unknown as Criteria
-    expect(criteriaToSearch(range)).toContain('direct=mfi')
-    expect(resolvePartnerMode(roundTrip(range) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
+    const tooLong = { loan: {}, partner: { direct: 'mfi', region: 'x'.repeat(MAX_STRING_LENGTH + 1) }, portfolio: {} } as unknown as Criteria
+    expect(criteriaToSearch(tooLong)).toBe('?direct=mfi')
+    expect(resolvePartnerMode(roundTrip(tooLong) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
   })
 
   it('keeps balance by partner, and with it MFI Only, when its percent is past 100', () => {

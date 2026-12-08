@@ -86,16 +86,18 @@ export class CritTester {
       fn.rangeKey = critName
       this.testers.push(fn)
     }
-    // A bound left blank is no bound, as the summary and a search address read it.
-    const min = this.critGroup[`${critName}_min`]
-    if (min != null && min !== '') {
+    // Each bound as rangeBound reads it, as the chips, the summary and a search address do:
+    // a blank or unreadable one is no bound. Not compared as stored: an object compares as
+    // NaN and would keep out every entity while nothing says a range is set.
+    const min = rangeBound(this.critGroup[`${critName}_min`])
+    if (min != null) {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return min <= selector(entity)
       })
     }
-    const max = this.critGroup[`${critName}_max`]
-    if (max != null && max !== '') {
+    const max = rangeBound(this.critGroup[`${critName}_max`])
+    if (max != null) {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return selector(entity) <= max
@@ -208,9 +210,9 @@ export class CritTester {
   }
 
   addArrayAllStartWithTester(crit, selector) {
-    if (crit && crit.trim().length > 0) {
-      const raw = Array.isArray(crit) ? crit : searchTerms(crit)
-      const termsArr = (raw || []).map((t) => t.toUpperCase())
+    // The words searchTerms reads, from text only; anything else searches for nothing.
+    const termsArr = searchTerms(crit).map((t) => t.toUpperCase())
+    if (termsArr.length > 0) {
       this.testers.push((e) =>
         termsArr.every((searchTerm) => selector(e).some((w) => w.startsWith(searchTerm))),
       )
@@ -387,7 +389,7 @@ export function resolveBalancerValues(config, slices, sliceBy) {
  * (criteriaActive.ts) and by the address it is written to (criteriaUrl.mjs).
  */
 export function limitToCount(limitTo) {
-  const n = Number(limitTo?.count)
+  const n = toNumber(limitTo?.count)
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
 }
 
@@ -534,7 +536,7 @@ function buildPartnerTester(c, ctx) {
     (p) => p.rating,
     (p) => Number.isNaN(parseFloat(String(p.rating))),
     // An unrated partner passes when no minimum is set, a blank one included (no bound).
-    (crit) => crit.partner_risk_rating_min == null || crit.partner_risk_rating_min === '',
+    (crit) => rangeBound(crit.partner_risk_rating_min) == null,
   )
 
   return ct
@@ -646,10 +648,19 @@ export function listText(v) {
   return Array.isArray(v) ? entryTexts(v).join(',') : v
 }
 
-/** The entries of a list given as comma-separated text or an array (listText) that are not blank. */
+/**
+ * The entries of a list given as comma-separated text or an array (listText), each without
+ * the spaces around it, leaving out blank ones: "Monthly, Irregularly" is two choices, as the
+ * summary reads it.
+ */
 export function listEntries(v) {
   const text = listText(v)
-  return typeof text === 'string' ? text.split(',').filter((e) => e.trim() !== '') : []
+  return typeof text === 'string' ? text.split(',').map((e) => e.trim()).filter((e) => e !== '') : []
+}
+
+/** A value as text (String), and '' for one that cannot be read as text (an object whose toString throws). */
+export function valueText(v) {
+  return entryTexts([v])[0] ?? ''
 }
 
 /**
@@ -665,6 +676,14 @@ export function partnerIds(v) {
     return []
   }
   return text.split(',').map((id) => parseInt(id, 10)).filter(Number.isFinite)
+}
+
+/**
+ * The partner ids a partners filter names (partnerIds), each written in digits. Not String(id):
+ * an id of 1e21 or more is written "1e+21", which partnerIds reads back as 1.
+ */
+export function partnerIdTexts(v) {
+  return partnerIds(v).map((id) => BigInt(id).toString())
 }
 
 /** The social performance ids a filter names: read from text only, entries that are numbers. */
@@ -689,14 +708,29 @@ export function searchTerms(text) {
 /** A range bound as the filter reads it; an absent, empty or unreadable one leaves that end open. */
 export function rangeBound(v) {
   if (v === undefined || v === null || v === '') return null
-  const n = Number(v)
+  const n = toNumber(v)
   return Number.isFinite(n) ? n : null
+}
+
+/**
+ * How many results a cap keeps: a whole number of at least 1 (floored); anything else
+ * (none, 0, -1, text) caps nothing (null). The filter, the chips and the assistant read it so.
+ */
+export function resultsCap(v) {
+  if (v === undefined || v === null || v === '') return null
+  const n = toNumber(v)
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null
+}
+
+/** Whether a yes/no filter (addThreeStateTester) applies: only 'true' and 'false' do. */
+export function threeStateSet(v) {
+  return v === 'true' || v === 'false'
 }
 
 const LOAN_LISTS = ['sector', 'activity', 'country_code', 'themes', 'tags']
 const LOAN_SINGLES = ['bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability']
 // Of those, the lists with no Any/All/None of their own: a loan matches any one entry.
-const LOAN_ANY_LISTS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
+export const LOAN_ANY_LISTS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 'charges_fees_and_interest']
 
 /**
@@ -718,15 +752,13 @@ export function activeFilterIds(c) {
     if (rangeBound(loan[`${base}_min`]) != null || rangeBound(loan[`${base}_max`]) != null) out.push(`loan.${base}`)
   }
   for (const k of LOAN_SINGLES) {
-    if (LOAN_ANY_LISTS.has(k) ? listHasValues(loan[k]) : loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
+    if (LOAN_ANY_LISTS.has(k) ? listHasValues(loan[k]) : threeStateSet(loan[k])) out.push(`loan.${k}`)
   }
   for (const k of ['name', 'use']) if (searchTerms(loan[k]).length > 0) out.push(`loan.${k}`)
   // Unset, the group is Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to
   if (lt && lt.enabled && LIMIT_BY_VALUES.includes(lt.limit_by ?? 'Partner')) out.push('loan.limit_to')
-  // A whole number of at least 1, as the filter reads it; anything else caps nothing.
-  const limitResults = Number(loan.limit_results)
-  if (loan.limit_results != null && loan.limit_results !== '' && Number.isFinite(limitResults) && limitResults >= 1) out.push('loan.limit_results')
+  if (resultsCap(loan.limit_results) != null) out.push('loan.limit_results')
   // Both is no filter at all; MFI Only and Direct Only are.
   const mode = resolvePartnerMode(c)
   if (mode !== 'both') out.push('partner.direct')
@@ -739,7 +771,7 @@ export function activeFilterIds(c) {
     const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
     const hasValues =
       k === 'partners' ? partnerIds(v).length > 0 : k === 'social_performance' ? socialPerformanceIds(v).length > 0 : listHasValues(v)
-    const applies = !isList ? v != null && v !== '' : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    const applies = !isList ? threeStateSet(v) : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
     if (applies) out.push(`partner.${k}`)
   }
   // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.
@@ -787,9 +819,8 @@ export function filterLoans(c, ctx) {
 
   filtered = sortLoans(filtered, criteria.loan.sort)
 
-  // A cap is a whole number of at least 1; anything else (0, -1, text) caps nothing.
-  const cap = Number(criteria.loan.limit_results)
-  if (Number.isFinite(cap) && cap >= 1) filtered = filtered.slice(0, Math.floor(cap))
+  const cap = resultsCap(criteria.loan.limit_results)
+  if (cap != null) filtered = filtered.slice(0, cap)
 
   return filtered
 }

@@ -172,9 +172,12 @@ export const BALANCER_SETTINGS = [
 /** How many loans to keep per partner/country/sector/activity. */
 export const LIMIT_BY_VALUES = ['Partner', 'Country', 'Sector', 'Activity']
 
-export const MAX_STRING_LENGTH = 1_000
-export const MIN_NUMBER = -1_000_000
-export const MAX_NUMBER = 1_000_000
+/**
+ * The longest value an address may give one field. Long enough for any list the panel can
+ * write: every activity at once is about 2,300 characters. Heroku's router refuses a request
+ * line over 8 KB, so a longer value could not reach a feed anyway.
+ */
+export const MAX_STRING_LENGTH = 4_000
 
 /**
  * The feed group an RSS address adds to a search (`feed`, `link_to` and `lender`

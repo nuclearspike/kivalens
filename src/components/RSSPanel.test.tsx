@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { RSSPanel } from './CriteriaTabs'
 import { useUtilsStore } from '../stores'
 import en from '../i18n/locales/en'
+import { MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 
 const criteria = { loan: {}, partner: {}, portfolio: {} }
 
@@ -114,7 +115,7 @@ describe('RSS: the card says what the copied address applies', () => {
 
   it('names what the address cannot carry instead of listing it as applied', () => {
     useUtilsStore.setState({ lenderId: '' })
-    const long = 'word '.repeat(250).trim()
+    const long = 'word '.repeat(Math.ceil(MAX_STRING_LENGTH / 5) + 1).trim()
     render(<RSSPanel criteria={{ loan: { use: long, sector: 'Food' }, partner: {}, portfolio: {} }} />)
     expect(url()).not.toContain('use=')
     expect(summaryLines().some((l) => l?.startsWith(en.use_description_2))).toBe(false)

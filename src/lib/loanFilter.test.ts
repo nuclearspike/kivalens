@@ -4,6 +4,7 @@ import { filterLoans, filterPartners, sortLoans } from '../../server/loanFilter.
 import { criteriaFromParams, criteriaToSearch } from '../../server/criteriaUrl.mjs'
 import { activeCriteria } from './criteriaActive'
 import type { Criteria } from '../types'
+import * as options from './criteriaOptions'
 
 // Minimal but representative fixtures exercising the criteria the filter reads.
 const mkLoan = (o: Record<string, unknown>) => ({
@@ -369,5 +370,27 @@ describe('a list applies the entries its address carries', () => {
       if (chip === null) expect(found).toBeUndefined()
       else expect({ value: found?.value, modifier: found?.modifier }).toEqual({ value: chip.value, modifier: chip.modifier })
     }
+  })
+})
+
+describe('list entries are read without the spaces around them', () => {
+  it('applies every choice of a list written with spaces after its commas, as the summary names them', () => {
+    // Codex review of fe74044c: the filter kept " Irregularly" and matched Monthly loans only.
+    const byTerms = [
+      mkLoan({ id: 1, sector: 'Agriculture', terms: { repayment_interval: 'Monthly' } }),
+      mkLoan({ id: 2, sector: 'Retail', terms: { repayment_interval: 'Irregularly' } }),
+      mkLoan({ id: 3, sector: 'Food', terms: { repayment_interval: 'At end of term' } }),
+    ]
+    const ids = (loan: Record<string, unknown>) =>
+      filterLoans({ loan }, { loans: byTerms, activePartners, atheistListProcessed: false }).map((l: { id: number }) => l.id).sort()
+    expect(ids({ repayment_interval: 'Monthly, Irregularly' })).toEqual([1, 2])
+    expect(ids({ sector: 'Agriculture, Retail' })).toEqual([1, 2])
+    expect(ids({ sector: ' Food ', sector_all_any_none: 'none' })).toEqual([1, 2])
+  })
+
+  it('changes no choice a control writes: none begins or ends with a space', () => {
+    const lists = Object.entries(options).filter(([, v]) => Array.isArray(v)) as Array<[string, Array<{ value: string }>]>
+    expect(lists.length).toBeGreaterThan(10)
+    expect(lists.flatMap(([name, opts]) => opts.filter((o) => o.value !== o.value.trim()).map((o) => `${name}: "${o.value}"`))).toEqual([])
   })
 })

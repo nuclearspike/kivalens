@@ -30,15 +30,21 @@ import {
   BALANCER_SETTINGS,
   FIELD_GROUP,
   LIMIT_BY_VALUES,
-  MAX_NUMBER,
   MAX_STRING_LENGTH,
-  MIN_NUMBER,
   PARTNER_MODES,
   RANGE_FIELDS,
   STRING_FIELDS,
   listModeDefault,
 } from './criteriaFields.mjs'
-import { balancerSettings, limitToCount, listText, partnerIds, resolvePartnerMode } from './loanFilter.mjs'
+import {
+  LOAN_ANY_LISTS,
+  balancerSettings,
+  limitToCount,
+  listText,
+  partnerIdTexts,
+  rangeBound,
+  resolvePartnerMode,
+} from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -49,14 +55,14 @@ export function isCriteriaParam(name) {
   return FIELD_GROUP.has(name)
 }
 
+// Any finite number: the address carries the bound or count the search applies, however large.
 function num(value) {
   const n = Number(value)
-  return Number.isFinite(n) && n >= MIN_NUMBER && n <= MAX_NUMBER ? n : null
+  return Number.isFinite(n) ? n : null
 }
 
 function text(value) {
-  const s = String(value ?? '')
-  return s.length > 0 && s.length <= MAX_STRING_LENGTH && !s.includes('\0') ? s : null
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_STRING_LENGTH && !value.includes('\0') ? value : null
 }
 
 /** Whether a list's value begins the way a mode is written ("any:Group"), which criteriaFromParams takes as the mode. */
@@ -69,13 +75,12 @@ function startsLikeMode(value) {
 // A search, written out
 // ---------------------------------------------------------------------------
 
+// Each end as the filter reads it (rangeBound): an end it cannot read as a number is open.
 function writeRange(params, name, group) {
-  const min = group[`${name}_min`]
-  const max = group[`${name}_max`]
-  const hasMin = min !== undefined && min !== null && min !== ''
-  const hasMax = max !== undefined && max !== null && max !== ''
-  if (!hasMin && !hasMax) return
-  params.set(name, `${hasMin ? min : ''}..${hasMax ? max : ''}`)
+  const min = rangeBound(group[`${name}_min`])
+  const max = rangeBound(group[`${name}_max`])
+  if (min === null && max === null) return
+  params.set(name, `${min ?? ''}..${max ?? ''}`)
 }
 
 function writeBalancer(params, name, value) {
@@ -90,9 +95,12 @@ function writeBalancer(params, name, value) {
 }
 
 function writeLimitTo(params, value) {
-  if (!value || value.enabled !== true) return
+  // On and grouped as the filter reads it: any true value, and a group it knows (unset is Partner).
+  if (!value?.enabled) return
+  const by = value.limit_by ?? 'Partner'
+  if (!LIMIT_BY_VALUES.includes(by)) return
   // The count as the search applies it (limitToCount), so a stored 0 or -1 travels as the 1 it means.
-  params.set('limit_to', `${limitToCount(value)}:${value.limit_by ?? 'Partner'}`)
+  params.set('limit_to', `${limitToCount(value)}:${by}`)
 }
 
 /**
@@ -145,24 +153,31 @@ function writeParams(criteria, mode) {
     if (raw === undefined || raw === null || raw === '') continue
     const isList = FIELD_GROUP.has(`${field}_all_any_none`)
     const listMode = isList ? group[`${field}_all_any_none`] : undefined
+    // Partner ids are written as the filter reads them (partnerIds), from a number too. A list
+    // given as an array is written as text (listText); any other field is read by the filter
+    // as the text it holds, so only text is written.
+    const written =
+      field === 'partners' ? partnerIdTexts(raw).join(',')
+      : isList || LOAN_ANY_LISTS.has(field) ? listText(raw)
+      : raw
     if (isList) {
       // A list is written only where the filter applies it (addAnyAllNoneTester): values
-      // as text or a list (social performance as text), and no mode or one it knows.
-      // Anything else filters nothing, and read back it would filter by the default.
-      // Partner ids as the filter reads them (partnerIds), from a number too.
+      // as text or a list (social performance as text; partners as ids), and no mode or
+      // one it knows. Anything else filters nothing, and read back it would filter by the
+      // default.
       const values =
         field === 'social_performance' ? typeof raw === 'string'
-        : field === 'partners' ? partnerIds(raw).length > 0
-        : typeof raw === 'string' || Array.isArray(raw)
-      if (!values || raw.length === 0) continue
+        : field === 'partners' ? written !== ''
+        : (typeof raw === 'string' || Array.isArray(raw)) && raw.length > 0
+      if (!values) continue
       if (listMode && !(typeof listMode === 'string' && MODES.has(listMode))) continue
     }
-    const value = text(field === 'partners' ? partnerIds(raw).join(',') : listText(raw))
+    const value = text(written)
     if (value === null) continue
     // A value that begins like a mode carries its mode, the default when it has none, so
     // it is read back as itself and not as that mode ("any:Group" is not Group in Any).
-    const written = listMode && MODES.has(listMode) ? listMode : isList && startsLikeMode(value) ? listModeDefault(field) : null
-    params.set(field, written ? `${written}:${value}` : value)
+    const prefix = listMode && MODES.has(listMode) ? listMode : isList && startsLikeMode(value) ? listModeDefault(field) : null
+    params.set(field, prefix ? `${prefix}:${value}` : value)
   }
 
   return params
@@ -245,7 +260,7 @@ function readBalancer(raw) {
 function readLimitTo(raw) {
   const [countRaw, by = 'Partner'] = raw.split(':')
   const count = num(countRaw)
-  if (count === null || !Number.isInteger(count) || count < 1 || count > 100) return null
+  if (count === null || !Number.isInteger(count) || count < 1) return null
   if (!LIMIT_BY_VALUES.includes(by)) return null
   return { enabled: true, count, limit_by: by }
 }
@@ -263,7 +278,8 @@ export function criteriaFromParams(params) {
     const groupName = FIELD_GROUP.get(field)
     if (!groupName) continue
     const raw = params.get(field)
-    if (raw === null || raw === '' || raw.length > MAX_STRING_LENGTH) continue
+    // A text field's length is judged without its mode (text), as the writer judged it.
+    if (raw === null || raw === '' || (!STRING_FIELDS.has(field) && raw.length > MAX_STRING_LENGTH)) continue
     const group = result[groupName]
 
     if (field === 'limit_to') {

@@ -1,6 +1,6 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, partnerIds, rangeBound as bound, resolvePartnerMode, socialPerformanceIds } from '../../server/loanFilter.mjs'
+import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, partnerIdTexts, rangeBound as bound, resolvePartnerMode, resultsCap, socialPerformanceIds } from '../../server/loanFilter.mjs'
 import { FIELD_GROUP, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 export { listModeOf }
@@ -56,12 +56,12 @@ const listCount = (v: unknown) => listEntries(v).length
 
 /**
  * The entries a partner list applies, as the partner tester reads them: partner and social
- * performance ids that read as numbers (partnerIds, socialPerformanceIds), and the list's
- * entries for the rest (listEntries). A chip names these and counts them for "All", so it
- * says what the filter applies.
+ * performance ids that read as numbers (partnerIdTexts, socialPerformanceIds), and the list's
+ * entries for the rest (listEntries). A chip names these and counts them for "All", and the
+ * Partner tab's dropdowns show them, so both say what the filter applies.
  */
-function partnerTerms(k: string, v: unknown): string[] {
-  if (k === 'partners') return partnerIds(v).map(String)
+export function partnerTerms(k: string, v: unknown): string[] {
+  if (k === 'partners') return partnerIdTexts(v)
   if (k === 'social_performance') return socialPerformanceIds(v).map(String)
   return listEntries(v)
 }
@@ -207,7 +207,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
   // search has one only when it was imported with one. The filter keeps that many.
   // A whole number of at least 1, as the filter reads it; anything else caps nothing.
   if (on.has('loan.limit_results')) {
-    const count = Math.floor(Number(loan.limit_results))
+    const count = resultsCap(loan.limit_results) ?? 1
     out.push({
       id: 'loan.limit_results',
       label: count === 1 ? 'first_count_results_one' : 'first_count_results',

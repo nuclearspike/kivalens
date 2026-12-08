@@ -22,11 +22,11 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, entryTexts, listEntries, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, listEntries, partnerCriteriaSet, resolvePartnerMode, valueText } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
-import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
+import { LIMIT_BY_LABEL_KEY, partnerTerms } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
 import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, activatesRefusedBalancer } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
@@ -114,16 +114,16 @@ const BALANCER_OPTIONS: Record<PortfolioBalancerKey, BalancerMeta> = {
 // Utility: parse comma-separated string to multi-select values and back
 // ---------------------------------------------------------------------------
 
-// A stored value as text, '' for one that cannot be read as text (an imported object whose
-// toString throws), which a list leaves out (entryTexts). A control shows what it can read
-// of an imported search rather than take the whole panel down.
-function asText(v: unknown): string {
-  return entryTexts([v])[0] ?? ''
+// A single value as the filter reads it: text only, so a control shows no choice for a value
+// the filter ignores (a number, true, an imported object), never one it does not apply.
+function textOf(v: unknown): string {
+  return typeof v === 'string' ? v : ''
 }
 
-// A list's chosen options are the entries the filter applies (listEntries).
-function csvToOptions(csv: unknown, optionsList: SelectOption[]): SelectOption[] {
-  return listEntries(csv)
+// A list's chosen options are the entries the filter applies: listEntries, or on the Partner
+// tab partnerTerms, which reads partner ids from a number too, as the partner tester does.
+function csvToOptions(entries: string[], optionsList: SelectOption[]): SelectOption[] {
+  return entries
     .map((v) => optionsList.find((o) => o.value === v))
     .filter((o): o is SelectOption => o !== undefined)
 }
@@ -234,6 +234,7 @@ function SelectRow({
   onInspect,
   onInspectEnd,
   fieldKey,
+  partnerField,
   distribution,
   sortMode,
   onSortMode,
@@ -255,6 +256,8 @@ function SelectRow({
   onInspectEnd?: () => void
   /** criteria field key — exposes data-aikl="crit-<key>" so the AI can point here */
   fieldKey?: string
+  /** a Partner tab list, whose entries are read as the partner tester reads them (partnerTerms) */
+  partnerField?: boolean
   /** option label -> count; draws in-list distribution bars + the sort tabs */
   distribution?: Record<string, number>
   sortMode?: 'abc' | 'count'
@@ -270,10 +273,10 @@ function SelectRow({
 
   const selectedOptions = useMemo(() => {
     if (!isMulti) {
-      return localizedOptions.find((o) => o.value === asText(value)) ?? null
+      return localizedOptions.find((o) => o.value === textOf(value)) ?? null
     }
-    return csvToOptions(value, localizedOptions)
-  }, [value, localizedOptions, isMulti])
+    return csvToOptions(partnerField ? partnerTerms(fieldKey ?? '', value) : listEntries(value), localizedOptions)
+  }, [value, localizedOptions, isMulti, partnerField, fieldKey])
 
   const handleChange = useCallback(
     (newVal: MultiValue<SelectOption> | SingleValue<SelectOption>) => {
@@ -1012,7 +1015,7 @@ export function LoanCriteriaPanel({
       <InputRow
         fieldKey="use"
         label={t('use_description')}
-        value={asText(loan['use'])}
+        value={textOf(loan['use'])}
         onChange={(val) => onUpdate('loan', 'use', val)}
         placeholder={locale !== 'en' ? t('search_english') : undefined}
         // Kiva's loan text is English whatever language KivaLens is shown in, so
@@ -1022,7 +1025,7 @@ export function LoanCriteriaPanel({
       <InputRow
         fieldKey="name"
         label={t('name')}
-        value={asText(loan['name'])}
+        value={textOf(loan['name'])}
         onChange={(val) => onUpdate('loan', 'name', val)}
       />
 
@@ -1034,7 +1037,7 @@ export function LoanCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={loan[sel.key]}
-          aanValue={sel.hasAan ? asText(loan[`${sel.key}_all_any_none`]) : undefined}
+          aanValue={sel.hasAan ? valueText(loan[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('loan', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('loan', `${sel.key}_all_any_none`, val) : undefined}
           helpText={sel.helpText}
@@ -1160,7 +1163,8 @@ export function PartnerCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={partner[sel.key]}
-          aanValue={sel.hasAan ? asText(partner[`${sel.key}_all_any_none`]) : undefined}
+          partnerField
+          aanValue={sel.hasAan ? valueText(partner[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('partner', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('partner', `${sel.key}_all_any_none`, val) : undefined}
           helpText={sel.helpText}
