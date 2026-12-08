@@ -2,7 +2,13 @@ import type { Criteria } from '../types'
 // The field length the search address reader allows, so a link's search and a preset are held to one bound.
 import { MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 
-const MAX_PRESET_LENGTH = 8_000
+/**
+ * The longest preset a link can bring. Heroku's router refuses a request line over 8,192 bytes
+ * (devcenter.heroku.com/articles/http-routing), and the preset arrives percent-encoded inside one,
+ * so a preset a link delivers is shorter than this once decoded: the total never refuses one
+ * whose fields each pass. It bounds what JSON.parse is handed from anywhere else.
+ */
+const MAX_PRESET_LENGTH = 8_192
 
 const LOAN_STRING_KEYS = new Set([
   'sort',

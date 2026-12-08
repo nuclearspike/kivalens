@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 // every Direct loan quietly left their results.
 import { buildSystemPrompt, execTool, validateCriteria } from '../../server/aiChat.mjs'
 import { filterLoans } from '../../server/loanFilter.mjs'
+import { INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 const mkLoan = (o: Record<string, unknown>) => ({
   status: 'fundraising',
@@ -576,5 +577,82 @@ describe('the assistant counts the search the lender sees', () => {
     expect(applied?.loan.repayment_interval).toBe('Irregularly')
     expect(applied?.loan).not.toHaveProperty('tags')
     expect(applied?.loan).not.toHaveProperty('tags_all_any_none')
+  })
+})
+
+describe('the assistant reads partner filters and every range as the page does', () => {
+  // Partner 10 holds social performance 1 and the A+ Team's secular score 4; partner 20 scores 2;
+  // partner 30 has no A+ score, which passes either A+ range (RANGES_PASSING_UNRATED).
+  const scoredPartners = [
+    { id: 10, status: 'active', kl_regions: ['me'], kl_sp: [1], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 4, socialRating: 4 } },
+    { id: 20, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 2, socialRating: 2 } },
+    { id: 30, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5 },
+  ]
+  const scored = {
+    ...state,
+    activePartners: scoredPartners,
+    partners: scoredPartners,
+    allLoans: [mkLoan({ id: 1, partner_id: 10 }), mkLoan({ id: 2, partner_id: 20 }), mkLoan({ id: 3, partner_id: 30 })],
+  }
+  async function on(name: string, args: Record<string, unknown>, lender: Crit) {
+    const events: Array<{ type: string; criteria?: Crit; items?: Array<{ loanId: number }> }> = []
+    const result = await execTool(name, args, { state: scored, lenderId: null, criteria: lender, basket: [] }, (e: { type: string }) => events.push(e))
+    return { result, events }
+  }
+  const page = (lender: unknown) => filterLoans(lender, { loans: scored.allLoans, activePartners: scored.activePartners, atheistListProcessed: true }).map((l: { id: number }) => l.id)
+
+  it('keeps a large social performance id the id it is', async () => {
+    // Codex cross-examination of c7fa6831: the assistant wrote 1000000000000000000000 as
+    // "1e+21", which the filter reads as id 1, so its count and every edit it applied matched
+    // partner 10's loans where the page matched none.
+    const lender = { loan: {}, partner: { direct: 'mfi', social_performance: '1000000000000000000000' }, portfolio: {} }
+    expect(page(lender)).toEqual([])
+    expect((await on('analyze_loans', {}, lender)).result.count).toBe(0)
+    const { events } = await on('set_criteria', { remove: ['name'] }, lender)
+    const applied = events.find((e) => e.type === 'apply_criteria')!.criteria!
+    expect(page(applied)).toEqual([])
+    expect(applied.partner.social_performance).toBe('1000000000000000000000')
+  })
+
+  it("applies the A+ Team's sliders, in its counts, a feed and a bulk add", async () => {
+    // Codex cross-examination of c7fa6831: validateCriteria left secular_rating and social_rating
+    // out, so the counts, a feed and a bulk add ran without them.
+    for (const field of ['secular_rating', 'social_rating']) {
+      const lender = { loan: {}, partner: { direct: 'mfi', [`${field}_min`]: 3 }, portfolio: {} }
+      expect(page(lender)).toEqual([1, 3])
+      expect((await on('analyze_loans', {}, lender)).result.count).toBe(2)
+      expect((await on('list_results', {}, lender)).result.count).toBe(2)
+      expect(decodeURIComponent(String((await on('generate_rss_feed', {}, lender)).result.url))).toContain(`"${field}_min":3`)
+      const added = (await on('bulk_add_to_basket', {}, lender)).events.find((e) => e.type === 'bulk_add')!.items!
+      expect(added.map((i) => i.loanId).sort()).toEqual([1, 3])
+    }
+  })
+
+  it('keeps every range the filter applies', () => {
+    // The ranges the assistant knew were a list of their own, which left the A+ sliders out.
+    for (const group of ['loan', 'partner'] as const) {
+      for (const field of group === 'loan' ? LOAN_RANGE_FIELDS : PARTNER_RANGE_FIELDS) {
+        const kept = validateCriteria({ [group]: { [`${field}_min`]: 1, [`${field}_max`]: 2 } }, {})[group]
+        expect([field, kept]).toEqual([field, INERT_FIELDS.includes(field) ? {} : { [`${field}_min`]: 1, [`${field}_max`]: 2 }])
+      }
+    }
+  })
+
+  it('searches partners by a name the model gave as something other than text', async () => {
+    // The model's arguments are JSON too; a name String() refuses searched for nothing rather than failing.
+    const { result } = await on('search_partners', { name: { toString: null } }, { loan: {}, partner: {}, portfolio: {} })
+    expect(result.count).toBe(3)
+  })
+
+  it('edits a partner list it cannot read every entry of', async () => {
+    // Codex cross-examination of c7fa6831: comparing the edit with partners [{toString: null}, 10]
+    // threw in analyze_loans, list_results, generate_rss_feed and set_criteria.
+    const lender = { loan: {}, partner: { direct: 'mfi', partners: [{ toString: null }, 10] }, portfolio: {} } as unknown as Crit
+    const edit = { criteria: { partner: { partners: '20' } } }
+    expect((await on('analyze_loans', edit, lender)).result.count).toBe(1)
+    expect((await on('list_results', edit, lender)).result.count).toBe(1)
+    expect(decodeURIComponent(String((await on('generate_rss_feed', edit, lender)).result.url))).toContain('"partners":"20"')
+    const { events } = await on('set_criteria', edit, lender)
+    expect(events.find((e) => e.type === 'apply_criteria')!.criteria!.partner.partners).toBe('20')
   })
 })

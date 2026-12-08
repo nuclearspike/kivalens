@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
-// A search can arrive holding values no control writes: an imported or saved search is
-// JSON, and JSON.parse gives numbers, arrays, nested arrays and objects whose toString is
-// not a function ({"toString": null}), which String() and a template refuse with "Cannot
-// convert object to primitive value". Every reader of a search (the filter, the chips, the
-// summary, the address, the assistant, the Lite handoff) takes each such value without
-// throwing, and the readers agree on what it applies.
+// A search can arrive holding values no control writes (src/test/oddCriteria.ts). Every
+// reader of a search (the filter, the chips, the summary, the address, the assistant and its
+// edits, the Lite handoff, History, a search's identity, the MFI Only offer, the balancing
+// line, a feed) takes each such value without throwing, and the readers agree on what it
+// applies. The criteria panel is held to the same in src/components/criteriaPanelOddValues.test.tsx.
 import {
   activeFilterIds,
   filterLoans,
@@ -13,18 +12,19 @@ import {
   rangeDistributions,
 } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, criteriaToSearch } from '../../server/criteriaUrl.mjs'
-import {
-  BALANCER_FIELDS,
-  ENGINE_ONLY_FIELDS,
-  FIELD_GROUP,
-  RANGE_FIELDS,
-} from '../../server/criteriaFields.mjs'
+import { ENGINE_ONLY_FIELDS } from '../../server/criteriaFields.mjs'
 import { execTool, validateCriteria } from '../../server/aiChat.mjs'
+import { createState, handleRss } from '../../server/klCore.mjs'
+import { ODD_VALUES, slots } from '../test/oddCriteria'
+import { EMPTY_HISTORY, changedPaths, criteriaKey, recordChange, recordStart } from './criteriaHistory'
+import { sameSearch } from './arrival'
+import { applyMfiOnly } from './mfiOnlyPrompt'
+import { enabledBalancers, lenderIdNeeds } from './balancingStatus'
+import { freshCriteria } from './freshCriteria'
 import { activeCriteria } from './criteriaActive'
 import { criteriaSummary, describeCriteria, type DescribeDeps } from './describeCriteria'
 import { parseSearchPreset } from './searchPreset'
 import { translate } from '../i18n'
-import type { Criteria } from '../types'
 
 const t = (key: string, params?: Record<string, string | number>) => translate('en', key, params)
 const deps: DescribeDeps = { t, data: (s) => s, partnerName: () => undefined }
@@ -60,52 +60,7 @@ const activePartners = [
 ]
 const ctx = { loans, activePartners, atheistListProcessed: true }
 
-const odd = () => ({ toString: null })
-/** Values JSON can hold that no control writes. */
-const ODD_VALUES: Array<[string, () => unknown]> = [
-  ['an object whose toString is null', odd],
-  ['an empty object', () => ({})],
-  ['a list holding such an object', () => [odd(), 'x']],
-  ['a nested list', () => [['a', 'b'], odd()]],
-  ['a number', () => 5],
-  ['a very large number', () => 1e21],
-  ['true', () => true],
-]
-
-type Group = 'loan' | 'partner' | 'portfolio'
-/** Each place a search holds a value: every registry field, a range's two ends, a list's mode, the engine-only fields, and the settings inside limit_to and a balancer. */
-function slots(): Array<[string, (v: unknown) => Criteria]> {
-  const at = (group: Group, key: string) => (v: unknown) => {
-    const c = { loan: {}, partner: { direct: 'mfi' }, portfolio: {} } as Record<Group, Record<string, unknown>>
-    c[group][key] = v
-    return c as unknown as Criteria
-  }
-  const out: Array<[string, (v: unknown) => Criteria]> = []
-  for (const [field, group] of FIELD_GROUP as Map<string, Group>) {
-    if (RANGE_FIELDS.has(field)) {
-      out.push([`${group}.${field}_min`, at(group, `${field}_min`)], [`${group}.${field}_max`, at(group, `${field}_max`)])
-    } else if (field === 'limit_to') {
-      out.push(['loan.limit_to', at('loan', 'limit_to')])
-      for (const k of ['enabled', 'count', 'limit_by']) {
-        out.push([`loan.limit_to.${k}`, (v) => at('loan', 'limit_to')({ enabled: true, count: 1, limit_by: 'Country', [k]: v })])
-      }
-    } else if (BALANCER_FIELDS.includes(field)) {
-      out.push([`portfolio.${field}`, at('portfolio', field)])
-      for (const k of ['enabled', 'hideshow', 'ltgt', 'percent', 'allactive', 'values']) {
-        out.push([`portfolio.${field}.${k}`, (v) => at('portfolio', field)({ enabled: true, [k]: v })])
-      }
-    } else {
-      out.push([`${group}.${field}`, at(group, field)])
-    }
-  }
-  for (const id of ENGINE_ONLY_FIELDS) {
-    const [group, key] = id.split('.') as [Group, string]
-    out.push([id, at(group, key)])
-  }
-  return out
-}
-
-const cases = slots().flatMap(([slot, build]) => ODD_VALUES.map(([what, value]) => [slot, what, build, value] as const))
+const cases = slots().flatMap(({ slot, group, key, build }) => ODD_VALUES.map(([what, value]) => [slot, what, build, value, group, key] as const))
 
 describe('a search holding values no control writes', () => {
   it.each(cases)('%s as %s: the filter, the chips, the summary and the address all read it', (_slot, _what, build, value) => {
@@ -119,6 +74,29 @@ describe('a search holding values no control writes', () => {
     expect(() => criteriaSummary(describeCriteria(c, deps), t)).not.toThrow()
     expect(() => criteriaFromParams(criteriaToParams(c))).not.toThrow()
     expect(() => parseSearchPreset(JSON.stringify(c))).not.toThrow()
+  })
+
+  it.each(cases)('%s as %s: History, its identity, the MFI Only offer and the balancing line read it', (_slot, _what, build, value) => {
+    const c = build(value())
+    const fresh = freshCriteria()
+    expect(() => criteriaKey(c)).not.toThrow()
+    expect(() => changedPaths(fresh, c)).not.toThrow()
+    expect(() => recordChange(EMPTY_HISTORY, fresh, c, 1)).not.toThrow()
+    expect(() => recordChange(recordStart(EMPTY_HISTORY, c, 1), c, fresh, 2)).not.toThrow()
+    expect(() => sameSearch(c, fresh)).not.toThrow()
+    expect(sameSearch(c, build(value()))).toBe(true)
+    expect(() => applyMfiOnly(c)).not.toThrow()
+    expect(() => enabledBalancers(c)).not.toThrow()
+    expect(() => lenderIdNeeds(c, null)).not.toThrow()
+  })
+
+  it.each(cases)('%s as %s: a feed carrying it answers rather than failing', async (_slot, _what, build, value) => {
+    const state = { ...createState(), rssReady: true, allLoans: loans, activePartners, atheistListProcessed: true }
+    const url = '/rss/' + encodeURIComponent(JSON.stringify({ ...build(value()), feed: { name: value(), lender_id: value(), link_to: value() } }))
+    const res = await handleRss(state, new Request(`http://www.kivalens.org${url}`))
+    // 400 for a portfolio filter with no lender is an answer; 500 is the feed failing on the value.
+    expect(res).toBeInstanceOf(Response)
+    expect(res!.status).not.toBe(500)
   })
 
   it.each(cases)('%s as %s: the address reopens the search with the same results and filters', (_slot, _what, build, value) => {
@@ -138,9 +116,27 @@ describe('a search holding values no control writes', () => {
     expect(() => validateCriteria(c, vocab)).not.toThrow()
     expect(() => validateCriteria(c, {})).not.toThrow()
     const state = { batch: 1, ready: true, rssReady: true, filterableLoans: true, optionsGz: null, atheistListProcessed: true, activePartners, allLoans: loans }
-    for (const tool of ['analyze_loans', 'list_results', 'generate_rss_feed']) {
+    for (const tool of ['analyze_loans', 'list_results', 'generate_rss_feed', 'bulk_add_to_basket']) {
       const sctx = { state, lenderId: null, criteria: build(value()), basket: [] }
       await expect(execTool(tool, {}, sctx, () => {})).resolves.toBeDefined()
+    }
+  })
+
+  it.each(cases)('%s as %s: the assistant edits a search holding it', async (_slot, _what, build, value, group, key) => {
+    // The model changes, previews or removes the very field holding the value: each tool compares
+    // its edit with what the lender's search holds there (sameValue), which must read it.
+    const state = { batch: 1, ready: true, rssReady: true, filterableLoans: true, optionsGz: null, atheistListProcessed: true, activePartners, allLoans: loans }
+    const edit = { criteria: { [group]: { [key]: '20' } } }
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ['set_criteria', edit],
+      ['set_criteria', { remove: [key, 'x'] }],
+      ['analyze_loans', edit],
+      ['list_results', edit],
+      ['generate_rss_feed', edit],
+    ]
+    for (const [tool, args] of calls) {
+      const sctx = { state, lenderId: null, criteria: build(value()), basket: [] }
+      await expect(execTool(tool, args, sctx, () => {})).resolves.toBeDefined()
     }
   })
 })

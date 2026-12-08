@@ -22,9 +22,9 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, listEntries, partnerCriteriaSet, resolvePartnerMode, valueText } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, limitToCount, listEntries, partnerCriteriaSet, rangeBound, resolvePartnerMode, valueText } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
-import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
+import { LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { loanOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY, partnerTerms } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
@@ -369,8 +369,9 @@ export function RangeExactControl({
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
 
-  const cMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : null
-  const cMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : null
+  // Each end as the filter reads it (rangeBound): blank, unreadable or absent is open.
+  const cMin = rangeBound(minVal)
+  const cMax = rangeBound(maxVal)
 
   // Type precise min/max, or check "not set" to drop that bound entirely (no
   // constraint). Lets users go beyond the slider's range/step.
@@ -487,8 +488,9 @@ export function SliderRow({
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
 
-  const cMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : null
-  const cMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : null
+  // Each end as the filter reads it (rangeBound): blank, unreadable or absent is open.
+  const cMin = rangeBound(minVal)
+  const cMax = rangeBound(maxVal)
 
   const aMin = cMin ?? oMin
   const aMax = cMax ?? oMax
@@ -585,6 +587,8 @@ function LimitResultRow({
 }) {
   const { t } = useI18n()
   const v = value ?? { enabled: false, count: 1, limit_by: 'Partner' }
+  const by = v.limit_by ?? 'Partner'
+  const limitBy = typeof by === 'string' && LIMIT_BY_VALUES.includes(by) ? by : null
 
   return (
     <Row className="mb-2" data-aikl="crit-limit_to">
@@ -603,7 +607,8 @@ function LimitResultRow({
             size="sm"
             style={{ width: 60 }}
             min={1}
-            value={v.count ?? 1}
+            // The count the filter keeps (limitToCount): an imported one it cannot read is 1.
+            value={limitToCount(v)}
             disabled={!v.enabled}
             // A whole number of at least 1, as the filter reads it (limitToCount).
             onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
@@ -617,7 +622,8 @@ function LimitResultRow({
                 { value: 'Sector', label: t('sector_2') },
                 { value: 'Activity', label: t('activity_2') },
               ]}
-              value={{ value: v.limit_by ?? 'Partner', label: t(LIMIT_BY_LABEL_KEY[v.limit_by ?? 'Partner'] ?? 'partner_2') }}
+              // The group the filter limits by; one it does not know (an imported value) shows none.
+              value={limitBy ? { value: limitBy, label: t(LIMIT_BY_LABEL_KEY[limitBy]) } : null}
               isDisabled={!v.enabled}
               isClearable={false}
               onChange={(opt) => onChange({ ...v, limit_by: opt?.value ?? 'Partner' })}

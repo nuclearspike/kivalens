@@ -10,8 +10,9 @@ import {
 import { FIELD_GROUP, MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 import { ACTIVITY_OPTIONS } from './criteriaOptions'
 import { parseSearchPreset } from './searchPreset'
-import { activeCriteria } from './criteriaActive'
-import { resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { activeCriteria, partnerTerms } from './criteriaActive'
+import { partnerIds, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { sameSearch } from './arrival'
 import type { Criteria } from '../types'
 
 const read = (search: string) => criteriaFromParams(new URLSearchParams(search.replace(/^\?/, '')))
@@ -209,6 +210,9 @@ describe('what an address may write into the app', () => {
       '?nonsense=1&sector=Retail&__proto__=x&constructor=y',
       // What the panel can set past the old bounds: a limit above 100, a range past a million, every activity.
       `?limit_to=150:Country&loan_amount=..2000000&activity=none:${ACTIVITY_OPTIONS.map((o) => o.value).join(',')}`,
+      // Codex cross-examination of c7fa6831: two fields near the length limit made a preset past
+      // the Lite reader's old 8,000-character total, though a link could carry it.
+      `?name=${'a'.repeat(MAX_STRING_LENGTH - 10)}&use=${'b'.repeat(MAX_STRING_LENGTH - 10)}`,
     ]
     for (const address of addresses) {
       const decoded = read(address)
@@ -304,6 +308,35 @@ describe('a list the filter applies reaches the address as the filter reads it',
     const c = { loan: {}, partner: { direct: 'mfi', partners: '1000000000000000000000,10' }, portfolio: {} } as unknown as Criteria
     expect(criteriaToParams(c).get('partners')).toBe('1000000000000000000000,10')
     expect(roundTrip(c)?.partner.partners).toBe('1000000000000000000000,10')
+  })
+
+  it('reads a partner id given as a number as the id it holds, not its text', () => {
+    // Codex cross-examination of c7fa6831: partners 1e21 or [1e21] was read through "1e+21" as partner 1.
+    expect(partnerIds(1e21)).toEqual([1e21])
+    expect(partnerIds([1e21, '10', [20.7]])).toEqual([1e21, 10, 20])
+    for (const partners of [1e21, [1e21]]) {
+      const c = { loan: {}, partner: { direct: 'mfi', partners }, portfolio: {} } as unknown as Criteria
+      expect(criteriaToParams(c).get('partners')).toBe('1000000000000000000000')
+    }
+  })
+
+  it('names a large social performance id in digits, in the chips and the Partner tab', () => {
+    // String(1e21) is "1e+21", which the filter reads as id 1; the Partner tab writes back what it shows.
+    expect(partnerTerms('social_performance', '1000000000000000000000,2')).toEqual(['1000000000000000000000', '2'])
+  })
+
+  it('tells apart two searches that differ only in what an address does not carry', () => {
+    // Codex cross-examination of c7fa6831: a cap of 1 result and one of 2 were the same search,
+    // so a saved search with the other cap was called the search in force.
+    const capped = (n: unknown, direct = 'both') => ({ loan: { limit_results: n }, partner: { direct }, portfolio: {} }) as unknown as Criteria
+    expect(sameSearch(capped(1), capped(2))).toBe(false)
+    expect(sameSearch(capped(1), capped('1'))).toBe(true)
+    expect(sameSearch(capped(0), capped(null))).toBe(true)
+    const countries = (country_code: string, direct: string) => ({ loan: {}, partner: { direct, country_code }, portfolio: {} }) as unknown as Criteria
+    expect(sameSearch(countries('KE', 'mfi'), countries('PH', 'mfi'))).toBe(false)
+    expect(sameSearch(countries('KE,PH', 'mfi'), countries('PH, KE', 'mfi'))).toBe(true)
+    // In Both a partner filter applies nothing, so it does not make another search.
+    expect(sameSearch(countries('KE', 'both'), countries('PH', 'both'))).toBe(true)
   })
 
   it('reads repayment choices written with spaces after the commas as the summary does', () => {

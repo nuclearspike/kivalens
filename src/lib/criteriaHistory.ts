@@ -1,5 +1,5 @@
 import type { Criteria } from '../types'
-import { resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { listText, resolvePartnerMode } from '../../server/loanFilter.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -42,11 +42,15 @@ export const EMPTY_HISTORY: HistoryState = { entries: [], live: null }
 
 type Leaves = Map<string, unknown>
 
-/** Every set value by its path ("loan.sector"), ignoring what is empty. */
+/**
+ * Every set value by its path ("loan.sector"), ignoring what is empty. A list is written as the
+ * filter reads it (listText), leaving out an entry that cannot be read as text (an object whose
+ * toString is not a function), where join throws; such an object on its own has no set values.
+ */
 function leaves(value: unknown, prefix = '', out: Leaves = new Map()): Leaves {
   if (value === null || value === undefined || value === '') return out
   if (Array.isArray(value)) {
-    if (value.length) out.set(prefix, value.join(','))
+    if (value.length) out.set(prefix, listText(value))
     return out
   }
   if (typeof value === 'object') {

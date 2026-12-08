@@ -664,26 +664,36 @@ export function valueText(v) {
 }
 
 /**
- * The partner ids a partners filter names: the entries that read as numbers, as text or an
- * array (listText); blank or unreadable entries name none.
+ * The partner ids a partners filter names: comma-separated text, a number, or a list of
+ * either (nested lists included). A number is the id it holds, whole part only; text is read
+ * entry by entry with parseInt. Blank or unreadable entries name none. A number is not read
+ * through its text: 1e21 is written "1e+21", which parseInt reads as 1.
  */
 export function partnerIds(v) {
   if (!v) return []
-  let text
-  try {
-    text = String(listText(v))
-  } catch {
-    return []
+  const ids = []
+  const read = (e) => {
+    if (typeof e === 'number') {
+      if (Number.isFinite(e)) ids.push(Math.trunc(e))
+    } else if (Array.isArray(e)) {
+      e.forEach(read)
+    } else {
+      for (const id of valueText(e).split(',')) {
+        const n = parseInt(id, 10)
+        if (Number.isFinite(n)) ids.push(n)
+      }
+    }
   }
-  return text.split(',').map((id) => parseInt(id, 10)).filter(Number.isFinite)
+  read(v)
+  return ids
 }
 
-/**
- * The partner ids a partners filter names (partnerIds), each written in digits. Not String(id):
- * an id of 1e21 or more is written "1e+21", which partnerIds reads back as 1.
- */
+/** Ids written in digits (BigInt), which parseInt reads back as the same id; String(1e21) is "1e+21". */
+const idTexts = (ids) => ids.map((id) => BigInt(id).toString())
+
+/** The partner ids a partners filter names (partnerIds), each written in digits. */
 export function partnerIdTexts(v) {
-  return partnerIds(v).map((id) => BigInt(id).toString())
+  return idTexts(partnerIds(v))
 }
 
 /** The social performance ids a filter names: read from text only, entries that are numbers. */
@@ -694,6 +704,11 @@ export function socialPerformanceIds(v) {
     .filter((sp) => sp.trim() !== '' && !Number.isNaN(Number(sp)))
     .map((sp) => parseInt(sp, 10))
     .filter(Number.isFinite)
+}
+
+/** The social performance ids a filter names (socialPerformanceIds), each written in digits. */
+export function socialPerformanceIdTexts(v) {
+  return idTexts(socialPerformanceIds(v))
 }
 
 /**

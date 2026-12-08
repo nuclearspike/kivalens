@@ -169,7 +169,7 @@ export declare function resolvePartnerMode(criteria: unknown): PartnerMode
 export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null
 /** A list has values when one of its entries (comma-separated text, or an array) is not blank. */
 export declare function listHasValues(v: unknown): boolean
-/** The partner ids a partners filter names; blank or unreadable entries name none. */
+/** The partner ids a partners filter names (a number as the id it holds); blank or unreadable entries name none. */
 export declare function partnerIds(v: unknown): number[]
 /** The partner ids a partners filter names, each written in digits (1e21 as 1000000000000000000000). */
 export declare function partnerIdTexts(v: unknown): string[]
@@ -183,6 +183,8 @@ export declare function listEntries(v: unknown): string[]
 export declare function valueText(v: unknown): string
 /** The social performance ids a filter names, read from text only. */
 export declare function socialPerformanceIds(v: unknown): number[]
+/** The social performance ids a filter names, each written in digits. */
+export declare function socialPerformanceIdTexts(v: unknown): string[]
 /** The words a name or use search looks for; none means the text is no filter. */
 export declare function searchTerms(text: unknown): string[]
 /** A range bound as the filter reads it; null leaves that end open. */

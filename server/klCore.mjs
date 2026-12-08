@@ -24,7 +24,7 @@ import zlib from 'node:zlib'
 import { cache, snapshots } from './runtime.mjs'
 import { gzipped, json, pathOf, readBody, redirect, text } from './http.mjs'
 import { applyAtheistData, csvToPartnerScores } from './aplus.mjs'
-import { appliedPortfolio, filterLoans, needsAplusData } from './loanFilter.mjs'
+import { appliedPortfolio, filterLoans, needsAplusData, valueText } from './loanFilter.mjs'
 import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
 import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLifecycle.mjs'
@@ -1421,6 +1421,8 @@ async function serveRssFeed(state, request, url) {
     } catch {
       return text('Invalid RSS criteria', { status: 400 })
     }
+    // JSON can be null, a number or a list; only an object holds a search.
+    if (!crit || typeof crit !== 'object' || Array.isArray(crit)) return text('Invalid RSS criteria', { status: 400 })
   } else {
     // /rss?<the same parameters a Search address uses>, so a feed reads like the
     // page it came from. `feed` names it, because `name` is a search field.
@@ -1435,7 +1437,9 @@ async function serveRssFeed(state, request, url) {
 
   const feed = crit.feed || {}
   const linkTo = feed.link_to === 'kivalens' ? 'kivalens' : 'kiva'
-  const feedName = feed.name && String(feed.name).trim() ? String(feed.name) : DEFAULT_FEED_NAME
+  // The feed's name and lender as text (valueText): one a feed holds that cannot be read as text is none.
+  const givenName = feed.name ? valueText(feed.name) : ''
+  const feedName = givenName.trim() ? givenName : DEFAULT_FEED_NAME
 
   // Cap the feed size (mirrors the original RSS handler).
   const criteria = {
@@ -1449,7 +1453,7 @@ async function serveRssFeed(state, request, url) {
 
   // Portfolio features (exclude-my-loans + balancing) require the lender's data.
   // Reject an incomplete artifact instead of silently omitting those filters.
-  const lenderId = feed.lender_id ? String(feed.lender_id) : null
+  const lenderId = (feed.lender_id && valueText(feed.lender_id)) || null
   const needsLenderData =
     criteria.portfolio.exclude_portfolio_loans === 'true' ||
     BALANCER_SLICES.some((s) => criteria.portfolio[`pb_${s}`]?.enabled)

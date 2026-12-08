@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Criteria } from '../types'
 import { criteriaToSearch } from '../../server/criteriaUrl.mjs'
+import { listEntries, listModeOf, resolvePartnerMode, resultsCap } from '../../server/loanFilter.mjs'
 
 /**
  * How the search on screen got there, for the Search page's start panel
@@ -24,11 +25,23 @@ const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 
 /**
- * Two searches are the same search when their addresses are: the stored one carries
- * Reset's own settings in full, which an address only writes where they differ.
+ * What the filter applies from the fields an address does not carry (ENGINE_ONLY_FIELDS): a cap
+ * on results, and the partner-country list, which applies only in MFI Only and whatever the
+ * order of its entries.
+ */
+function engineOnly(c: Criteria | null | undefined): string {
+  const mfi = !!c && resolvePartnerMode(c) === 'mfi'
+  const countries = mfi ? [listEntries(c?.partner?.country_code).sort(), listModeOf('country_code', c?.partner?.country_code_all_any_none)] : null
+  return JSON.stringify([resultsCap(c?.loan?.limit_results), countries])
+}
+
+/**
+ * Two searches are the same search when their addresses are (the stored one carries Reset's own
+ * settings in full, which an address only writes where they differ) and the filter applies the
+ * same from the fields an address does not carry: a cap of 1 result and one of 2 are two searches.
  */
 export const sameSearch = (a: Criteria | null | undefined, b: Criteria | null | undefined): boolean =>
-  criteriaToSearch(a) === criteriaToSearch(b)
+  criteriaToSearch(a) === criteriaToSearch(b) && engineOnly(a) === engineOnly(b)
 
 let addressRead = false
 

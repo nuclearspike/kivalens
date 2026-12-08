@@ -228,6 +228,24 @@ describe('handleRss feed', () => {
     expect(res.statusCode).toBe(400)
   })
 
+  it.each(['null', '5', '[1,2]', '"text"'])('returns 400 on criteria that are not an object (%s)', async (json) => {
+    const { res } = await call('/rss/' + encodeURIComponent(json))
+    expect(res.statusCode).toBe(400)
+  })
+
+  it.each([
+    ['an object whose toString is null', { toString: null }, 'KivaLens'],
+    ['a number', 5, '5'],
+    ['a list', ['My', 'Feed'], 'My,Feed'],
+  ])("serves a feed whose name and lender are given as %s", async (_what, value, title) => {
+    // Codex cross-examination of c7fa6831: a feed name or lender id that String() refuses failed
+    // the whole feed with 500. Read as text, one that cannot be read is none.
+    const { res } = await call(feedUrl({ feed: { name: value, lender_id: value, link_to: 'kiva' } }))
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toContain(`<title>${title}`)
+    expect((res.body.match(/<item>/g) || []).length).toBe(2)
+  })
+
   it('does not handle unrelated urls', async () => {
     expect((await call('/api/whatever')).handled).toBe(false)
   })

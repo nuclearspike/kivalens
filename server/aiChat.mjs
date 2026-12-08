@@ -12,7 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { freshCriteria } from './criteriaFields.mjs'
+import { freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
 import {
   activeFilterIds,
   balancerSettings,
@@ -23,12 +23,13 @@ import {
   LOAN_ANY_LISTS,
   limitToCount,
   listEntries,
+  listText,
   partnerCriteriaSet,
   partnerIdTexts,
   rangeBound,
   resolvePartnerMode,
   resultsCap,
-  socialPerformanceIds,
+  socialPerformanceIdTexts,
   valueText,
   withoutBalancerLists,
 } from './loanFilter.mjs'
@@ -140,20 +141,15 @@ const LOAN_VOCAB_FIELDS = { sector: 'sectors', activity: 'activities', country_c
 // A loan has exactly ONE of these, so the "all" modifier ("has ALL listed values
 // at once") can never match and always returns 0 — only tags/themes can be "all".
 const LOAN_SINGLE_VALUE = new Set(['sector', 'activity', 'country_code'])
-const LOAN_RANGE = new Set([
-  'repaid_in', 'borrower_count', 'percent_female', 'age', 'still_needed', 'loan_amount',
-  'dollars_per_hour', 'percent_funded', 'expiring_in_days', 'disbursal_in_days',
-])
+// Every range the filter applies (the registry's, less the inert ones), so a slider the lender set,
+// the A+ Team's two included, counts here as it does on the page.
+const LOAN_RANGE = new Set(LOAN_RANGE_FIELDS.filter((f) => !INERT_FIELDS.includes(f)))
 // Read by the filter as the text they hold, so only text passes.
 const LOAN_PASS = new Set(['sort', 'name', 'use', 'bonus_credit_eligibility'])
 // Lists with no Any/All/None, read as the filter reads them (listEntries), not clamped to a vocabulary.
 const LOAN_LIST_PASS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_VOCAB = new Set(['region', 'social_performance', 'religion', 'partners'])
-const PARTNER_RANGE = new Set([
-  'partner_risk_rating', 'partner_arrears', 'loans_at_risk_rate', 'partner_default', 'portfolio_yield',
-  'profit', 'currency_exchange_loss_rate', 'years_on_kiva',
-  'loans_posted', 'fundraising_loan_count',
-])
+const PARTNER_RANGE = new Set(PARTNER_RANGE_FIELDS.filter((f) => !INERT_FIELDS.includes(f)))
 const PARTNER_PASS = new Set(['charges_fees_and_interest'])
 // Every list a value can be removed from by naming it (set_criteria's remove).
 const REMOVABLE_LISTS = [
@@ -189,11 +185,11 @@ const isText = (v) => typeof v === 'string'
 
 /**
  * The partner lists as the partner tester reads them: ids in digits (partnerIdTexts), social
- * performance ids from text only (socialPerformanceIds), the other lists' entries (listEntries).
+ * performance ids from text only, in digits (socialPerformanceIdTexts), the other lists' entries (listEntries).
  */
 function partnerListText(k, v) {
   if (k === 'partners') return partnerIdTexts(v).join(',')
-  if (k === 'social_performance') return socialPerformanceIds(v).join(',')
+  if (k === 'social_performance') return socialPerformanceIdTexts(v).join(',')
   return listEntries(v).join(',')
 }
 
@@ -320,9 +316,10 @@ function applyModelPartnerIntent(result, fromModel, lender) {
   return result
 }
 
-// Order-insensitive for comma lists: "af,me" and "me,af" are the same regions.
+// Order-insensitive for comma lists: "af,me" and "me,af" are the same regions. Either side is read
+// as text without throwing (listText, valueText): the lender's side is whatever their search holds.
 function sameValue(a, b) {
-  const norm = (v) => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean).sort().join(',')
+  const norm = (v) => valueText(listText(v)).split(',').map((s) => s.trim()).filter(Boolean).sort().join(',')
   return norm(a) === norm(b)
 }
 
@@ -1092,7 +1089,7 @@ async function execTool(name, args, sctx, sse) {
       // testers (gated on atheistListProcessed) and can compute fundraising_loan_count;
       // partnerPool still overrides which partners are searched.
       let results = filterPartners({ partner: partnerCrit, portfolio: {} }, { ...loanCtx(state), partnerPool: pool })
-      const name = String(args.name || '').trim().toLowerCase()
+      const name = valueText(args.name || '').trim().toLowerCase()
       if (name) results = results.filter((p) => (p.name || '').toLowerCase().includes(name))
       const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 25)
       return { count: results.length, showing: Math.min(limit, results.length), partners: results.slice(0, limit).map(partnerRow) }
