@@ -180,7 +180,8 @@ describe('History tells searches apart as the filter does', () => {
     // An imported search can hold any JSON, and JSON.parse reads objects nested far deeper than
     // a recursive walk can follow.
     const deep = (leaf: number) => JSON.parse('{"a":'.repeat(100_000) + leaf + '}'.repeat(100_000))
-    const search = (leaf: number) => crit({ sector: deep(leaf) })
+    // A cap per group is an object the filter reads, so History walks it.
+    const search = (leaf: number) => crit({ limit_to: deep(leaf) })
     expect(criteriaKey(search(1))).toBe(criteriaKey(search(1)))
     expect(criteriaKey(search(1))).not.toBe(criteriaKey(search(2)))
   })
@@ -189,5 +190,43 @@ describe('History tells searches apart as the filter does', () => {
     let nested: unknown = 10
     for (let i = 0; i < 100_000; i++) nested = [nested]
     expect(criteriaKey(crit({}, { direct: 'mfi', partners: nested }))).toBe(criteriaKey(crit({}, { direct: 'mfi', partners: [10] })))
+  })
+})
+
+describe('History reads a list as the filter does (Codex round 4)', () => {
+  it('leaves out an entry String() refuses, rather than read the list inside it', () => {
+    // [[{toString: null}, "Agriculture"]] matches no sector on the page (String() refuses the
+    // nested list, and the filter leaves it out), so it is not the search ["Agriculture"].
+    const refused = crit({ sector: [[{ toString: null }, 'Agriculture']] })
+    expect(criteriaKey(refused)).not.toBe(criteriaKey(crit({ sector: ['Agriculture'] })))
+    expect(criteriaKey(refused)).toBe(criteriaKey(crit({})))
+    // A nested list String() reads is the text it joins to, as the filter reads it.
+    expect(criteriaKey(crit({ sector: [['Agriculture', 'Food']] }))).toBe(criteriaKey(crit({ sector: 'Agriculture,Food' })))
+  })
+
+  it('reads a list nested too deeply for String() as no list', () => {
+    let nested: unknown = 'Agriculture'
+    for (let i = 0; i < 100_000; i++) nested = [nested]
+    expect(criteriaKey(crit({ sector: [nested] }))).toBe(criteriaKey(crit({})))
+    expect(criteriaKey(crit({ sector: [nested, 'Food'] }))).toBe(criteriaKey(crit({ sector: 'Food' })))
+  })
+})
+
+describe('History reads an object as the filter does (round 5 review)', () => {
+  it('reads an object in a list, a range or a name as unset', () => {
+    // The filter reads none of these as a value (listEntries, rangeBound, searchTerms), so two
+    // searches that differ only there run the same, and are one entry.
+    for (const field of ['sector', 'loan_amount_min', 'name']) {
+      expect([field, criteriaKey(crit({ [field]: { a: 1 } }))]).toEqual([field, criteriaKey(crit({ [field]: { b: 2 } }))])
+      expect([field, criteriaKey(crit({ [field]: { a: 1 } }))]).toEqual([field, criteriaKey(crit({}))])
+    }
+    expect(criteriaKey(crit({}, { direct: 'mfi', region: { a: 1 } }))).toBe(criteriaKey(crit({}, { direct: 'mfi' })))
+  })
+
+  it('still tells apart a cap per group and a balancer by what they set', () => {
+    const cap = (limit_by: string) => crit({ limit_to: { enabled: true, count: 1, limit_by } })
+    expect(criteriaKey(cap('Country'))).not.toBe(criteriaKey(cap('Sector')))
+    const balanced = (percent: number) => ({ ...crit(), portfolio: { pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent } } }) as Criteria
+    expect(criteriaKey(balanced(0))).not.toBe(criteriaKey(balanced(5)))
   })
 })

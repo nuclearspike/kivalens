@@ -234,6 +234,20 @@ describe('since the last visit', () => {
     expect(card('Your saved searches')).toHaveTextContent('Kenya farmers · 1 new')
     expect(c).not.toHaveTextContent('Kenya farmers')
   })
+
+  it('counts a saved search as loading it puts it in force (Codex round 4 on 3186d57d)', async () => {
+    // Saved before the exclusion was text, it holds exclude_portfolio_loans: true, which loading
+    // upgrades to 'true' (asLoaded). Read without the upgrade, the row counted a loan the lender has.
+    lastVisit(48)
+    const newer = [loan(5, { kl_posted_date: new Date(NOW - 2 * H) }), loan(6, { kl_posted_date: new Date(NOW - 3 * H) })]
+    useLoanStore.setState({ loans: [...LOANS, ...newer], filteredLoans: [LOANS[0]], downloading: false })
+    kl.filter = vi.fn((c: Criteria) => (c.portfolio?.exclude_portfolio_loans === 'true' ? [newer[1], LOANS[1]] : [...newer, LOANS[1]])) as never
+    const legacy = { ...withSector('Agriculture'), portfolio: { exclude_portfolio_loans: true } }
+    useCriteriaStore.setState({ savedSearches: { ...savedSearchesBefore, 'Kenya farmers': legacy } as never })
+    renderHome()
+    await waitFor(() => expect(card('Your saved searches')).toHaveTextContent('Kenya farmers · 1 new'))
+    expect(card('Your saved searches')).toHaveTextContent('2 loans')
+  })
 })
 
 describe('the lender’s own Kiva lending', () => {

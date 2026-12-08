@@ -12,6 +12,7 @@ import { balancerScope, balancersInUse, balancesByPartner, listText, partnerCrit
 import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 import { freshThen } from '../lib/freshCriteria'
 import { noteEvent } from '../lib/rum/usageEvents'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { sameSearch } from '../lib/arrival'
 
 /**
@@ -90,8 +91,8 @@ export function isSearchInForce(criteria: Criteria | undefined, current: Criteri
 }
 
 /**
- * How many loans a saved search finds, in the mode it runs in; 0 when it cannot be
- * run. Undefined while a balancer it applies is still being read from the lender's
+ * How many loans a saved search finds as it runs once loaded (asLoaded: an old shape
+ * read as loadSearch reads it, in the mode it runs in); 0 when it cannot be run. Undefined while a balancer it applies is still being read from the lender's
  * portfolio: until then the filter runs without that balancer's list, and "Countries
  * I Don't Have" would show every country (Paul, 2026-09-28). Filtering first asks for
  * the missing part; lists count again when it arrives (loanStore.balancerDataVersion).
@@ -104,7 +105,7 @@ export function countSavedSearch(
   criteria: Criteria,
 ): number | undefined {
   try {
-    const running = inSavedSearchMode(criteria)
+    const running = asLoaded(criteria)
     const found = kl.filter(running, false).length
     if (balancersInUse(running).some(([slice, include]) => kl.balancerPending?.(slice, include))) return undefined
     return found
@@ -173,7 +174,12 @@ export interface CriteriaActions {
 
   // ---- Saved searches ---------------------------------------------------
   saveSearch: (name: string) => void
-  importSearches: (searches: Record<string, SavedSearch>) => string[]
+  /**
+   * Saves each named search, replacing a saved search of the same name, and says what each came
+   * to: `added` a new name, `replaced` a saved search of the same name, `refused` one the store
+   * could not hold, which is left out. An empty name or an empty search is skipped and is in no list.
+   */
+  importSearches: (searches: Record<string, SavedSearch>) => { added: string[]; replaced: string[]; refused: string[] }
   clearLastSwitch: () => void
   deleteSearch: (name: string) => void
   renameSearch: (oldName: string, newName: string) => void
@@ -502,17 +508,33 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         // returns the names it stored. It goes through set(), which is what makes
         // the searches outlive the tab: writing into savedSearches directly leaves
         // the browser's copy untouched until some unrelated action happens to save.
+        // Each is copied as it is kept, as JSON: one that cannot be written so (a value nested
+        // deeper than JSON.stringify follows, though JSON.parse read it) is not added, and is
+        // reported; the names returned are the ones added.
         importSearches: (searches: Record<string, SavedSearch>) => {
-          const names = Object.keys(searches).filter((name) => name && searches[name])
-          if (names.length === 0) return []
-          set((state) => {
-            for (const name of names) {
+          const added: string[] = []
+          const replaced: string[] = []
+          const refused: string[] = []
+          for (const name of Object.keys(searches)) {
+            if (!name || !searches[name]) continue
+            // Each search is stored on its own, so one the store cannot hold is left out and
+            // reported and the others are kept. structuredClone, and immer's walk of the new
+            // state, overflow the stack on a value nested a few thousand levels deep, which
+            // JSON.parse reads from an imported document.
+            try {
               // A list that arrives with a search was worked out from someone else's portfolio.
               const search = withoutBalancerLists(structuredClone(searches[name]) as SavedSearch)
-              state.savedSearches[name] = search as never
+              const had = Object.hasOwn(get().savedSearches, name)
+              set((state) => {
+                state.savedSearches[name] = search as never
+              })
+              ;(had ? replaced : added).push(name)
+            } catch (error) {
+              refused.push(name)
+              reportProblem(`saved searches: an imported search could not be kept: ${reasonOf(error)}`)
             }
-          })
-          return names
+          }
+          return { added, replaced, refused }
         },
 
         // The saved-search button names the search the criteria came from. When
@@ -578,11 +600,12 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           return Object.keys(get().savedSearches)
         },
 
-        // The search as it runs (inSavedSearchMode), so its summary, count, share link
-        // and export say what loading it does.
+        // The search as loading it puts it in force (asLoaded), so its summary, count, share
+        // link and export say what loading it does. asLoaded copies each group, so taking out
+        // empty values leaves the stored search as it is.
         getSavedSearch: (name: string): SavedSearch | undefined => {
           const s = get().savedSearches[name]
-          return s ? (inSavedSearchMode(get().stripNullValues({ ...s }) as SavedSearch) as SavedSearch) : undefined
+          return s ? (get().stripNullValues(asLoaded(s)) as SavedSearch) : undefined
         },
 
         // -------------------------------------------------------------
@@ -667,8 +690,8 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
             try {
               const crit = state.savedSearches[name]
               if (!crit) continue
-              // Matched in the mode it loads in, so a saved search means one thing.
-              const running = inSavedSearchMode(crit)
+              // Matched as it loads (asLoaded), so a saved search means one thing.
+              const running = asLoaded(crit)
               // A search that balances by the lender's portfolio matches a loan only once the
               // lender's own figures are on hand for every balancer it applies: without them
               // (no lender ID, being read, or refused by Kiva) the balancer applies nothing,

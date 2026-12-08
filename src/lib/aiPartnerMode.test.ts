@@ -765,3 +765,89 @@ describe('the assistant reads the lender’s search as the page does (Codex roun
     expect([applied!.loan.sector, applied!.loan.sector_all_any_none]).toEqual(['Retail', 'any'])
   })
 })
+
+describe('the assistant reads the lender’s search as the page does (Codex round 4)', () => {
+  // Partner 10 scores 4 with the A+ Team and partner 20 scores 2; loan 3 is Direct.
+  const partners = [
+    { id: 10, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 4, socialRating: 4 } },
+    { id: 20, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 2, socialRating: 2 } },
+  ]
+  const loans = [
+    mkLoan({ id: 1, partner_id: 10 }),
+    mkLoan({ id: 2, partner_id: 20, sector: 'Retail', terms: { repayment_interval: 'irregular' } }),
+    mkLoan({ id: 3 }),
+  ]
+  const optionsGz = gzipSync(JSON.stringify({ sectors: ['Services', 'Retail'], activities: [], themes: [], tags: [] }))
+  const loaded = { ...state, batch: 14, optionsGz, activePartners: partners, partners, allLoans: loans }
+  const scoresLoading = { ...loaded, atheistListProcessed: false }
+  async function on(st: unknown, name: string, args: Record<string, unknown>, lender: unknown) {
+    const events: Array<{ type: string; criteria?: Crit }> = []
+    const result = await execTool(name, args, { state: st, lenderId: null, criteria: lender, basket: [] }, (e: { type: string }) => events.push(e))
+    return { result, applied: events.find((e) => e.type === 'apply_criteria')?.criteria }
+  }
+  const page = (lender: unknown) => filterLoans(lender, { loans, activePartners: partners, atheistListProcessed: true }).map((l: { id: number }) => l.id)
+  // A value nested more deeply than JSON.stringify writes (it throws a RangeError at 10,000 levels).
+  const deep = (inner: unknown) => {
+    let d = inner
+    for (let i = 0; i < 12_000; i++) d = { a: d }
+    return d
+  }
+
+  it('keeps a mode and an A+ bound beside a mode key that is not a list’s', async () => {
+    // The lender cleanup read direct_all_any_none and secular_rating_min_all_any_none as list
+    // modes, and dropped Direct Only's MFI side and the A+ bound with them.
+    const lender = {
+      loan: {},
+      partner: { direct: 'mfi', direct_all_any_none: {}, secular_rating_min: 3, secular_rating_min_all_any_none: 'garbage' },
+      portfolio: {},
+    }
+    expect(page(lender)).toEqual([1])
+    expect((await on(loaded, 'analyze_loans', {}, lender)).result.count).toBe(1)
+    expect((await on(loaded, 'list_results', {}, lender)).result.count).toBe(1)
+  })
+
+  it('counts an edit that clears the only A+ bound while the scores load', async () => {
+    // The search after the edit has no A+ range, so it is counted; the one before it is not.
+    const lender = { loan: {}, partner: { direct: 'mfi', secular_rating_min: 3 }, portfolio: {} }
+    const { result, applied } = await on(scoresLoading, 'set_criteria', { criteria: { partner: { secular_rating_min: '' } } }, lender)
+    expect(page(applied)).toEqual([1, 2])
+    expect([result.count, result.countBefore]).toEqual([2, null])
+  })
+
+  it('reads a yes/no partner filter as the filter does when it compares the lender’s with the model’s', async () => {
+    // ["true"] is not a value the filter applies (threeStateSet), so "true" from the model is a
+    // request for a partner filter, and the search moves to MFI Only.
+    const kept = { loan: {}, partner: { direct: 'both', charges_fees_and_interest: ['true'] }, portfolio: {} }
+    const asked = await on(loaded, 'set_criteria', { criteria: { partner: { charges_fees_and_interest: 'true' } } }, kept)
+    expect(asked.applied!.partner.direct).toBe('mfi')
+    // Repeating the value the lender kept in Both is no request.
+    const same = { loan: {}, partner: { direct: 'both', charges_fees_and_interest: 'true' }, portfolio: {} }
+    const repeated = await on(loaded, 'set_criteria', { criteria: { partner: { charges_fees_and_interest: 'true' } } }, same)
+    expect(repeated.applied!.partner.direct).toBe('both')
+  })
+
+  it('reads a group a cap does not know, nested too deeply to write, as a group that limits nothing', async () => {
+    // criteriaSignature, the feed and the prompt wrote the group as JSON and threw.
+    const lender = { loan: { limit_to: { enabled: true, count: 1, limit_by: deep('Country') } }, partner: {}, portfolio: {} }
+    expect(page(lender)).toEqual([1, 2, 3])
+    const analyzed = (await on(loaded, 'analyze_loans', {}, lender)).result
+    expect([analyzed.count, analyzed.applied_to_search]).toEqual([3, true])
+    const feed = decodeURIComponent(String((await on(loaded, 'generate_rss_feed', {}, lender)).result.url))
+    expect(feed).toContain('"limit_to":{"enabled":true,"count":1,"limit_by":""}')
+    const prompt = buildSystemPrompt(loaded, null, lender)
+    expect(prompt).toContain('Current criteria: {"loan":{"limit_to":{"enabled":true,"count":1,"limit_by":""}}')
+    // A search that can be written is shown as the browser sent it.
+    const plain = { loan: { sector: 'Retail', limit_to: { enabled: true, count: 1, limit_by: 'Nowhere' } }, partner: {}, portfolio: {} }
+    expect(buildSystemPrompt(loaded, null, plain)).toContain(`Current criteria: ${JSON.stringify(plain)}`)
+  })
+
+  it('reports on the search in force when the model gives its lists in another order', async () => {
+    // The lists are sets to the filter; criteriaSignature compared them as text.
+    const lender = { loan: { sector: 'Services,Retail', repayment_interval: 'monthly,irregular' }, partner: {}, portfolio: {} }
+    const analyzed = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail,Services', repayment_interval: 'irregular,monthly' } } }, lender)).result
+    expect([analyzed.count, analyzed.applied_to_search]).toEqual([3, true])
+    // A different list is a preview of another search.
+    const other = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail' } } }, lender)).result
+    expect([other.count, other.applied_to_search]).toEqual([1, false])
+  })
+})

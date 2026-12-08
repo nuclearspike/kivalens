@@ -53,9 +53,10 @@ describe('a shared saved-search link', () => {
     open(link(shared))
     fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
     await waitFor(() => {
+      // Read as loading it puts it in force (asLoaded), with its mode written in.
       expect(useCriteriaStore.getState().getSavedSearch('Kenya farms')).toEqual({
         loan: { country_code: 'KE', sector: 'Agriculture' },
-        partner: {},
+        partner: { direct: 'both' },
         portfolio: {},
       })
     })
@@ -90,6 +91,30 @@ describe('a shared saved-search link', () => {
     open(link(shared))
     await screen.findByText(en.shared_searches)
     expect(document.body.textContent).toMatch(/would replace/)
+  })
+
+  it('keeps every search in the link when a number given to a search with no name is a name another has', async () => {
+    // Codex round 4 on 3186d57d: the second search took "Shared search 2", and the third, named
+    // "Shared search 2" in the link, replaced it.
+    open(link([{ loan: { sector: 'Food' } }, { loan: { sector: 'Tea' } }, { name: `${en.shared_search} 2`, loan: { sector: 'Retail' } }]))
+    fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
+    const loanOf = (name: string) => useCriteriaStore.getState().getSavedSearch(name)?.loan
+    await waitFor(() => expect(loanOf(en.shared_search)).toEqual({ sector: 'Food' }))
+    expect([loanOf(`${en.shared_search} 2`), loanOf(`${en.shared_search} 3`)]).toEqual([{ sector: 'Retail' }, { sector: 'Tea' }])
+    for (const n of [2, 3]) useCriteriaStore.getState().deleteSearch(`${en.shared_search} ${n}`)
+  })
+
+  it('adds the searches it can keep and names the one it cannot', async () => {
+    // Codex round 4 on 3186d57d: a search nested 4,000 levels deep threw while the searches were
+    // stored, so none was added and the page said nothing.
+    let deep: unknown = 'Retail'
+    for (let i = 0; i < 4_000; i++) deep = { a: deep }
+    open(link([{ name: 'Too deep', loan: { sector: deep } }, shared[0]]))
+    fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
+    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'Too deep'))
+    expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: Kenya farms.')
+    expect(useCriteriaStore.getState().getSavedSearch('Kenya farms')?.loan).toEqual(shared[0].loan)
+    expect(useCriteriaStore.getState().getSavedSearch('Too deep')).toBeUndefined()
   })
 
   it('names a search whose name cannot be read as text the way it names one with no name', async () => {

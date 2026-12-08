@@ -1,6 +1,6 @@
 import { criteriaToParams } from '../../../server/criteriaUrl.mjs'
 import { FIELD_GROUP, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
-import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap } from '../../../server/loanFilter.mjs'
+import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap, searchTerms } from '../../../server/loanFilter.mjs'
 import { useCriteriaHistory } from '../../stores/criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/criteriaStore'
 import { useLoanStore } from '../../stores/loanStore'
@@ -77,6 +77,8 @@ export function criteriaTokens(criteria: Criteria): string[] {
   }
   for (const [name, value] of params ?? []) {
     if (name === 'direct' || !FIELD_GROUP.has(name) || isResetDefault(name, value)) continue
+    // A name or a use with no word in it ("---") searches for nothing (searchTerms), as the filter reads it.
+    if ((name === 'name' || name === 'use') && searchTerms(value).length === 0) continue
     out.add(name)
     if (name === 'sort') {
       if (SORT_VALUES.has(value)) out.add(`sort:${value}`)

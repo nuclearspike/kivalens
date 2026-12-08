@@ -12,7 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
-import { freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
+import { FIELD_GROUP, freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
 import {
   activeFilterIds,
   balancerSettings,
@@ -32,6 +32,7 @@ import {
   resolvePartnerMode,
   resultsCap,
   socialPerformanceIdTexts,
+  threeStateSet,
   valueText,
   withoutBalancerLists,
 } from './loanFilter.mjs'
@@ -246,8 +247,11 @@ function validateCriteria(input, vocab, { lender = false } = {}) {
       if (cap != null) out.loan.limit_results = cap
     } else if (k === 'limit_to' && v && typeof v === 'object') {
       // The group as given (unset is Partner): one the filter does not know limits nothing, and
-      // set_criteria says so rather than drop the change. The count as the filter keeps it.
-      out.loan.limit_to = { enabled: !!v.enabled, count: limitToCount(v), limit_by: v.limit_by ?? 'Partner' }
+      // set_criteria says so rather than drop the change. A group that is not text is one the
+      // filter does not know, kept as '' so no nested value goes on to a signature or a feed.
+      // The count as the filter keeps it.
+      const by = v.limit_by == null ? 'Partner' : isText(v.limit_by) ? v.limit_by : ''
+      out.loan.limit_to = { enabled: !!v.enabled, count: limitToCount(v), limit_by: by }
     } else {
       const m = k.match(/^(.+)_(min|max)$/)
       const aan = k.match(/^(.+)_all_any_none$/)
@@ -272,11 +276,12 @@ function validateCriteria(input, vocab, { lender = false } = {}) {
   }
   if (lender) {
     for (const [group, given] of [['loan', inLoan], ['partner', inPartner]]) {
+      // Only a list of the group's own in the registry has a mode the filter reads (addAnyAllNoneTester).
+      // A mode key beside any other field (direct, a range bound) means nothing to it, and the
+      // partner-country list (a loan list's name in the partner group) applies under any mode it
+      // is given, which is left out above when unknown and so read as Any (partnerCountryMode).
       for (const field of Object.keys(out[group])) {
-        if (field.endsWith('_all_any_none') || !(`${field}_all_any_none` in given)) continue
-        // The partner-country list applies under any mode (partnerCountryMode); a mode it does
-        // not know is left out above, which it reads as Any.
-        if (group === 'partner' && field === 'country_code') continue
+        if (FIELD_GROUP.get(`${field}_all_any_none`) !== group || !(`${field}_all_any_none` in given)) continue
         if (listModeOf(field, given[`${field}_all_any_none`]) === null) delete out[group][field]
       }
     }
@@ -343,8 +348,9 @@ function applyModelPartnerIntent(result, fromModel, lender) {
 
 // Whether the model's value for partner field k is the lender's, as the filter reads both: the
 // same ids or entries in any order ("af,me" and "me,af" are the same regions; partners 1e21 and
-// "1000000000000000000000" the same partner), the same bound, the same mode. The lender's side is
-// whatever their search holds, so it is read without throwing.
+// "1000000000000000000000" the same partner), the same bound, the same mode, the same yes/no
+// ("true", or nothing for a value that is not 'true' or 'false', as threeStateSet reads it). The
+// lender's side is whatever their search holds, so it is read without throwing.
 function sameValue(k, a, b) {
   const aan = k.match(/^(.+)_all_any_none$/)
   const read = (v) =>
@@ -352,7 +358,8 @@ function sameValue(k, a, b) {
     : k === 'social_performance' ? socialPerformanceIdTexts(v)
     : aan ? [String(listModeOf(aan[1], v))]
     : /_(min|max)$/.test(k) ? [String(rangeBound(v))]
-    : listEntries(v)
+    : FIELD_GROUP.has(`${k}_all_any_none`) ? listEntries(v)
+    : [threeStateSet(v) ? v : '']
   const norm = (v) => [...new Set(read(v))].sort().join(',')
   return norm(a) === norm(b)
 }
@@ -363,9 +370,10 @@ const aplusPending = (state, crit) => !state.atheistListProcessed && needsAplusD
 const APLUS_PENDING =
   "The A+ Team research scores this search filters on are still loading for the assistant, so a count is not available yet — but the search on the left is live and the results are already visible on the user screen. Do NOT give a number, do NOT tell them nothing matches and do NOT ask them to come back."
 
-// Stable, order/empty-insensitive signature of a criteria object, so
-// analyze_loans can tell whether it previewed something OTHER than what is
-// currently applied to the user's live search.
+// Stable, order/empty-insensitive signature of validated criteria (validateCriteria), so
+// analyze_loans can tell whether it previewed something OTHER than what is currently applied to
+// the user's live search. A list is its set of entries as the filter reads it, so the same tags
+// in another order are the same search.
 function criteriaSignature(c) {
   const parts = []
   for (const sec of ['loan', 'partner', 'portfolio']) {
@@ -373,7 +381,9 @@ function criteriaSignature(c) {
     for (const k of Object.keys(s).sort()) {
       const v = s[k]
       if (v === '' || v == null) continue
-      parts.push(`${sec}.${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+      const list = sec !== 'portfolio' && (FIELD_GROUP.has(`${k}_all_any_none`) || LOAN_ANY_LISTS.has(k))
+      const entries = list && (k === 'partners' ? partnerIdTexts(v) : k === 'social_performance' ? socialPerformanceIdTexts(v) : listEntries(v))
+      parts.push(`${sec}.${k}=${list ? [...new Set(entries)].sort().join(',') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
     }
   }
   return parts.join('|')
@@ -974,9 +984,12 @@ async function execTool(name, args, sctx, sse) {
       // filters and was told each step had "narrowed" it.
       // Give a late-arriving warm start a moment to finish so we can quote a
       // real number rather than telling the user to check back.
-      // A search with an A+ range is not counted until the scores are merged (aplusPending).
-      const filterable = (await awaitReady(sctx)) && !aplusPending(state, base) && !aplusPending(state, criteria)
-      const beforeCount = filterable ? filterLoans(base, loanCtx(state)).length : null
+      // A search with an A+ range is not counted until the scores are merged (aplusPending). The
+      // search before the edit and the one after are judged apart, so an edit that clears the only
+      // A+ bound is still counted (with no count before it to compare).
+      const ready = await awaitReady(sctx)
+      const filterable = ready && !aplusPending(state, criteria)
+      const beforeCount = ready && !aplusPending(state, base) ? filterLoans(base, loanCtx(state)).length : null
 
       sctx.criteria = criteria
       sse({ type: 'apply_criteria', criteria })
@@ -1633,6 +1646,17 @@ export function lenderIdNeededNote(slices) {
   )
 }
 
+// The lender's search as the prompt shows it: as the browser sent it, or, when a value in it is
+// nested too deeply to write as JSON, as the filter reads it (validateCriteria), which holds no
+// nested value. It does not throw, so such a search does not end the turn.
+function criteriaText(state, criteria) {
+  try {
+    return JSON.stringify({ loan: criteria.loan, partner: criteria.partner, portfolio: criteria.portfolio })
+  } catch {
+    return JSON.stringify(validateCriteria(criteria, getTaxonomy(state).vocab, { lender: true }))
+  }
+}
+
 export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
   const { vocab, countries } = getTaxonomy(state)
   const language = (isKnownLocale(extra.locale) && LOCALE_LANGUAGE[extra.locale]) || 'English'
@@ -1732,7 +1756,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     lines.push(`SAVED SEARCHES: ${extra.savedSearches.join(', ')}.`)
   }
   if (criteria && (Object.keys(criteria.loan || {}).length || Object.keys(criteria.partner || {}).length)) {
-    lines.push(`Current criteria: ${JSON.stringify({ loan: criteria.loan, partner: criteria.partner, portfolio: criteria.portfolio })}`)
+    lines.push(`Current criteria: ${criteriaText(state, criteria)}`)
   }
   return lines.join('\n')
 }

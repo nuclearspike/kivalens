@@ -564,3 +564,73 @@ describe('a stored search in force that is not a search', () => {
     localStorage.removeItem('kivalens-criteria')
   })
 })
+
+describe('a saved search is read as loading it puts it in force (Codex round 4)', () => {
+  // A search saved before the exclusion was text holds exclude_portfolio_loans: true. Loading it
+  // upgrades that to 'true' (fixUpgrades), which the filter applies; read without the upgrade, the
+  // list counted 5 loans and showed 4 once the search was opened.
+  const legacy = () => crit({ loan: { sector: 'Retail' }, portfolio: { exclude_portfolio_loans: true } })
+
+  it('counts it as it loads', async () => {
+    const { countSavedSearch } = await import('./criteriaStore')
+    const kl = { filter: (c: Criteria) => (c.portfolio?.exclude_portfolio_loans === 'true' ? [1, 2, 3, 4] : [1, 2, 3, 4, 5]) }
+    expect(countSavedSearch(kl, legacy())).toBe(4)
+    expect(countSavedSearch(kl, crit({ portfolio: { exclude_portfolio_loans: false } }))).toBe(5)
+  })
+
+  it('shows, shares and exports it as it loads, and leaves the stored search as it is', () => {
+    useCriteriaStore.setState((state) => ({ savedSearches: { ...state.savedSearches, 'test-legacy': { ...legacy(), loan: { sector: 'Retail', activity: null } } } }) as never)
+    expect(store().getSavedSearch('test-legacy')?.portfolio).toEqual({ exclude_portfolio_loans: 'true' })
+    expect(store().getSavedSearch('test-legacy')?.loan).toEqual({ sector: 'Retail' })
+    expect(store().savedSearches['test-legacy']).toEqual({ ...legacy(), loan: { sector: 'Retail', activity: null } })
+  })
+
+  it('names it for a new loan only when the loan is not one the lender has', () => {
+    useCriteriaStore.setState((state) => ({ savedSearches: { ...state.savedSearches, 'test-legacy': legacy() } }) as never)
+    const kl = getKivaLoans()
+    const ready = vi.spyOn(kl, 'isReady').mockReturnValue(true)
+    const { lenderId, lenderLoans } = kl
+    kl.lenderId = 'somelender'
+    kl.lenderLoans = { somelender: [9003] }
+    try {
+      const loan = (id: number) => ({
+        id, partner_id: null, status: 'fundraising', funded_amount: 0, loan_amount: 1000,
+        location: { country_code: 'US', country: 'United States' }, terms: { repayment_interval: 'Monthly' },
+        kls_tags: [], themes: [], borrower_count: 1, kl_percent_women: 100, kl_still_needed: 500,
+        kl_percent_funded: 50, kl_name_arr: [], kls_use_or_descr_arr: [], sector: 'Retail', posted_date: '2026-06-01',
+      }) as unknown as KivaLoan
+      expect(store().getMatchingCriteria(loan(9003))).not.toContain('test-legacy')
+      expect(store().getMatchingCriteria(loan(9004))).toContain('test-legacy')
+    } finally {
+      ready.mockRestore()
+      kl.lenderId = lenderId
+      kl.lenderLoans = lenderLoans
+    }
+  })
+})
+
+describe('an imported search the store cannot hold (Codex round 4)', () => {
+  const nested = (levels: number) => {
+    let d: unknown = 'Retail'
+    for (let i = 0; i < levels; i++) d = { a: d }
+    return d
+  }
+
+  it('is left out and named, and the others are added', () => {
+    // The import stored every search in one step, and a search nested 4,000 levels deep threw
+    // in structuredClone, so none was added and the page said nothing.
+    const { added, refused } = store().importSearches({
+      'test-too-deep': crit({ loan: { sector: nested(4_000) } }),
+      'test-deep': crit({ loan: { sector: nested(500) } }),
+      'test-fine': crit({ loan: { sector: 'Retail' } }),
+    } as never)
+    expect([added, refused]).toEqual([['test-deep', 'test-fine'], ['test-too-deep']])
+    expect(store().savedSearches['test-too-deep']).toBeUndefined()
+    expect(store().savedSearches['test-fine'].loan).toEqual({ sector: 'Retail' })
+    // Saved again, it is said to replace the search of its name.
+    expect(store().importSearches({ 'test-fine': crit({ loan: { sector: 'Food' } }) } as never)).toEqual({ added: [], replaced: ['test-fine'], refused: [] })
+    // A search stored so is loaded by the same store.
+    store().loadSearch('test-deep')
+    expect(JSON.stringify(store().lastKnown.loan)).toBe(JSON.stringify({ sector: nested(500) }))
+  })
+})

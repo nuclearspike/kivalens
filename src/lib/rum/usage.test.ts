@@ -130,6 +130,14 @@ describe('which criteria a search used', () => {
     expect(criteriaTokens(crit({}, { direct: 'both' }, balance))).toEqual(['mode:both'])
   })
 
+  it('counts a name or a use only when it has a word to search for', () => {
+    // Codex round 4 on 3186d57d: "---" was counted as a use, and the filter searches for nothing.
+    for (const text of ['---', ' ', '!?']) {
+      expect([text, criteriaTokens(crit({ name: text, use: text }))]).toEqual([text, ['mode:both']])
+    }
+    expect(criteriaTokens(crit({ name: 'jane', use: 'cows' }))).toEqual(['mode:both', 'name', 'use'])
+  })
+
   it('counts the two criteria an address does not carry, as the filter applies them', () => {
     // Codex round 3 on 12945252: an imported search's cap on results and its partner-country list
     // narrow the results, and neither was reported.
