@@ -1,9 +1,8 @@
 import type { Criteria } from '../types'
+// The field length the search address reader allows, so a link's search and a preset are held to one bound.
+import { MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 
 const MAX_PRESET_LENGTH = 8_000
-const MAX_STRING_LENGTH = 1_000
-const MIN_NUMBER = -1_000_000
-const MAX_NUMBER = 1_000_000
 
 const LOAN_STRING_KEYS = new Set([
   'sort',
@@ -98,12 +97,8 @@ function safeString(value: unknown): string | null {
 }
 
 function safeNumber(value: unknown): number | null {
-  return typeof value === 'number'
-    && Number.isFinite(value)
-    && value >= MIN_NUMBER
-    && value <= MAX_NUMBER
-    ? value
-    : null
+  // Any finite number, as the search address reader takes one (criteriaUrl.mjs).
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function sanitizeLimitTo(value: unknown): PlainRecord | null {
@@ -117,7 +112,8 @@ function sanitizeLimitTo(value: unknown): PlainRecord | null {
     result.enabled = value.enabled
   }
   if ('count' in value) {
-    if (!Number.isInteger(value.count) || (value.count as number) < 1 || (value.count as number) > 100) return null
+    // Any whole number of at least 1, as the panel sets it and the address reader takes it.
+    if (!Number.isInteger(value.count) || (value.count as number) < 1) return null
     result.count = value.count
   }
   if ('limit_by' in value) {

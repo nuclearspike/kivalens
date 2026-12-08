@@ -207,6 +207,8 @@ describe('what an address may write into the app', () => {
       '?pb_country=show:gt:15:active&pb_gender=hide:lt:10:all',
       '?limit_to=3:Partner&partner_risk_rating=2..5',
       '?nonsense=1&sector=Retail&__proto__=x&constructor=y',
+      // What the panel can set past the old bounds: a limit above 100, a range past a million, every activity.
+      `?limit_to=150:Country&loan_amount=..2000000&activity=none:${ACTIVITY_OPTIONS.map((o) => o.value).join(',')}`,
     ]
     for (const address of addresses) {
       const decoded = read(address)
