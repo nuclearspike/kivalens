@@ -92,6 +92,18 @@ describe('a shared saved-search link', () => {
     expect(document.body.textContent).toMatch(/would replace/)
   })
 
+  it('names a search whose name cannot be read as text the way it names one with no name', async () => {
+    // Codex round 3 on 12945252: a name String() refuses threw while the searches were collected,
+    // and the import was reported as unreadable.
+    open(link([{ name: { toString: null }, loan: { sector: 'Retail' } }, { name: '', loan: { sector: 'Food' } }, { name: {}, loan: { sector: 'Tea' } }]))
+    fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
+    await waitFor(() => expect(useCriteriaStore.getState().getSavedSearch(en.shared_search)?.loan).toEqual({ sector: 'Retail' }))
+    expect(useCriteriaStore.getState().getSavedSearch(`${en.shared_search} 2`)?.loan).toEqual({ sector: 'Food' })
+    expect(useCriteriaStore.getState().getSavedSearch(`${en.shared_search} 3`)?.loan).toEqual({ sector: 'Tea' })
+    expect(useCriteriaStore.getState().getSavedSearch('[object Object]')).toBeUndefined()
+    for (const n of [2, 3]) useCriteriaStore.getState().deleteSearch(`${en.shared_search} ${n}`)
+  })
+
   it('says so plainly when the link carries nothing it can read', async () => {
     open('?import=not-json')
     await screen.findByText(en.shared_link_not_readable)

@@ -11,7 +11,7 @@ import { FIELD_GROUP, MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 import { ACTIVITY_OPTIONS } from './criteriaOptions'
 import { parseSearchPreset } from './searchPreset'
 import { activeCriteria, partnerTerms } from './criteriaActive'
-import { partnerIds, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { partnerIds, resolvePartnerMode, socialPerformanceIds } from '../../server/loanFilter.mjs'
 import { sameSearch } from './arrival'
 import type { Criteria } from '../types'
 
@@ -337,6 +337,34 @@ describe('a list the filter applies reaches the address as the filter reads it',
     expect(sameSearch(countries('KE,PH', 'mfi'), countries('PH, KE', 'mfi'))).toBe(true)
     // In Both a partner filter applies nothing, so it does not make another search.
     expect(sameSearch(countries('KE', 'both'), countries('PH', 'both'))).toBe(true)
+  })
+
+  it('reads a partner-country list as the partner filter applies it: with a country, under its mode', () => {
+    // Codex round 3 on 12945252: a mode with no country made another search (a false link arrival),
+    // and "KE,KE" was another search than "KE".
+    const mfi = (partner: Record<string, unknown>) => ({ loan: {}, partner: { direct: 'mfi', ...partner }, portfolio: {} }) as unknown as Criteria
+    expect(sameSearch(mfi({ country_code_all_any_none: 'none' }), mfi({}))).toBe(true)
+    expect(sameSearch(mfi({ country_code: 'KE,KE' }), mfi({ country_code: 'KE' }))).toBe(true)
+    // An unknown mode is applied as Any (partnerCountryMode); None is another search.
+    expect(sameSearch(mfi({ country_code: 'KE', country_code_all_any_none: 'garbage' }), mfi({ country_code: 'KE' }))).toBe(true)
+    expect(sameSearch(mfi({ country_code: 'KE', country_code_all_any_none: ['none'] }), mfi({ country_code: 'KE', country_code_all_any_none: 'any' }))).toBe(true)
+    expect(sameSearch(mfi({ country_code: 'KE', country_code_all_any_none: 'none' }), mfi({ country_code: 'KE' }))).toBe(false)
+  })
+
+  it('reads a partner list nested however deep without overflowing the stack', () => {
+    // Codex round 3 on 12945252: 4,000 levels of JSON lists around one id threw RangeError; JSON.parse reads far deeper.
+    let nested: unknown = 10
+    for (let i = 0; i < 100_000; i++) nested = [nested]
+    expect(partnerIds(nested)).toEqual([10])
+    expect(partnerIds([nested, '20'])).toEqual([10, 20])
+  })
+
+  it('reads a social performance list as the text it joins to', () => {
+    // Codex round 3 on 12945252: a legacy list ["1"] was read as nothing by the filter and as id 1
+    // once fixUpgrades joined it, so a saved search counted one way and opened another.
+    expect(socialPerformanceIds(['1'])).toEqual([1])
+    expect(socialPerformanceIds([{ toString: null }, '1', 2])).toEqual([1, 2])
+    expect(socialPerformanceIds(7)).toEqual([])
   })
 
   it('reads repayment choices written with spaces after the commas as the summary does', () => {

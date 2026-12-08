@@ -181,7 +181,9 @@ export declare function listText<T>(v: T): T extends readonly unknown[] ? string
 export declare function listEntries(v: unknown): string[]
 /** A value as text, and '' for one that cannot be read as text. */
 export declare function valueText(v: unknown): string
-/** The social performance ids a filter names, read from text only. */
+/** The partner-country list's mode as the partner tester reads it: "all" and "none" as given, anything else "any". */
+export declare function partnerCountryMode(raw: unknown): 'all' | 'any' | 'none'
+/** The social performance ids a filter names, from text or a list read as its text. */
 export declare function socialPerformanceIds(v: unknown): number[]
 /** The social performance ids a filter names, each written in digits. */
 export declare function socialPerformanceIdTexts(v: unknown): string[]

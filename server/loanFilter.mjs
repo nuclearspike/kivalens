@@ -489,7 +489,7 @@ function buildPartnerTester(c, ctx) {
 
   const codes = listEntries(partner.country_code)
   if (codes.length > 0) {
-    const mode = partner.country_code_all_any_none || 'any'
+    const mode = partnerCountryMode(partner.country_code_all_any_none)
     if (mode === 'none') ct.testers.push((p) => !(p.countries || []).some((c2) => codes.includes(c2.iso_code)))
     else if (mode === 'all') ct.testers.push((p) => codes.every((code) => (p.countries || []).some((c2) => c2.iso_code === code)))
     else ct.testers.push((p) => (p.countries || []).some((c2) => codes.includes(c2.iso_code)))
@@ -658,6 +658,15 @@ export function listEntries(v) {
   return typeof text === 'string' ? text.split(',').map((e) => e.trim()).filter((e) => e !== '') : []
 }
 
+/**
+ * The partner-country list's mode as the partner tester reads it: "all" and "none" as given,
+ * anything else "any". This list is the Partners page's filter and is read apart from listModeOf,
+ * which applies a list under a mode it does not know as nothing; this one it applies as Any.
+ */
+export function partnerCountryMode(raw) {
+  return raw === 'all' || raw === 'none' ? raw : 'any'
+}
+
 /** A value as text (String), and '' for one that cannot be read as text (an object whose toString throws). */
 export function valueText(v) {
   return entryTexts([v])[0] ?? ''
@@ -665,18 +674,21 @@ export function valueText(v) {
 
 /**
  * The partner ids a partners filter names: comma-separated text, a number, or a list of
- * either (nested lists included). A number is the id it holds, whole part only; text is read
- * entry by entry with parseInt. Blank or unreadable entries name none. A number is not read
- * through its text: 1e21 is written "1e+21", which parseInt reads as 1.
+ * either (nested lists included, however deep: read with a stack of its own, not recursion,
+ * which a JSON nesting of a few thousand levels overflows). A number is the id it holds, whole
+ * part only; text is read entry by entry with parseInt. Blank or unreadable entries name none.
+ * A number is not read through its text: 1e21 is written "1e+21", which parseInt reads as 1.
  */
 export function partnerIds(v) {
   if (!v) return []
   const ids = []
-  const read = (e) => {
+  const pending = [v]
+  while (pending.length > 0) {
+    const e = pending.pop()
     if (typeof e === 'number') {
       if (Number.isFinite(e)) ids.push(Math.trunc(e))
     } else if (Array.isArray(e)) {
-      e.forEach(read)
+      for (let i = e.length - 1; i >= 0; i--) pending.push(e[i])
     } else {
       for (const id of valueText(e).split(',')) {
         const n = parseInt(id, 10)
@@ -684,7 +696,6 @@ export function partnerIds(v) {
       }
     }
   }
-  read(v)
   return ids
 }
 
@@ -696,10 +707,15 @@ export function partnerIdTexts(v) {
   return idTexts(partnerIds(v))
 }
 
-/** The social performance ids a filter names: read from text only, entries that are numbers. */
+/**
+ * The social performance ids a filter names: the entries of comma-separated text, or of a list
+ * read as the text it joins to (listText, as fixUpgrades upgrades a search saved with one), that
+ * are numbers. A number alone names none.
+ */
 export function socialPerformanceIds(v) {
-  if (typeof v !== 'string') return []
-  return v
+  const text = listText(v)
+  if (typeof text !== 'string') return []
+  return text
     .split(',')
     .filter((sp) => sp.trim() !== '' && !Number.isNaN(Number(sp)))
     .map((sp) => parseInt(sp, 10))

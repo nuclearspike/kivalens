@@ -44,6 +44,7 @@ import {
   partnerIdTexts,
   rangeBound,
   resolvePartnerMode,
+  socialPerformanceIds,
 } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
@@ -162,11 +163,11 @@ function writeParams(criteria, mode) {
       : raw
     if (isList) {
       // A list is written only where the filter applies it (addAnyAllNoneTester): values
-      // as text or a list (social performance as text; partners as ids), and no mode or
-      // one it knows. Anything else filters nothing, and read back it would filter by the
-      // default.
+      // as text or a list (partners and social performance as the ids the filter reads), and
+      // no mode or one it knows. Anything else filters nothing, and read back it would filter
+      // by the default.
       const values =
-        field === 'social_performance' ? typeof raw === 'string'
+        field === 'social_performance' ? socialPerformanceIds(raw).length > 0
         : field === 'partners' ? written !== ''
         : (typeof raw === 'string' || Array.isArray(raw)) && raw.length > 0
       if (!values) continue

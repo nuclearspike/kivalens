@@ -54,6 +54,11 @@ function isSingleSearch(obj: unknown): boolean {
   return !!(o.loan || o.partner || o.portfolio)
 }
 
+/** An imported search's name: text or a number as written, or the fallback when it has none (blank, or a list or object, which names nothing). */
+function nameOf(name: unknown, fallback: string): string {
+  return (typeof name === 'string' || typeof name === 'number' ? String(name) : '') || fallback
+}
+
 function stripName(obj: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...obj }
   delete copy.name
@@ -72,14 +77,14 @@ function collectSearches(
   const out: Record<string, SavedSearch> = {}
   if (Array.isArray(obj)) {
     obj.forEach((item: Record<string, unknown>, i) => {
-      const name = String(item?.name ?? (i === 0 ? fallbackName : `${fallbackName} ${i + 1}`))
+      const name = nameOf(item?.name, i === 0 ? fallbackName : `${fallbackName} ${i + 1}`)
       out[name] = stripName(item) as unknown as SavedSearch
     })
     return out
   }
   if (isSingleSearch(obj)) {
     const o = obj as Record<string, unknown>
-    out[String(o.name ?? fallbackName)] = stripName(o) as unknown as SavedSearch
+    out[nameOf(o.name, fallbackName)] = stripName(o) as unknown as SavedSearch
     return out
   }
   for (const [name, value] of Object.entries((obj ?? {}) as Record<string, unknown>)) {

@@ -162,3 +162,32 @@ describe('what counts as a change', () => {
     expect(changedPaths(crit({ sector: 'Food' }), crit({ sector: 'Retail' }, { partners: '5' }))).toEqual(['loan.sector', 'partner.partners'])
   })
 })
+
+describe('History tells searches apart as the filter does', () => {
+  it('keeps a number in digits, so a partner given as 1e21 is not the text "1e+21"', () => {
+    // Codex round 3 on 12945252: [1e21] (partner 1e21) and ["1e+21"] (partner 1) had one key,
+    // so History kept one entry for two searches that matched different loans.
+    const mfi = (partners: unknown) => crit({}, { direct: 'mfi', partners })
+    expect(criteriaKey(mfi([1e21]))).not.toBe(criteriaKey(mfi(['1e+21'])))
+    expect(changedPaths(mfi([1e21]), mfi(['1e+21']))).toEqual(['partner.partners'])
+    expect(criteriaKey(mfi(1e21))).not.toBe(criteriaKey(mfi('1e+21')))
+    // The same id however it is written is the same search.
+    expect(criteriaKey(mfi([1e21]))).toBe(criteriaKey(mfi(['1000000000000000000000'])))
+    expect(criteriaKey(mfi(1e21))).toBe(criteriaKey(mfi('1000000000000000000000')))
+  })
+
+  it('reads an object nested however deep without overflowing the stack', () => {
+    // An imported search can hold any JSON, and JSON.parse reads objects nested far deeper than
+    // a recursive walk can follow.
+    const deep = (leaf: number) => JSON.parse('{"a":'.repeat(100_000) + leaf + '}'.repeat(100_000))
+    const search = (leaf: number) => crit({ sector: deep(leaf) })
+    expect(criteriaKey(search(1))).toBe(criteriaKey(search(1)))
+    expect(criteriaKey(search(1))).not.toBe(criteriaKey(search(2)))
+  })
+
+  it('reads a list nested however deep without overflowing the stack', () => {
+    let nested: unknown = 10
+    for (let i = 0; i < 100_000; i++) nested = [nested]
+    expect(criteriaKey(crit({}, { direct: 'mfi', partners: nested }))).toBe(criteriaKey(crit({}, { direct: 'mfi', partners: [10] })))
+  })
+})

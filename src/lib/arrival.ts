@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Criteria } from '../types'
 import { criteriaToSearch } from '../../server/criteriaUrl.mjs'
-import { listEntries, listModeOf, resolvePartnerMode, resultsCap } from '../../server/loanFilter.mjs'
+import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap } from '../../server/loanFilter.mjs'
 
 /**
  * How the search on screen got there, for the Search page's start panel
@@ -26,12 +26,14 @@ const emit = () => listeners.forEach((l) => l())
 
 /**
  * What the filter applies from the fields an address does not carry (ENGINE_ONLY_FIELDS): a cap
- * on results, and the partner-country list, which applies only in MFI Only and whatever the
- * order of its entries.
+ * on results, and the partner-country list, which applies only in MFI Only and only with a
+ * country in it, under its mode as the partner tester reads it (partnerCountryMode), whatever
+ * the order or repetition of its entries.
  */
 function engineOnly(c: Criteria | null | undefined): string {
   const mfi = !!c && resolvePartnerMode(c) === 'mfi'
-  const countries = mfi ? [listEntries(c?.partner?.country_code).sort(), listModeOf('country_code', c?.partner?.country_code_all_any_none)] : null
+  const entries = mfi ? [...new Set(listEntries(c?.partner?.country_code))].sort() : []
+  const countries = entries.length > 0 ? [entries, partnerCountryMode(c?.partner?.country_code_all_any_none)] : null
   return JSON.stringify([resultsCap(c?.loan?.limit_results), countries])
 }
 

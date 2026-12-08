@@ -8,7 +8,7 @@ import { cl } from '../lib/utils'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
 import { useUtilsStore } from './utilsStore'
-import { balancerScope, balancersInUse, balancesByPartner, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { balancerScope, balancersInUse, balancesByPartner, listText, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
 import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 import { freshThen } from '../lib/freshCriteria'
 import { noteEvent } from '../lib/rum/usageEvents'
@@ -367,6 +367,9 @@ function renameLegacyDefaultNamesWithLog(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** An object that is not a list: what a search, and each of its groups, has to be. */
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
 /**
  * The searches a stored copy holds, as zustand keeps them ({ state, version }), without
  * balancer lists: the copy given when there are none (dropStoredBalancerLists).
@@ -588,8 +591,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
 
         fixUpgrades: (crit: Criteria): Criteria => {
           const c = { ...crit, loan: { ...crit.loan }, partner: { ...crit.partner }, portfolio: { ...crit.portfolio } }
+          // As the filter reads such a list (socialPerformanceIds), leaving out an entry String() refuses.
           if (c.partner && c.partner.social_performance && Array.isArray(c.partner.social_performance)) {
-            c.partner.social_performance = (c.partner.social_performance as string[]).join(',')
+            c.partner.social_performance = listText(c.partner.social_performance)
           }
           if (c.portfolio.exclude_portfolio_loans === true as unknown) {
             c.portfolio.exclude_portfolio_loans = 'true'
@@ -775,7 +779,14 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         // No balancer list is kept, from a copy of any version (one with no version skips
         // migrate). A list there was worked out for some earlier lender, often another.
         const p = { ...stored }
-        if (stored.lastKnown) p.lastKnown = withoutBalancerLists(stored.lastKnown)
+        // A stored search that is not one (null, text, a list) is not restored: the page keeps
+        // Reset's search rather than open on one it cannot read. One is restored with each group
+        // it holds that is not an object read as empty, as the filter reads it.
+        if (isPlainObject(stored.lastKnown)) {
+          const lk = stored.lastKnown
+          const group = (g: 'loan' | 'partner' | 'portfolio') => (isPlainObject(lk[g]) ? lk[g] : {})
+          p.lastKnown = withoutBalancerLists({ ...lk, loan: group('loan'), partner: group('partner'), portfolio: group('portfolio') } as unknown as Criteria)
+        } else delete p.lastKnown
         if (stored.savedSearches) p.savedSearches = withoutListsIn(stored.savedSearches)
         // The stored copy loses them too, cleaned where it lies rather than replaced by this
         // page's snapshot, which would undo a search another tab has saved since.

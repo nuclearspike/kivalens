@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIELD_GROUP } from '../../../server/criteriaFields.mjs'
 import { ROUTES } from '../../../server/routeMap.mjs'
-import { CRITERIA, EVENTS, HOME_CARDS, PAGES, PRESET_KEYS } from '../../../cloudflare/rum/src/labels'
+import { CRITERIA, EVENTS, HOME_CARDS, PAGES, PRESET_KEYS, labelsForDashboard } from '../../../cloudflare/rum/src/labels'
 import { STAGE_IDS } from '../searchStages'
 import { useCriteriaHistory } from '../../stores/criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/criteriaStore'
@@ -128,6 +128,28 @@ describe('which criteria a search used', () => {
     const balance = { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'active' } }
     expect(criteriaTokens(crit({}, {}, balance))).toEqual(['mode:mfi', 'pb_partner'])
     expect(criteriaTokens(crit({}, { direct: 'both' }, balance))).toEqual(['mode:both'])
+  })
+
+  it('counts the two criteria an address does not carry, as the filter applies them', () => {
+    // Codex round 3 on 12945252: an imported search's cap on results and its partner-country list
+    // narrow the results, and neither was reported.
+    expect(criteriaTokens(crit({ limit_results: 2 }))).toEqual(['limit_results', 'mode:both'])
+    expect(criteriaTokens(crit({ limit_results: '2' }))).toEqual(['limit_results', 'mode:both'])
+    for (const limit_results of [0, 0.5, -3, 'garbage', {}, [], null, { toString: null }]) {
+      expect([limit_results, criteriaTokens(crit({ limit_results }))]).toEqual([limit_results, ['mode:both']])
+    }
+    expect(criteriaTokens(crit({}, { direct: 'mfi', country_code: 'PH' }))).toEqual(['mode:mfi', 'partner_country_code'])
+    expect(criteriaTokens(crit({}, { direct: 'mfi', country_code: 'PH', country_code_all_any_none: 'none' }))).toEqual(['mode:mfi', 'partner_country_code', 'partner_country_code:none'])
+    // An unknown mode is applied as Any; in Both the list applies nothing.
+    expect(criteriaTokens(crit({}, { direct: 'mfi', country_code: 'PH', country_code_all_any_none: 'garbage' }))).toEqual(['mode:mfi', 'partner_country_code'])
+    expect(criteriaTokens(crit({}, { direct: 'both', country_code: 'PH' }))).toEqual(['mode:both'])
+    expect(criteriaTokens(crit({}, { direct: 'mfi', country_code_all_any_none: 'none' }))).toEqual(['mode:mfi'])
+    // Their names, and no value, as everywhere else.
+    expect(criteriaTokens(crit({ limit_results: 2 }, { direct: 'mfi', country_code: 'PH' })).join(' ')).not.toMatch(/PH|2/)
+    for (const token of ['limit_results', 'partner_country_code']) {
+      expect(CRITERIA[token], token).toBeTruthy()
+      expect((labelsForDashboard().tab as Record<string, string>)[token], token).toBe(token === 'limit_results' ? 'Borrower' : 'Partner')
+    }
   })
 
   it('names a limit by what it groups by, and a balancer by what it balances', () => {

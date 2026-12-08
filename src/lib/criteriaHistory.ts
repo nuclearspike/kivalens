@@ -1,5 +1,5 @@
 import type { Criteria } from '../types'
-import { listText, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { entryTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -43,21 +43,45 @@ export const EMPTY_HISTORY: HistoryState = { entries: [], live: null }
 type Leaves = Map<string, unknown>
 
 /**
- * Every set value by its path ("loan.sector"), ignoring what is empty. A list is written as the
- * filter reads it (listText), leaving out an entry that cannot be read as text (an object whose
- * toString is not a function), where join throws; such an object on its own has no set values.
+ * A value as History tells searches apart by it: a whole number in digits, so 1e21 is not the
+ * text "1e+21" (the partner filter reads the number as id 1e21 and the text as id 1), anything
+ * else as text. An entry that cannot be read as text (an object whose toString is not a
+ * function) is left out.
  */
-function leaves(value: unknown, prefix = '', out: Leaves = new Map()): Leaves {
-  if (value === null || value === undefined || value === '') return out
-  if (Array.isArray(value)) {
-    if (value.length) out.set(prefix, listText(value))
-    return out
+const keyText = (v: unknown): string[] => (typeof v === 'number' && Number.isInteger(v) ? [BigInt(v).toString()] : entryTexts([v]))
+
+/** A list's entries as keyText writes them, nested lists flattened (with a stack, not recursion). */
+function listKey(list: readonly unknown[]): string {
+  const out: string[] = []
+  const pending = [...list].reverse()
+  while (pending.length > 0) {
+    const e = pending.pop()
+    if (Array.isArray(e)) for (let i = e.length - 1; i >= 0; i--) pending.push(e[i])
+    else out.push(...keyText(e))
   }
-  if (typeof value === 'object') {
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) leaves(v, prefix ? `${prefix}.${k}` : k, out)
-    return out
+  return out.join(',')
+}
+
+/**
+ * Every set value by its path ("loan.sector"), ignoring what is empty, written by keyText; an
+ * object on its own is its own set values, so one whose toString is not a function has none.
+ * Objects are walked with a stack, not recursion, which a JSON nesting of a few thousand levels
+ * overflows.
+ */
+function leaves(value: unknown): Leaves {
+  const out: Leaves = new Map()
+  const pending: Array<[unknown, string]> = [[value, '']]
+  while (pending.length > 0) {
+    const [v, prefix] = pending.pop()!
+    if (v === null || v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      if (v.length) out.set(prefix, listKey(v))
+    } else if (typeof v === 'object') {
+      for (const [k, e] of Object.entries(v as Record<string, unknown>)) pending.push([e, prefix ? `${prefix}.${k}` : k])
+    } else {
+      out.set(prefix, keyText(v).join(''))
+    }
   }
-  out.set(prefix, String(value))
   return out
 }
 

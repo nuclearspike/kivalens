@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 // The assistant reads and edits the lender's live search. In Both, partner values
 // the lender kept are greyed and change nothing, on purpose. The assistant must
@@ -654,5 +655,113 @@ describe('the assistant reads partner filters and every range as the page does',
     expect(decodeURIComponent(String((await on('generate_rss_feed', edit, lender)).result.url))).toContain('"partners":"20"')
     const { events } = await on('set_criteria', edit, lender)
     expect(events.find((e) => e.type === 'apply_criteria')!.criteria!.partner.partners).toBe('20')
+  })
+})
+
+describe('the assistant reads the lender’s search as the page does (Codex round 3)', () => {
+  // Partner 10 works in Jordan and scores 4 with the A+ Team; partner 20 scores 2; loan 3 is Direct.
+  const partners = [
+    { id: 10, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 4, socialRating: 4 } },
+    { id: 20, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5, atheistScore: { secularRating: 2, socialRating: 2 } },
+  ]
+  const loans = [mkLoan({ id: 1, partner_id: 10 }), mkLoan({ id: 2, partner_id: 20, sector: 'Retail' }), mkLoan({ id: 3 })]
+  // A sector vocabulary of its own (a batch of its own, so the taxonomy is read from it).
+  const optionsGz = gzipSync(JSON.stringify({ sectors: ['Services', 'Retail'], activities: [], themes: [], tags: [] }))
+  const loaded = { ...state, batch: 13, optionsGz, activePartners: partners, partners, allLoans: loans }
+  // The warm start publishes filterable loans before the A+ Team's scores are merged (klCore).
+  const scoresLoading = { ...loaded, atheistListProcessed: false }
+  async function on(st: unknown, name: string, args: Record<string, unknown>, lender: unknown) {
+    const events: Array<{ type: string; criteria?: Crit; items?: unknown[] }> = []
+    const result = await execTool(name, args, { state: st, lenderId: null, criteria: lender, basket: [] }, (e: { type: string }) => events.push(e))
+    return { result, applied: events.find((e) => e.type === 'apply_criteria')?.criteria, events }
+  }
+  const page = (lender: unknown) => filterLoans(lender, { loans, activePartners: partners, atheistListProcessed: true }).map((l: { id: number }) => l.id)
+
+  it('repeating a partner choice in another spelling leaves the search in Both', async () => {
+    // Both values name the same partners as the filter reads them; only a change asks for MFI Only.
+    const cases: Array<[unknown, unknown]> = [
+      [1e21, '1000000000000000000000'],
+      [[[{ toString: null }, 10], 20], '10,20'],
+      ['10, 20, 10', [20, 10]],
+    ]
+    for (const [kept, repeated] of cases) {
+      const lender = { loan: {}, partner: { direct: 'both', partners: kept }, portfolio: {} }
+      const { applied } = await on(loaded, 'set_criteria', { criteria: { partner: { partners: repeated } } }, lender)
+      expect([repeated, applied!.partner.direct]).toEqual([repeated, 'both'])
+    }
+    // A different partner is a request for partner filters.
+    const lender = { loan: {}, partner: { direct: 'both', partners: '10' }, portfolio: {} }
+    expect((await on(loaded, 'set_criteria', { criteria: { partner: { partners: '20' } } }, lender)).applied!.partner.direct).toBe('mfi')
+  })
+
+  it('keeps a partner id the model gives as a number in a list', async () => {
+    // modelCriteria wrote [1e21] as "1e+21", which the filter reads as partner 1.
+    const lender = { loan: {}, partner: { direct: 'mfi' }, portfolio: {} }
+    const { applied } = await on(loaded, 'set_criteria', { criteria: { partner: { partners: [1e21] } } }, lender)
+    expect(applied!.partner.partners).toBe('1000000000000000000000')
+    expect(page(applied)).toEqual([])
+  })
+
+  it('gives no count for an A+ search before the scores are merged', async () => {
+    // Until they are, the filter applies no A+ range, so a count would include every partner.
+    const lender = { loan: {}, partner: { direct: 'mfi', secular_rating_min: 3 }, portfolio: {} }
+    expect(page(lender)).toEqual([1])
+    for (const name of ['analyze_loans', 'list_results']) {
+      const { result } = await on(scoresLoading, name, {}, lender)
+      expect([name, result.ready, result.count]).toEqual([name, false, undefined])
+    }
+    const bulk = await on(scoresLoading, 'bulk_add_to_basket', {}, lender)
+    expect(bulk.events.some((e) => e.type === 'bulk_add')).toBe(false)
+    const set = await on(scoresLoading, 'set_criteria', { criteria: { partner: { secular_rating_min: 3 } } }, { loan: {}, partner: { direct: 'mfi' }, portfolio: {} })
+    expect(set.result.count ?? null).toBe(null)
+    const found = await on(scoresLoading, 'search_partners', { partner: { secular_rating_min: 3 } }, lender)
+    expect([found.result.ready, found.result.count]).toEqual([false, undefined])
+    // With the scores merged, the same search is counted as the page counts it.
+    expect((await on(loaded, 'analyze_loans', {}, lender)).result.count).toBe(1)
+    expect((await on(loaded, 'search_partners', { partner: { secular_rating_min: 3 } }, lender)).result.count).toBe(1)
+    // A search with no A+ range is counted while the scores load.
+    expect((await on(scoresLoading, 'analyze_loans', {}, { loan: { sector: 'Retail' }, partner: {}, portfolio: {} })).result.count).toBe(1)
+  })
+
+  it('counts a stored partner-country list, an All and a value outside the vocabulary as the page does', async () => {
+    // validateCriteria held the lender's search to the model's rules: it dropped the partner-country
+    // list, turned All into Any and dropped a value outside the loaded vocabulary.
+    const searches = [
+      { loan: {}, partner: { direct: 'mfi', country_code: 'PH' }, portfolio: {} },
+      { loan: {}, partner: { direct: 'mfi', country_code: 'PH', country_code_all_any_none: 'garbage' }, portfolio: {} },
+      { loan: {}, partner: { direct: 'mfi', country_code: 'JO,PH', country_code_all_any_none: 'all' }, portfolio: {} },
+      { loan: { sector: 'Services,Retail', sector_all_any_none: 'all' }, partner: {}, portfolio: {} },
+      { loan: { sector: 'Nonsense' }, partner: {}, portfolio: {} },
+    ]
+    for (const lender of searches) {
+      expect([lender, page(lender)]).toEqual([lender, []])
+      const analyzed = (await on(loaded, 'analyze_loans', {}, lender)).result
+      // Asked about the search in force, it reports on that search, not a preview of another.
+      expect([lender, analyzed.count, analyzed.applied_to_search]).toEqual([lender, 0, true])
+      expect([lender, (await on(loaded, 'list_results', {}, lender)).result.count]).toEqual([lender, 0])
+      expect([lender, (await on(loaded, 'bulk_add_to_basket', {}, lender)).events.some((e) => e.type === 'bulk_add')]).toEqual([lender, false])
+    }
+    // A feed of the search carries the partner-country list the page applies.
+    const feed = decodeURIComponent(String((await on(loaded, 'generate_rss_feed', {}, searches[0])).result.url))
+    expect(feed).toContain('"country_code":"PH"')
+    // A loan list under a mode the filter does not know applies nothing, on the page and here.
+    const unknownMode = { loan: { sector: 'Retail', sector_all_any_none: 'garbage' }, partner: {}, portfolio: {} }
+    expect(page(unknownMode)).toEqual([1, 2, 3])
+    expect((await on(loaded, 'analyze_loans', {}, unknownMode)).result.count).toBe(3)
+    // The partner-country list under an unknown mode is applied as Any, as the page applies it.
+    const anyMode = { loan: {}, partner: { direct: 'mfi', country_code: 'JO', country_code_all_any_none: 'garbage' }, portfolio: {} }
+    expect(page(anyMode)).toEqual([1, 2])
+    expect((await on(loaded, 'analyze_loans', {}, anyMode)).result.count).toBe(2)
+  })
+
+  it('reads the lender’s lists as they are and holds the model’s to the vocabulary', () => {
+    const vocab = { sectors: ['Retail'] }
+    expect(validateCriteria({ loan: { sector: 'Nonsense' } }, vocab, { lender: true }).loan.sector).toBe('Nonsense')
+    expect(validateCriteria({ loan: { sector: 'Nonsense' } }, vocab).loan.sector).toBeUndefined()
+  })
+
+  it('still holds the model’s own edits to the vocabulary and to Any on a single-value field', async () => {
+    const { applied } = await on(loaded, 'set_criteria', { criteria: { loan: { sector: 'Nonsense,Retail', sector_all_any_none: 'all' } } }, { loan: {}, partner: {}, portfolio: {} })
+    expect([applied!.loan.sector, applied!.loan.sector_all_any_none]).toEqual(['Retail', 'any'])
   })
 })

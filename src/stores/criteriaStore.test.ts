@@ -8,6 +8,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { useCriteriaStore } from './criteriaStore'
+import { filterPartners } from '../../server/loanFilter.mjs'
 import { useUtilsStore } from './utilsStore'
 import { getKivaLoans } from '../api/kiva'
 import type { Criteria, KivaLoan } from '../types'
@@ -64,6 +65,24 @@ describe('fixUpgrades (legacy shapes from older saved searches)', () => {
   ])('converts boolean exclude_portfolio_loans %s to "%s"', (input, expected) => {
     const out = store().fixUpgrades(crit({ portfolio: { exclude_portfolio_loans: input } }))
     expect(out.portfolio.exclude_portfolio_loans).toBe(expected)
+  })
+
+  it('reads a legacy list it cannot read every entry of as the filter does, without throwing', () => {
+    // Codex round 3 on 12945252: an imported [{toString: null}, "1"] threw here, in loading the
+    // search and in asking whether it is the search in force.
+    const out = store().fixUpgrades(crit({ partner: { direct: 'mfi', social_performance: [{ toString: null }, '1'] } }))
+    expect(out.partner.social_performance).toBe('1')
+  })
+
+  it('a legacy list filters the same partners before and after the upgrade', () => {
+    // Codex round 3 on 12945252: the filter read ["1"] as no filter and the upgraded "1" as id 1,
+    // so a saved search counted one way and opened another.
+    const pool = [10, 20].map((id) => ({ id, status: 'active', kl_sp: id === 10 ? [1] : [], kl_regions: [], countries: [] }))
+    const ids = (c: Criteria) => filterPartners(c, { partnerPool: pool, atheistListProcessed: true }).map((p: { id: number }) => p.id)
+    for (const social_performance of [['1'], [{ toString: null }, '1'], [['1']]]) {
+      const legacy = crit({ partner: { direct: 'mfi', social_performance } })
+      expect([social_performance, ids(legacy), ids(store().fixUpgrades(legacy))]).toEqual([social_performance, [10], [10]])
+    }
   })
 
   it('does not mutate the criteria it was given', () => {
@@ -518,5 +537,30 @@ describe('no search keeps a balancer list: the filter reads the current lenderâ€
     const saved = readFileSync(path.join(process.cwd(), 'src/components/SavedSearches.tsx'), 'utf8')
     expect(saved).toMatch(/return countSavedSearch\(kl, crit\)\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\bsavedSearches\b[^\]]*\]\)/)
     expect(saved).toMatch(/return counts\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\]\)/)
+  })
+})
+
+describe('a stored search in force that is not a search', () => {
+  it('is not restored: the page keeps the search it has', async () => {
+    // Codex round 3 on 12945252: {"lastKnown": null} was kept, and the criteria panel threw reading lastKnown.loan.
+    const kept = crit({ loan: { sector: 'Kept' }, partner: { direct: 'both' } })
+    for (const lastKnown of [null, 'Retail', [], 5]) {
+      useCriteriaStore.setState({ lastKnown: kept })
+      localStorage.setItem('kivalens-criteria', JSON.stringify({ state: { lastKnown }, version: 3 }))
+      await useCriteriaStore.persist.rehydrate()
+      expect([lastKnown, store().lastKnown]).toEqual([lastKnown, kept])
+    }
+    localStorage.removeItem('kivalens-criteria')
+  })
+
+  it('is restored with each group it holds that is not an object read as empty, as the filter reads it', async () => {
+    for (const loan of [undefined, null, [], 5, 'Retail', { sector: 'Retail' }]) {
+      localStorage.setItem('kivalens-criteria', JSON.stringify({ state: { lastKnown: { loan, partner: { direct: 'mfi', partners: '10' } } }, version: 3 }))
+      await useCriteriaStore.persist.rehydrate()
+      const { lastKnown } = store()
+      const expected = loan && typeof loan === 'object' && !Array.isArray(loan) ? loan : {}
+      expect([loan, lastKnown.loan, lastKnown.partner, lastKnown.portfolio]).toEqual([loan, expected, { direct: 'mfi', partners: '10' }, {}])
+    }
+    localStorage.removeItem('kivalens-criteria')
   })
 })

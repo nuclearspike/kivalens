@@ -233,6 +233,11 @@ describe('digest — criteria diff', () => {
   })
 
   it('survives unparseable/truncated criteria without throwing', () => {
+    // Codex round 3 on 12945252: the Ask logger can write "null", which parsed and then threw on .loan.
+    for (const odd of ['null', '5', '"text"', 'true']) {
+      expect(criteriaDiff(turn({ criteriaIn: odd, criteriaOut: JSON.stringify({ loan: { sector: 'Food' } }) })).added).toEqual(['loan.sector=Food'])
+      expect(() => buildDigestHtml('2026-08-13', [turn({ criteriaIn: odd, criteriaOut: odd })])).not.toThrow()
+    }
     expect(() => criteriaDiff(turn({ criteriaIn: '{"loan":{"sec', criteriaOut: null }))).not.toThrow()
     expect(criteriaDiff(turn({ criteriaIn: '{"loan":{"sec', criteriaOut: null })).added).toEqual([])
   })
