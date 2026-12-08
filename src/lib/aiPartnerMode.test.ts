@@ -382,6 +382,24 @@ describe('the assistant never carries a balancer list', () => {
     expect(prompt).not.toMatch(/shows how many Direct loans that leaves out|as the set_criteria note counts it|\d+ Direct loans drop out/)
   })
 
+  it('explains fewer loans shown by the search itself, never by sending the lender to the count bar', () => {
+    // Codex round 13: the standing instructions said the count bar "already says it", beside
+    // the rule to point to no count of Direct loans. The bar counts matches before any cap on
+    // results and is not shown when no loan matches, so its figures need not add up to the
+    // difference: under a one-per-country cap the list kept two loans while the bar counted two
+    // Direct loans, and with no results there was no bar.
+    const prompt = buildSystemPrompt(state, 'somelender', null)
+    const at = prompt.indexOf('When the user asks why the shown count is below the total')
+    expect(at).toBeGreaterThan(-1)
+    const why = prompt.slice(at, prompt.indexOf('\n', at) === -1 ? undefined : prompt.indexOf('\n', at))
+    expect(why).not.toMatch(/already says it/)
+    expect(why).toMatch(/Do not send them to the count bar for the difference: its figures count loans that match before any cap on results, and it is not shown when no loan matches/)
+    for (const reason of [/under MFI Only Direct loans are not in the results/, /under Direct Only MFI loans are not/, /exclude-funded filter/, /portfolio balancing/, /a cap on results/, /the criteria they set/]) {
+      expect(why).toMatch(reason)
+    }
+    expect(why).toMatch(/give no number of Direct loans taken out/)
+  })
+
   it('a reset is the search a later edit in the same reply starts from', async () => {
     // Codex round 11: reset_criteria left the server's copy of the search as it was, so a
     // set_criteria after it merged onto the search before the reset and brought Retail back.

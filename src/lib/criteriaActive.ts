@@ -172,11 +172,13 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
     }
   }
 
-  // loan singles + free text
+  // loan singles + free text; repayment interval and currency loss are lists, named by the
+  // entries the filter applies (listEntries), as the other lists are.
   for (const [k, label] of Object.entries(LOAN_SINGLE)) {
     const v = loan[k]
     if (on.has(`loan.${k}`)) {
-      out.push({ id: `loan.${k}`, label, value: fmt(v), without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
+      const value = k === 'bonus_credit_eligibility' ? fmt(v) : listEntries(v).join(', ')
+      out.push({ id: `loan.${k}`, label, value, without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
     }
   }
   for (const k of ['name', 'use']) {

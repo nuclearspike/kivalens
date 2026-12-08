@@ -695,6 +695,8 @@ export function rangeBound(v) {
 
 const LOAN_LISTS = ['sector', 'activity', 'country_code', 'themes', 'tags']
 const LOAN_SINGLES = ['bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability']
+// Of those, the lists with no Any/All/None of their own: a loan matches any one entry.
+const LOAN_ANY_LISTS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 'charges_fees_and_interest']
 
 /**
@@ -715,7 +717,9 @@ export function activeFilterIds(c) {
   for (const base of LOAN_RANGE_FIELDS) {
     if (rangeBound(loan[`${base}_min`]) != null || rangeBound(loan[`${base}_max`]) != null) out.push(`loan.${base}`)
   }
-  for (const k of LOAN_SINGLES) if (loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
+  for (const k of LOAN_SINGLES) {
+    if (LOAN_ANY_LISTS.has(k) ? listHasValues(loan[k]) : loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
+  }
   for (const k of ['name', 'use']) if (searchTerms(loan[k]).length > 0) out.push(`loan.${k}`)
   // Unset, the group is Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to
@@ -802,8 +806,11 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   ct.addAnyAllNoneTester('tags', null, listModeDefault('tags'), (l) => l.kls_tags, true)
   ct.addAnyAllNoneTester('themes', null, listModeDefault('themes'), (l) => l.themes, true)
 
-  ct.addFieldContainsOneOfArrayTester(criteria.loan.repayment_interval, (l) => l.terms.repayment_interval ?? 'unknown')
-  ct.addFieldContainsOneOfArrayTester(criteria.loan.currency_exchange_loss_liability, (l) => l.terms.loss_liability?.currency_exchange)
+  // Read as every other list is (listEntries), so the page and a feed read from its address
+  // apply one list. Not compared as given: an entry holding two choices ("lender,shared")
+  // would match no loan while the address, written as text, names both.
+  ct.addFieldContainsOneOfArrayTester(listEntries(criteria.loan.repayment_interval), (l) => l.terms.repayment_interval ?? 'unknown')
+  ct.addFieldContainsOneOfArrayTester(listEntries(criteria.loan.currency_exchange_loss_liability), (l) => l.terms.loss_liability?.currency_exchange)
 
   ct.addRangeTesters('repaid_in', (l) => l.kls_repaid_in)
   // Loans from the KivaLens server carry borrower_count; loans read straight

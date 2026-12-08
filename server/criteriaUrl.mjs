@@ -36,8 +36,9 @@ import {
   PARTNER_MODES,
   RANGE_FIELDS,
   STRING_FIELDS,
+  listModeDefault,
 } from './criteriaFields.mjs'
-import { balancerSettings, limitToCount, listText, resolvePartnerMode } from './loanFilter.mjs'
+import { balancerSettings, limitToCount, listText, partnerIds, resolvePartnerMode } from './loanFilter.mjs'
 import { formatSearch } from './routeMap.mjs'
 
 const MODES = new Set(['all', 'any', 'none'])
@@ -56,6 +57,12 @@ function num(value) {
 function text(value) {
   const s = String(value ?? '')
   return s.length > 0 && s.length <= MAX_STRING_LENGTH && !s.includes('\0') ? s : null
+}
+
+/** Whether a list's value begins the way a mode is written ("any:Group"), which criteriaFromParams takes as the mode. */
+function startsLikeMode(value) {
+  const colon = value.indexOf(':')
+  return colon !== -1 && MODES.has(value.slice(0, colon))
 }
 
 // ---------------------------------------------------------------------------
@@ -142,13 +149,20 @@ function writeParams(criteria, mode) {
       // A list is written only where the filter applies it (addAnyAllNoneTester): values
       // as text or a list (social performance as text), and no mode or one it knows.
       // Anything else filters nothing, and read back it would filter by the default.
-      const values = field === 'social_performance' ? typeof raw === 'string' : typeof raw === 'string' || Array.isArray(raw)
+      // Partner ids as the filter reads them (partnerIds), from a number too.
+      const values =
+        field === 'social_performance' ? typeof raw === 'string'
+        : field === 'partners' ? partnerIds(raw).length > 0
+        : typeof raw === 'string' || Array.isArray(raw)
       if (!values || raw.length === 0) continue
       if (listMode && !(typeof listMode === 'string' && MODES.has(listMode))) continue
     }
-    const value = text(listText(raw))
+    const value = text(field === 'partners' ? partnerIds(raw).join(',') : listText(raw))
     if (value === null) continue
-    params.set(field, listMode && MODES.has(listMode) ? `${listMode}:${value}` : value)
+    // A value that begins like a mode carries its mode, the default when it has none, so
+    // it is read back as itself and not as that mode ("any:Group" is not Group in Any).
+    const written = listMode && MODES.has(listMode) ? listMode : isList && startsLikeMode(value) ? listModeDefault(field) : null
+    params.set(field, written ? `${written}:${value}` : value)
   }
 
   return params

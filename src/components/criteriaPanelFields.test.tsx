@@ -82,3 +82,48 @@ describe('the criteria tabs and the registry', () => {
     expect(expected.filter((f) => !fields.has(f))).toEqual([])
   })
 })
+
+describe('a search imported with values the panel cannot read as text', () => {
+  it('shows the entries it can read and throws on none of them', () => {
+    // Codex round 13: tags [{ toString: null }, "#Animals"] (JSON.parse gives such an object)
+    // threw "Cannot convert object to primitive value" in the Tags dropdown, which took the
+    // whole criteria panel down, while the filter, the chips and the address read #Animals.
+    // Every control that shows a stored value reads it the same way.
+    const odd = { toString: null }
+    const imported = {
+      loan: {
+        tags: [odd, '#Animals'],
+        tags_all_any_none: odd,
+        repayment_interval: [odd, 'Monthly'],
+        bonus_credit_eligibility: odd,
+        sort: odd,
+        name: odd,
+        use: odd,
+      },
+      partner: { direct: 'mfi', region: [odd, 'af'], region_all_any_none: odd, charges_fees_and_interest: odd },
+      portfolio: {},
+    } as unknown as Criteria
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <LoanCriteriaPanel criteria={imported} onUpdate={noop} onInspectSelect={noop} onInspectEnd={noop} countAanModes={() => null} />
+          <PartnerCriteriaPanel
+            criteria={imported}
+            onUpdate={noop}
+            onInspectSelect={noop}
+            onInspectEnd={noop}
+            countAanModes={() => null}
+            onClearPartnerFilters={noop}
+            onRequestMfiOnly={async () => true}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    )
+    const chips = (field: string) =>
+      [...document.querySelectorAll(`[data-aikl="crit-${field}"] .Select__multi-value__label`)].map((el) => el.textContent)
+    expect(chips('tags')).toEqual([en.animals])
+    expect(chips('repayment_interval')).toEqual([en.monthly])
+    expect(chips('region')).toEqual([en.africa])
+    expect((document.querySelector('[data-aikl="crit-name"] input') as HTMLInputElement).value).toBe('')
+  })
+})

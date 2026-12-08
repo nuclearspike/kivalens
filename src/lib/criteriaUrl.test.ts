@@ -251,6 +251,33 @@ describe('a list with an entry that cannot be read as text', () => {
   })
 })
 
+describe('a list the filter applies reaches the address as the filter reads it', () => {
+  const read = (c: unknown) => criteriaFromParams(criteriaToParams(c as Criteria))
+
+  it('writes partner ids the filter reads from a number', () => {
+    // Codex round 13: partners: 10 restricted the page and the legacy feed to partner 10,
+    // and the address left it out, so a feed read from the address listed every partner.
+    const params = criteriaToParams({ loan: {}, partner: { direct: 'mfi', partners: 10 }, portfolio: {} } as unknown as Criteria)
+    expect(params.get('partners')).toBe('10')
+    expect(read({ loan: {}, partner: { direct: 'mfi', partners: 10 }, portfolio: {} })?.partner).toEqual({ partners: '10' })
+    // Ids as the filter reads them (partnerIds): entries that are not numbers name none.
+    expect(criteriaToParams({ loan: {}, partner: { direct: 'mfi', partners: 'abc,10, 11' }, portfolio: {} } as unknown as Criteria).get('partners')).toBe('10,11')
+    expect(criteriaToParams({ loan: {}, partner: { direct: 'mfi', partners: 'abc' }, portfolio: {} } as unknown as Criteria).has('partners')).toBe(false)
+  })
+
+  it('gives a value written like a mode its own mode, so it is read back as itself', () => {
+    // Codex round 13: a theme named any:Group was read back as the theme Group in Any mode.
+    const themes = criteriaToParams({ loan: { themes: 'any:Group' }, partner: {}, portfolio: {} } as unknown as Criteria)
+    expect(themes.get('themes')).toBe('all:any:Group')
+    expect(read({ loan: { themes: 'any:Group' }, partner: {}, portfolio: {} })?.loan).toEqual({ themes: 'any:Group', themes_all_any_none: 'all' })
+    expect(read({ loan: { sector: 'none:Retail', sector_all_any_none: 'none' }, partner: {}, portfolio: {} })?.loan).toEqual({ sector: 'none:Retail', sector_all_any_none: 'none' })
+    expect(read({ loan: {}, partner: { direct: 'mfi', region: ['all:af', 'as'] }, portfolio: {} })?.partner).toEqual({ region: 'all:af,as', region_all_any_none: 'any' })
+    // A value that does not start like a mode is written as before.
+    const plain = criteriaToParams({ loan: { themes: 'Group', sector: 'odd:Retail' }, partner: {}, portfolio: {} } as unknown as Criteria)
+    expect([plain.get('themes'), plain.get('sector')]).toEqual(['Group', 'odd:Retail'])
+  })
+})
+
 describe('the registry', () => {
   it('gives every field exactly one group, and no two groups a shared name', () => {
     const seen = new Map<string, string>()
