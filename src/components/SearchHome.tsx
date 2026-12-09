@@ -13,7 +13,8 @@ import type { Criteria, KivaLoan } from '../types'
 import { clearLinkArrival, sameSearch, useLinkArrival } from '../lib/arrival'
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
-import { criteriaDetails, criteriaSummary, describeCriteria, labelOf, valueOf, type DescribeDeps } from '../lib/describeCriteria'
+import { criteriaDetails, describeCriteria, labelOf, lineText, partnerLinesNotApplied, valueOf, type DescribeDeps } from '../lib/describeCriteria'
+import { CriteriaSummary } from './CriteriaSummary'
 import { removalSuggestions, type RemovalSuggestion } from '../lib/removalSuggestions'
 import { buildBasketMix, concentrationWarnings, sanitizeLimits } from '../lib/basketMix'
 import { lsj } from '../lib/localStorage'
@@ -29,6 +30,11 @@ import KivaImage from './KivaImage'
  * The Search page's right-hand panel when no loan is open: it meets the lender
  * where they are rather than welcoming everyone as a newcomer (Paul, 2026-09-27).
  * Which cards show, and in what order, is src/lib/searchStages.ts; this draws them.
+ *
+ * The first card is always the search on screen, said in full: everything it changes
+ * from Reset in the Saved tab's words (describeCriteria), how many loans it finds, and
+ * which saved search it is. Paul, 2026-12-09: "without going through every tab,
+ * there's no summary anywhere of what the criteria is." It follows every change.
  *
  * Everything that decides a card is already in the browser when the page opens,
  * so the cards do not come and go as data arrives. Numbers that need the loan set
@@ -96,6 +102,7 @@ export default function SearchHome() {
   const balancerDataVersion = useLoanStore((s) => s.balancerDataVersion)
   const lastKnown = useCriteriaStore((s) => s.lastKnown)
   const savedSearches = useCriteriaStore((s) => s.savedSearches)
+  const lastSwitch = useCriteriaStore((s) => s.lastSwitch)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const lenderObj = useUtilsStore((s) => s.lenderObj)
   const aiServerEnabled = useUtilsStore((s) => s.aiServerEnabled)
@@ -259,7 +266,54 @@ export default function SearchHome() {
           ? t('home_welcome_back_name', { name: lenderObj.name })
           : t('home_welcome_back')
 
-  const cards: ReactNode[] = []
+  // --- the search on screen, said in full: first, whatever else the panel shows ---
+  // Which saved search it is, if any: the one it was opened from (lastSwitch, which the
+  // Saved Searches button names too), else any the lender's or KivaLens's that it equals.
+  const savedInForce = useMemo(() => {
+    if (lastSwitch && isSearchInForce(savedSearches[lastSwitch], lastKnown)) return lastSwitch
+    const names = Object.keys(savedSearches ?? {})
+    const own = names.filter((n) => !DEFAULT_SAVED_SEARCH_NAMES.has(n))
+    return [...own, ...names.filter((n) => DEFAULT_SAVED_SEARCH_NAMES.has(n))].find((n) => isSearchInForce(savedSearches[n], lastKnown)) ?? null
+  }, [savedSearches, lastKnown, lastSwitch])
+  // Opened from a saved search and changed since: Reset, History and a link each clear lastSwitch.
+  const startedFrom = !savedInForce && lastSwitch && savedSearches[lastSwitch] ? lastSwitch : null
+  const notApplied = partnerLinesNotApplied(lastKnown, deps)
+  const findsText = loansReady
+    ? t(one(filteredLoans.length) ? 'home_search_finds_one' : 'home_search_finds', { count: number(filteredLoans.length) })
+    : t('home_search_finds', { count: '…' })
+
+  const cards: ReactNode[] = [
+    <Card key="search" title={t('home_search_title')}>
+      <p>
+        <strong>{findsText}</strong>
+      </p>
+      {savedInForce ? (
+        <p>{t('home_search_saved', { name: t(savedInForce) })}</p>
+      ) : startedFrom ? (
+        <p>{t('home_search_from_saved', { name: t(startedFrom) })}</p>
+      ) : null}
+      {lines.length > 0 ? (
+        <>
+          <p className="kl-home-note">{t('home_search_changed')}</p>
+          <CriteriaSummary lines={lines} level={4} />
+        </>
+      ) : (
+        <p>{t('home_search_nothing_changed')}</p>
+      )}
+      {/* A changed sort is one of the lines above; the default one is said here, since it orders what shows. */}
+      {lines.some((l) => l.id === 'loan.sort') ? null : <p className="kl-home-note">{t('home_search_default_sort')}</p>}
+      {notApplied.length > 0 ? (
+        <div className="kl-home-not-applied">
+          <p className="kl-home-note">{t('home_search_partner_not_applied')}</p>
+          <ul className="kl-criteria-summary-lines">
+            {notApplied.map((l) => (
+              <li key={l.id}>{lineText(l)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Card>,
+  ]
   for (const stage of stages) {
     if (stage === 'link' && link) {
       // The search the link replaced comes back as it runs, like any other picked from a list.
@@ -267,8 +321,7 @@ export default function SearchHome() {
       const previousLines = describe(previous)
       cards.push(
         <Card key={stage} title={t('home_link_title')}>
-          <p className="kl-home-summary" title={criteriaDetails(lines, t)}>{criteriaSummary(lines, t)}</p>
-          <p>{t(one(filteredLoans.length) ? 'home_link_finds_one' : 'home_link_finds', { count: number(filteredLoans.length) })}</p>
+          <p>{t('home_link_body')}</p>
           <div className="kl-home-actions">
             <LinkSaveButton onSaved={() => act('link')} />
             {previousLines.length > 0 ? (
@@ -406,8 +459,7 @@ export default function SearchHome() {
     } else if (stage === 'continuing') {
       cards.push(
         <Card key={stage} title={t('home_continue_title')}>
-          <p className="kl-home-summary" title={criteriaDetails(lines, t)}>{criteriaSummary(lines, t)}</p>
-          <p>{t(one(filteredLoans.length) ? 'home_continue_finds_one' : 'home_continue_finds', { count: number(filteredLoans.length) })}</p>
+          <p>{t('home_continue_body')}</p>
           <p className="kl-home-note">{t('home_continue_history')}</p>
           <div className="kl-home-actions">
             <Button size="sm" variant="outline-secondary" onClick={() => { act(stage); useCriteriaStore.getState().startFresh() }}>

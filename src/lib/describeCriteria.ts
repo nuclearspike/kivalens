@@ -2,7 +2,7 @@ import type { BalancerConfig, Criteria } from '../types'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { FIELD_CHOICES, SORT_OPTIONS } from './criteriaOptions'
 import { APLUS_RANGE_FIELDS, DEFAULT_FEED_NAME, RANGES_PASSING_UNRATED } from '../../server/criteriaFields.mjs'
-import { balancerSettings } from '../../server/loanFilter.mjs'
+import { balancerSettings, resolvePartnerMode } from '../../server/loanFilter.mjs'
 
 /**
  * A search, in the words the criteria panel uses: one line per thing it sets.
@@ -167,6 +167,23 @@ export function describeCriteria(c: Criteria, deps: DescribeDeps, options: Descr
     lines.push({ id: 'portfolio.include', label: deps.t('exclude_my_loans'), value: deps.t('no_include_loans_ive_made') })
   }
   return lines
+}
+
+/**
+ * The partner settings a search keeps but does not apply. Partner criteria and balance
+ * by partner filter only in MFI Only (resolvePartnerMode), so in Both or Direct Only
+ * describeCriteria rightly leaves them out, yet the lender set them and the Partner tab
+ * still shows them. Said in the words they would have in MFI Only; none in MFI Only.
+ *
+ * It does not count what the balancer would hide: asking for that reads the lender's
+ * portfolio, and a balancer that applies to nothing must never start that read.
+ */
+export function partnerLinesNotApplied(c: Criteria, deps: DescribeDeps): CriteriaLine[] {
+  if (resolvePartnerMode(c) === 'mfi') return []
+  const asMfi = { ...c, partner: { ...(c.partner ?? {}), direct: 'mfi' } } as Criteria
+  return describeCriteria(asMfi, { ...deps, balancerCount: undefined }).filter(
+    (l) => (l.id.startsWith('partner.') && l.id !== 'partner.direct') || l.id === 'portfolio.pb_partner',
+  )
 }
 
 /** An RSS feed's own settings, which the search it carries does not hold. */

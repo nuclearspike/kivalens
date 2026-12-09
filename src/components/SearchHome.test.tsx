@@ -149,7 +149,10 @@ describe('a search from a link', () => {
     loansReady()
     renderHome()
     const c = card('A search from a link')
-    expect(c).toHaveTextContent('Sector: Retail')
+    // The search itself is said once, in full, in the card above this one.
+    expect(c).toHaveTextContent('The search above came from a link or a bookmark.')
+    expect(c).not.toHaveTextContent('Sector: Retail')
+    expect(card('Your search')).toHaveTextContent('Sector: Retail')
     fireEvent.click(within(c).getByRole('button', { name: 'Save this search' }))
     await waitFor(() => expect(within(c).getByText('Saved as “Shared with me”.')).toBeInTheDocument())
     expect(useCriteriaStore.getState().savedSearches['Shared with me']).toBeTruthy()
@@ -184,7 +187,9 @@ describe('where you left off', () => {
     loansReady()
     renderHome()
     const c = card('Where you left off')
-    expect(c).toHaveTextContent('Sector: Retail')
+    expect(c).toHaveTextContent('The search above is the one you had last time.')
+    expect(c).not.toHaveTextContent('Sector: Retail')
+    expect(card('Your search')).toHaveTextContent('Sector: Retail')
     fireEvent.click(within(c).getByRole('button', { name: 'Start fresh' }))
     expect(sameSearch(useCriteriaStore.getState().lastKnown, freshCriteria())).toBe(true)
   })
@@ -355,5 +360,96 @@ describe('the search already showing', () => {
     expect(row.querySelector('.kl-home-row-in-force')).toBeVisible()
     expect(within(row).queryByRole('button')).toBeNull()
     expect(within(c).getAllByRole('button', { name: /^Open / }).length).toBeGreaterThan(0)
+  })
+})
+
+describe('the search on screen', () => {
+  // Paul, 2026-12-09: "it sometimes can be really difficult to see just exactly what criteria you
+  // have changed from normal ... without going through every tab, there's no summary anywhere".
+  const titles = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+  const f = freshCriteria()
+  // Paul's own example: repaid within 6 months, borrowers younger than 25.
+  const his = { ...f, loan: { ...f.loan, repaid_in_max: 6, age_max: 25 } } as Criteria
+
+  it('comes first and, for a search Reset left alone, says so, with what it finds and the default sort', () => {
+    useLoanStore.setState({ basket: [{ loan_id: 1, amount: 25 }] })
+    loansReady()
+    renderHome()
+    expect(titles()[0]).toBe('Your search')
+    expect(titles()).toContain('Your basket')
+    const c = card('Your search')
+    expect(c).toHaveTextContent('This search finds 4 loans.')
+    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).toHaveTextContent('Sorted by final repayment date, the default.')
+    expect(c).not.toHaveTextContent('Changed from Reset:')
+  })
+
+  it('says every setting changed from Reset, a section per criteria tab, in the Saved tab’s words', () => {
+    const search = { ...his, loan: { ...his.loan, sort: 'expiring' }, partner: { ...his.partner, direct: 'mfi', partner_risk_rating_min: 3 } } as Criteria
+    useCriteriaStore.setState({ lastKnown: search })
+    loansReady()
+    renderHome()
+    const c = card('Your search')
+    expect(c).toHaveTextContent('Changed from Reset:')
+    // Sections sit one level under the card's own heading.
+    const borrower = within(c).getByRole('heading', { name: 'Borrower', level: 4 }).closest('section') as HTMLElement
+    expect(within(borrower).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Repaid in (mo): up to 6', 'Age: up to 25', 'Sort: Expiring'])
+    const partner = within(c).getByRole('heading', { name: 'Partner', level: 4 }).closest('section') as HTMLElement
+    expect(within(partner).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['MFI / Direct: MFI Only', 'Risk Rating (stars): at least 3'])
+    // A sort of its own is one of the lines, so the default is not claimed.
+    expect(c).not.toHaveTextContent('Sorted by final repayment date, the default.')
+  })
+
+  it('follows every change to the search, and holds its count line while the loans load', () => {
+    renderHome()
+    const c = card('Your search')
+    expect(c).toHaveTextContent('This search finds … loans.')
+    act(() => {
+      useCriteriaStore.setState({ lastKnown: his })
+      loansReady(LOANS.slice(0, 1))
+    })
+    expect(c).toHaveTextContent('This search finds 1 loan.')
+    expect(c).toHaveTextContent('Repaid in (mo): up to 6')
+    act(() => useCriteriaStore.getState().startFresh())
+    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).not.toHaveTextContent('Repaid in (mo)')
+  })
+
+  it('names the saved search it is, and the one it started from once changed', () => {
+    loansReady()
+    renderHome()
+    const c = card('Your search')
+    act(() => useCriteriaStore.getState().loadSearch('expiring_soon'))
+    expect(c).toHaveTextContent('This is the saved search “Expiring Soon”.')
+    act(() => {
+      const now = useCriteriaStore.getState().lastKnown
+      useCriteriaStore.getState().setCriteria({ ...now, loan: { ...now.loan, sector: 'Retail' } } as Criteria)
+    })
+    expect(c).toHaveTextContent('Started from the saved search “Expiring Soon”, then changed.')
+    expect(c).not.toHaveTextContent('This is the saved search')
+    // Reset is no longer that search, as the Saved Searches button says too.
+    act(() => useCriteriaStore.getState().startFresh())
+    expect(c).not.toHaveTextContent('Expiring Soon')
+  })
+
+  it('names a saved search it equals however it was reached', () => {
+    useCriteriaStore.setState({ savedSearches: { ...savedSearchesBefore, 'My retail': withSector('Retail') as never }, lastKnown: withSector('Retail') })
+    loansReady()
+    renderHome()
+    expect(card('Your search')).toHaveTextContent('This is the saved search “My retail”.')
+  })
+
+  it('says the partner settings it keeps but cannot apply outside MFI Only', () => {
+    const bothMode = { ...f, partner: { ...f.partner, direct: 'both', partner_risk_rating_min: 3 } } as Criteria
+    useCriteriaStore.setState({ lastKnown: bothMode })
+    loansReady()
+    renderHome()
+    const c = card('Your search')
+    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).toHaveTextContent('Kept but not applied, because partner settings work only in MFI Only:')
+    expect(c).toHaveTextContent('Risk Rating (stars): at least 3')
+    act(() => useCriteriaStore.setState({ lastKnown: { ...bothMode, partner: { ...bothMode.partner, direct: 'mfi' } } as Criteria }))
+    expect(c).not.toHaveTextContent('Kept but not applied')
+    expect(within(c).getByRole('heading', { name: 'Partner', level: 4 })).toBeInTheDocument()
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Criteria } from '../types'
-import { criteriaDetails, criteriaSummary, describeCriteria, type DescribeDeps } from './describeCriteria'
+import { criteriaDetails, criteriaSummary, describeCriteria, lineText, partnerLinesNotApplied, type DescribeDeps } from './describeCriteria'
 import { freshCriteria } from './freshCriteria'
 import { translate } from '../i18n'
 
@@ -105,5 +105,36 @@ describe('a line in one piece', () => {
     expect(lineText({ id: 'portfolio.pb_country', label: 'Balancer: country', value: 'hide those' })).toBe('Balancer: country — hide those')
     expect(lineText({ id: 'portfolio.pb_country', label: 'バランサー：国', value: '非表示' })).toBe('バランサー：国 — 非表示')
     expect(lineText({ id: 'loan.limit_to', label: 'Limit to 1 per Country', value: null })).toBe('Limit to 1 per Country')
+  })
+})
+
+describe('partner settings kept but not applied', () => {
+  // Paul, 2026-12-09, on the Search page's summary of the search on screen: the partner
+  // settings the Partner tab still shows must not vanish from it outside MFI Only.
+  const bal = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
+  const kept = (direct: string) =>
+    withFresh({ partner: { direct, partner_risk_rating_min: 3, region: 'af' }, portfolio: { pb_partner: bal } })
+
+  it('says them in Both and Direct Only, in the words MFI Only gives them', () => {
+    for (const direct of ['both', 'direct']) {
+      expect(partnerLinesNotApplied(kept(direct), deps).map(lineText)).toEqual([
+        'Region: Africa',
+        'Risk Rating (stars): at least 3',
+        'Balancer: partner — hide those already in my total portfolio',
+      ])
+      // describeCriteria leaves them out there, as the filter does.
+      expect(describeCriteria(kept(direct), deps).filter((l) => l.id !== 'partner.direct')).toEqual([])
+    }
+  })
+
+  it('says none in MFI Only, where they apply and describeCriteria says them', () => {
+    expect(partnerLinesNotApplied(kept('mfi'), deps)).toEqual([])
+    expect(partnerLinesNotApplied(freshCriteria(), deps)).toEqual([])
+  })
+
+  it('never asks how many a balancer that applies to nothing would hide', () => {
+    const asked: string[] = []
+    partnerLinesNotApplied(kept('both'), { ...deps, balancerCount: (slice) => (asked.push(slice), 5) })
+    expect(asked).toEqual([])
   })
 })
