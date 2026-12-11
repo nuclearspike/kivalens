@@ -92,6 +92,18 @@ export function labelOf(it: Pick<ActiveCrit, 'label' | 'labelParams'>, t: Transl
   )
 }
 
+// The criteria that keep only part of what matches (resultCaps in server/loanFilter.mjs).
+const RESULT_CAP_IDS = new Set(['loan.limit_to', 'loan.limit_results'])
+
+/**
+ * The search's result caps as its summary names them ("Limit to 1 per Country"),
+ * for a count that applies them to say so; null when the search has none.
+ */
+export function resultCapsText(c: Criteria, t: Translate): string | null {
+  const caps = activeCriteria(c).filter((it) => RESULT_CAP_IDS.has(it.id))
+  return caps.length ? caps.map((it) => labelOf(it, t)).join('; ') : null
+}
+
 export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'range'>, deps: DescribeDeps): string | null {
   if (it.range) return rangeText(it.id, it.range, deps)
   if (FREE_TEXT.has(it.id)) return it.value

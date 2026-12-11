@@ -22,17 +22,17 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, partnerCriteriaSet, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, partnerCriteriaSet, resolvePartnerMode, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
-import { loanOptionCounts } from '../lib/optionCounts'
+import { dropdownOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
 import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, activatesRefusedBalancer } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
-import { describeCriteria, describeFeed, lineText, type FeedSettings } from '../lib/describeCriteria'
+import { describeCriteria, describeFeed, lineText, resultCapsText, type FeedSettings } from '../lib/describeCriteria'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import { CriteriaSummary } from './CriteriaSummary'
 
@@ -229,6 +229,7 @@ function SelectRow({
   onInspectEnd,
   fieldKey,
   distribution,
+  distributionNote,
   sortMode,
   onSortMode,
 }: {
@@ -251,6 +252,8 @@ function SelectRow({
   fieldKey?: string
   /** option label -> count; draws in-list distribution bars + the sort tabs */
   distribution?: Record<string, number>
+  /** The result caps the counts apply (resultCapsText); said under the sort tabs. */
+  distributionNote?: string | null
   sortMode?: 'abc' | 'count'
   onSortMode?: (mode: 'abc' | 'count') => void
 }) {
@@ -320,6 +323,7 @@ function SelectRow({
               menuPortalTarget={document.body}
               styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
               distribution={distribution}
+              distributionNote={distributionNote}
               sortMode={sortMode}
               onSortMode={onSortMode}
             />
@@ -456,8 +460,10 @@ export function SliderRow({
   maxVal,
   onChange,
   bins,
+  shownBins,
   hint,
   totalFor,
+  capsText,
 }: {
   /** criteria field key (the range's name) — exposes data-aikl="crit-<key>", as SelectRow does */
   fieldKey?: string
@@ -467,10 +473,14 @@ export function SliderRow({
   onChange: (minV: number | null, maxV: number | null) => void
   /** Loans matching every other criterion, binned along this slider (see rangeDistributions). */
   bins?: readonly number[]
+  /** With result caps: per bar, the loans choosing that bar alone would return (rangeDistributions' shown). */
+  shownBins?: readonly number[]
   /** Unit and context for the hover hint over a bar (see rangeHints.ts). */
   hint?: RangeHint
   /** Exact number of loans a candidate range would return (see useRangeTotals); shown while a handle moves. */
-  totalFor?: (min: number | null, max: number | null) => number | null
+  totalFor?: (min: number | null, max: number | null) => RangeTotal | number | null
+  /** The search's result caps in words (resultCapsText), said when a count applies them. */
+  capsText?: string | null
 }) {
   const { t } = useI18n()
   const spec = useMemo(() => binSpecFor(config), [config])
@@ -500,7 +510,7 @@ export function SliderRow({
 
   // One line for the bar under the pointer; two while a handle moves (that bar, then the whole range).
   const { tip, activeBin, trackProps, noteChange, sliderProps } = useRangeReadout({
-    bins, spec, min: oMin, max: oMax, step, lo: aMin, hi: aMax, hint, unit: 'loans', totalFor,
+    bins, shownBins, spec, min: oMin, max: oMax, step, lo: aMin, hi: aMax, hint, unit: 'loans', totalFor, capsText,
   })
 
   const labelEl = localizedHelp ? (
@@ -532,6 +542,7 @@ export function SliderRow({
                 {tip.lines.map((line, i) => (
                   <div key={i} className={i > 0 ? 'kl-range-tip-total' : undefined}>{line}</div>
                 ))}
+                {tip.note && <div className="kl-range-tip-note">{tip.note}</div>}
               </div>
             )}
             <Slider
@@ -984,6 +995,8 @@ export function LoanCriteriaPanel({
   const loan = criteria.loan as Record<string, unknown>
   const distributions = useLoanStore((s) => s.rangeDistributions)
   const totals = useRangeTotals(criteria, distributions)
+  // The result caps, named on every count that applies them.
+  const capsText = useMemo(() => resultCapsText(criteria, t), [criteria, t])
   const discovered = useDiscoveredOptions()
 
   const loanSelects: Array<{
@@ -1037,6 +1050,7 @@ export function LoanCriteriaPanel({
           onInspect={sel.showDistribution ? (top) => onInspectSelect('loan', sel.key, sel.canAll, top) : undefined}
           onInspectEnd={onInspectEnd}
           distribution={sel.showDistribution && distributionKey === sel.key ? distribution : undefined}
+          distributionNote={capsText}
           sortMode={sortMode}
           onSortMode={onSortMode}
         />
@@ -1059,8 +1073,10 @@ export function LoanCriteriaPanel({
             onUpdate('loan', `${key}_max`, maxV)
           }}
           bins={distributions?.loan[key]}
+          shownBins={distributions?.shown?.loan[key]}
           hint={LOAN_RANGE_HINTS[key]}
           totalFor={totals('loan', key)}
+          capsText={capsText}
         />
       ))}
     </>
@@ -1123,6 +1139,8 @@ export function PartnerCriteriaPanel({
   const kept = !!unavailable && partnerCriteriaSet(criteria)
   const distributions = useLoanStore((s) => s.rangeDistributions)
   const totals = useRangeTotals(criteria, distributions)
+  // The result caps, named on every count that applies them.
+  const capsText = useMemo(() => resultCapsText(criteria, t), [criteria, t])
   const sliderMaxima = useLoanStore((s) => s.sliderMaxima)
   // Stable config objects, so a slider's histogram is not rebuilt on every render.
   const partnerSliders = useMemo(
@@ -1163,6 +1181,7 @@ export function PartnerCriteriaPanel({
           onInspect={sel.showDistribution ? (top) => onInspectSelect('partner', sel.key, sel.canAll, top) : undefined}
           onInspectEnd={onInspectEnd}
           distribution={sel.showDistribution && distributionKey === sel.key ? distribution : undefined}
+          distributionNote={capsText}
           sortMode={sortMode}
           onSortMode={onSortMode}
         />
@@ -1213,8 +1232,10 @@ export function PartnerCriteriaPanel({
             onUpdate('partner', `${key}_max`, maxV)
           }}
           bins={distributions?.partner[key]}
+          shownBins={distributions?.shown?.partner[key]}
           hint={PARTNER_RANGE_HINTS[key]}
           totalFor={totals('partner', key)}
+          capsText={capsText}
         />
       ))}
       </UnavailableSection>
@@ -1546,46 +1567,27 @@ export function CriteriaTabs() {
   const suppressInspectUntil = useRef(0)
   const hideGraphs = !!lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs
 
-  // What each option of the focused dropdown would give, keyed by option value.
-  // Computed at render from what is already loaded (the criteria, the filtered
-  // loans): kl.filter() runs synchronously over loaded data, it is not a fetch.
+  // What each option of the focused dropdown would give, keyed by option value,
+  // through the search's result caps (src/lib/optionCounts.ts). Computed at render
+  // from what is already loaded: kl.filter() and kl.matching() run synchronously
+  // over loaded data, they are not fetches.
   const helperChart = useMemo<Record<string, number> | null>(() => {
     if (!helperTarget || hideGraphs) return null
 
     const kl = getKivaLoans()
     if (!kl?.isReady()) return null
 
-    const nextCriteria: Criteria = {
-      loan: { ...criteria.loan },
-      partner: { ...criteria.partner },
-      portfolio: { ...criteria.portfolio },
-    }
-    const groupCriteria = nextCriteria[helperTarget.group] as Record<string, unknown>
-
-    // A single-select has a handful of options and no "own selection left out"
-    // question: each option's count is the search run with that option chosen.
-    const singleValues = SINGLE_SELECT_VALUES[helperTarget.key]
-    if (singleValues) {
-      const counts: Record<string, number> = {}
-      for (const value of singleValues) {
-        groupCriteria[helperTarget.key] = value
-        counts[value] = kl.filter(nextCriteria, false).length
-      }
-      return counts
-    }
-
-    const aanKey = `${helperTarget.key}_all_any_none`
-    const ignoreCurrentValue =
-      groupCriteria[aanKey] === 'all' || (!!helperTarget.canAll && !groupCriteria[aanKey])
-
-    let loans = filteredLoans
-    if (!ignoreCurrentValue) {
-      delete groupCriteria[helperTarget.key]
-      delete groupCriteria[aanKey]
-      loans = kl.filter(nextCriteria, false)
-    }
-
-    return loanOptionCounts(loans, helperTarget.key, (loan) => getPartnerForLoan(loan, kl))
+    return dropdownOptionCounts(
+      criteria,
+      helperTarget,
+      {
+        filter: (c) => kl.filter(c, false),
+        matching: (c) => kl.matching(c),
+        partnerOf: (loan) => getPartnerForLoan(loan, kl),
+      },
+      SINGLE_SELECT_VALUES[helperTarget.key],
+      filteredLoans,
+    )
   }, [criteria, filteredLoans, helperTarget, hideGraphs])
 
   // Applied during render rather than in an effect, so a LATER AI-issued

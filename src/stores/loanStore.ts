@@ -82,7 +82,7 @@ export interface LoanState {
   sliderMaxima: Record<string, number>
   /** Loans matching every other criterion that the MFI/Direct mode or the
    *  already-lent filter keeps out of view — what the count bar explains. */
-  countGaps: { directNotShown: number; mfiNotShown: number; alreadyLentHidden: number }
+  countGaps: { directNotShown: number; mfiNotShown: number; alreadyLentHidden: number; heldByCaps: number }
   /** Basket items persisted to localStorage */
   basket: BasketItem[]
   /** Loans that can still be lent to (fundraising, not fully funded): the total in
@@ -179,12 +179,16 @@ function countFundraising(loans: readonly KivaLoan[]): number {
 function sameDistributions(a: RangeDistributions | null, b: RangeDistributions | null): boolean {
   if (a === b) return true
   if (!a || !b) return false
-  for (const group of ['loan', 'partner'] as const) {
-    const keys = Object.keys(b[group])
-    if (keys.length !== Object.keys(a[group]).length) return false
+  // The per-bar counts through result caps change with a cap even when the bars do not.
+  if (!!a.shown !== !!b.shown) return false
+  const pairs: Array<[Record<string, number[]>, Record<string, number[]>]> = [[a.loan, b.loan], [a.partner, b.partner]]
+  if (a.shown && b.shown) pairs.push([a.shown.loan, b.shown.loan], [a.shown.partner, b.shown.partner])
+  for (const [left, right] of pairs) {
+    const keys = Object.keys(right)
+    if (keys.length !== Object.keys(left).length) return false
     for (const key of keys) {
-      const x = a[group][key]
-      const y = b[group][key]
+      const x = left[key]
+      const y = right[key]
       if (!x || x.length !== y.length) return false
       for (let i = 0; i < y.length; i++) if (x[i] !== y[i]) return false
     }
@@ -216,7 +220,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       filteredSameAsLast: false,
       rangeDistributions: null,
       sliderMaxima: {},
-      countGaps: { directNotShown: 0, mfiNotShown: 0, alreadyLentHidden: 0 },
+      countGaps: { directNotShown: 0, mfiNotShown: 0, alreadyLentHidden: 0, heldByCaps: 0 },
       basket: lsj.getA<BasketItem>('basket'),
       loanCount: 0,
       downloading: true,
@@ -464,14 +468,14 @@ export const useLoanStore = create<LoanState & LoanActions>()(
           const sameMaxima = DATA_MAX_KEYS.every((key) => get().sliderMaxima[key] === maxima[key])
           // What the count bar explains, from the same criteria and the same pass: the
           // explanation arrives with the bars, a frame after the results.
-          const { directNotShown, mfiNotShown, alreadyLentHidden } = partnerModeGaps(forCriteria, ctx)
+          const { directNotShown, mfiNotShown, alreadyLentHidden, heldByCaps } = partnerModeGaps(forCriteria, ctx)
           const gaps = get().countGaps
-          const sameGaps = gaps.directNotShown === directNotShown && gaps.mfiNotShown === mfiNotShown && gaps.alreadyLentHidden === alreadyLentHidden
+          const sameGaps = gaps.directNotShown === directNotShown && gaps.mfiNotShown === mfiNotShown && gaps.alreadyLentHidden === alreadyLentHidden && gaps.heldByCaps === heldByCaps
           if (sameMaxima && sameGaps && sameDistributions(get().rangeDistributions, next)) return
           set((state) => {
             state.rangeDistributions = next as never
             if (!sameMaxima) state.sliderMaxima = maxima
-            if (!sameGaps) state.countGaps = { directNotShown, mfiNotShown, alreadyLentHidden }
+            if (!sameGaps) state.countGaps = { directNotShown, mfiNotShown, alreadyLentHidden, heldByCaps }
           })
         })
       },

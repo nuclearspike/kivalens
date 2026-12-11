@@ -51,20 +51,49 @@ export interface RangeDistributionSpecs {
 export interface RangeDistributions {
   loan: Record<string, number[]>
   partner: Record<string, number[]>
+  /** With result caps only: per bar, how many loans choosing that bar alone would return. */
+  shown?: { loan: Record<string, number[]>; partner: Record<string, number[]> }
 }
 
 /** Per slider: loans matching all the OTHER criteria, binned along that slider's scale. */
 export declare function rangeDistributions(criteria: unknown, ctx: FilterContext, specs: RangeDistributionSpecs): RangeDistributions
 export declare function binIndex(value: unknown, spec: BinSpec): number
 
-/** Counts what one range slider would return at any (min, max); null = no limit at that end. See rangeCounter in loanFilter.mjs. */
+/** A range's total: what the search returns (shown) and what matches before its result caps. */
+export interface RangeTotal {
+  shown: number
+  matching: number
+}
+/** Called, the total a range returns; detail adds what matches before the result caps. */
+export interface RangeCount {
+  (min: number | null, max: number | null): number
+  detail: (min: number | null, max: number | null) => RangeTotal
+}
+/** Counts what one range slider would return at any (min, max), through the result caps; null = no limit at that end. See rangeCounter in loanFilter.mjs. */
 export declare function rangeCounter(
   c: unknown,
   ctx: FilterContext,
   group: 'loan' | 'partner',
   key: string,
   options?: { unit?: 'loans' | 'partners'; accept?: (partner: never) => boolean },
-): (min: number | null, max: number | null) => number
+): RangeCount
+
+/** The result caps of a search ("Limit to N per ...", limit_results), read as filterLoans reads them; null = none. */
+export interface ResultCaps {
+  perGroup: { count: number; groupOf: (loan: never) => unknown } | null
+  first: number | null
+}
+export declare function resultCaps(criteria: unknown): ResultCaps | null
+/** How many of `loans` (loans that match) the caps keep: the length filterLoans returns. */
+export declare function cappedCount(loans: readonly unknown[], caps: ResultCaps | null): number
+/** The loans every test of the search passes: filterLoans before its result caps and sort. */
+export declare function matchingLoans<T = unknown>(criteria: unknown, ctx: FilterContext): T[]
+/** option -> loans choosing it alone would return: `loans` (matching the other criteria) tallied under optionsOf, through the caps. */
+export declare function cappedOptionCounts<T>(
+  loans: readonly T[],
+  optionsOf: (loan: T) => readonly string[],
+  caps: ResultCaps | null,
+): Record<string, number>
 /** Per partner dropdown: how many partners (matching every other filter) carry each option value. */
 export declare function partnerOptionCounts(
   criteria: unknown,
@@ -185,11 +214,11 @@ export declare function searchTerms(text: unknown): string[]
 export declare function rangeBound(v: unknown): number | null
 /** The loan and partner filters that constrain the search, by id ('loan.sector', 'partner.direct', …). */
 export declare function activeFilterIds(criteria: unknown): string[]
-/** Loans matching every other criterion that the mode or the already-lent filter keeps out of view. */
+/** Loans matching every other criterion that the mode or the already-lent filter keeps out of view, and matching loans the result caps leave out. */
 export declare function partnerModeGaps(
   criteria: unknown,
   ctx: FilterContext,
-): { mode: PartnerMode; directNotShown: number; mfiNotShown: number; alreadyLentHidden: number }
+): { mode: PartnerMode; directNotShown: number; mfiNotShown: number; alreadyLentHidden: number; heldByCaps: number }
 
 /** A loan that can still be lent to: listed as fundraising and not fully funded. */
 export declare function isFundraising(loan: unknown): boolean

@@ -1,9 +1,10 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { Container, Col, Row, Alert } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
+import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
 import LoanListItem from './LoanListItem'
 import Loan from './Loan'
@@ -34,12 +35,18 @@ export function Search() {
   const loanCount = filteredLoans.length
   const totalFundraising = useLoanStore((s) => s.loanCount)
   const countGaps = useLoanStore((s) => s.countGaps)
+  const criteria = useCriteriaStore((s) => s.lastKnown)
+  // The caps named as the search summary names them; null once the search has none,
+  // so a count from the paint before a cap was removed is not said without its cause.
+  const capsText = useMemo(() => resultCapsText(criteria, t), [criteria, t])
   // Loans left out by the MFI/Direct choice or by the already-lent filter, each
-  // counted within every other criterion; only the ones that are not zero.
+  // counted within every other criterion, and matching loans the result caps leave
+  // out; only the ones that are not zero.
   const gapNotes = [
     countGaps.directNotShown > 0 && t(pluralCategory(locale, countGaps.directNotShown) === 'one' ? 'direct_loans_not_shown_one' : 'direct_loans_not_shown', { count: number(countGaps.directNotShown) }),
     countGaps.mfiNotShown > 0 && t(pluralCategory(locale, countGaps.mfiNotShown) === 'one' ? 'mfi_loans_not_shown_one' : 'mfi_loans_not_shown', { count: number(countGaps.mfiNotShown) }),
     countGaps.alreadyLentHidden > 0 && t(pluralCategory(locale, countGaps.alreadyLentHidden) === 'one' ? 'already_lent_hidden_one' : 'already_lent_hidden', { count: number(countGaps.alreadyLentHidden) }),
+    countGaps.heldByCaps > 0 && capsText && t(pluralCategory(locale, countGaps.heldByCaps) === 'one' ? 'held_by_caps_one' : 'held_by_caps', { count: number(countGaps.heldByCaps), caps: capsText }),
   ].filter(Boolean) as string[]
   const selectedId = useLoanStore((s) => s.selectedId)
   // A loan opened from the list opens below it on a phone; see useRevealOnOpen.

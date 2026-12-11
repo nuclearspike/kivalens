@@ -15,7 +15,7 @@ import { PARTNER_RANGE_HINTS, type RangeHint } from '../lib/rangeHints'
 import { lsj } from '../lib/localStorage'
 import { useRangeTotals } from '../lib/useRangeTotals'
 import { DEFAULT_PARTNER_FILTERS, partnerFiltersArePristine } from '../lib/partnerFilterDefaults'
-import { partnerOptionCounts, partnerRangeDistributions, partnerRangeValues, rangeCounter } from '../../server/loanFilter.mjs'
+import { partnerOptionCounts, partnerRangeDistributions, partnerRangeValues, rangeCounter, type RangeTotal } from '../../server/loanFilter.mjs'
 import type { Partner } from '../types'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { freshThen } from '../lib/freshCriteria'
@@ -157,7 +157,7 @@ export function RangeRow({
   /** Unit and context for the hover hint over a bar (see rangeHints.ts). */
   rangeHint?: RangeHint
   /** Exact number of partners a candidate range would list; shown while a handle moves. */
-  totalFor?: (min: number | null, max: number | null) => number | null
+  totalFor?: (min: number | null, max: number | null) => RangeTotal | null
 }) {
   const actualMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : min
   const actualMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : max

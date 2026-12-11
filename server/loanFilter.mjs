@@ -760,34 +760,129 @@ function withResolvedMode(c) {
 // ---------------------------------------------------------------------------
 export function filterLoans(c, ctx) {
   const criteria = normalizeCriteria(c)
-  const ct = buildLoanTester(criteria, ctx, true)
+  let filtered = matchingLoans(criteria, ctx)
 
-  let filtered = (ctx.loans || []).filter((loan) => ct.allPass(loan))
-
-  const limitTo = criteria.loan.limit_to
-  if (limitTo?.enabled) {
-    const count = limitToCount(limitTo)
-    let selector
-    // Unset, the group is Partner, as the panel shows it and an address writes it.
-    switch (limitTo.limit_by ?? 'Partner') {
-      case 'Partner': selector = (l) => l.partner_id; break
-      case 'Country': selector = (l) => l.location.country_code; break
-      case 'Activity': selector = (l) => l.activity; break
-      case 'Sector': selector = (l) => l.sector; break
-    }
-    if (selector) {
-      const groups = groupBy(filtered, selector)
-      filtered = groups.flatMap((g) => sortLoans(g, criteria.loan.sort).slice(0, count))
-    }
+  const caps = resultCaps(criteria)
+  if (caps?.perGroup) {
+    const { count, groupOf } = caps.perGroup
+    filtered = groupBy(filtered, groupOf).flatMap((g) => sortLoans(g, criteria.loan.sort).slice(0, count))
   }
 
   filtered = sortLoans(filtered, criteria.loan.sort)
 
-  // A cap is a whole number of at least 1; anything else (0, -1, text) caps nothing.
-  const cap = Number(criteria.loan.limit_results)
-  if (Number.isFinite(cap) && cap >= 1) filtered = filtered.slice(0, Math.floor(cap))
+  if (caps?.first != null) filtered = filtered.slice(0, caps.first)
 
   return filtered
+}
+
+/** The loans every test of the search passes: filterLoans before its result caps and sort. */
+export function matchingLoans(c, ctx) {
+  const ct = buildLoanTester(normalizeCriteria(c), ctx, true)
+  return (ctx.loans || []).filter((loan) => ct.allPass(loan))
+}
+
+// ---------------------------------------------------------------------------
+// Result caps: the steps after the tests that keep only part of what matches.
+// "Limit to N per <group>" keeps the first N loans of each group, and
+// limit_results the first N of the list. Which loans they keep depends on the
+// sort; how MANY does not: min(N, loans in the group) for each group, then at
+// most limit_results. So a count of what a choice would return needs only the
+// matching loans and their groups, never a sort. filterLoans applies the caps,
+// and every count that says what a choice returns counts through them (the
+// dropdowns' option counts, rangeCounter, the per-bar counts of rangeDistributions).
+// ---------------------------------------------------------------------------
+// A loan with no location groups under no country: the counts group every loaded
+// loan, not only the ones that match, so a group key must never throw.
+const LIMIT_GROUP_OF = new Map([
+  ['Partner', (l) => l.partner_id],
+  ['Country', (l) => l.location?.country_code],
+  ['Activity', (l) => l.activity],
+  ['Sector', (l) => l.sector],
+])
+
+/**
+ * The search's result caps, or null when it has none:
+ * { perGroup: { count, groupOf } | null, first: number | null }.
+ * groupOf gives the key filterLoans groups a loan under ("Limit to N per ...").
+ */
+export function resultCaps(c) {
+  const loan = c?.loan ?? {}
+  const limitTo = loan.limit_to
+  // Unset, the group is Partner, as the panel shows it and an address writes it.
+  // A group the filter does not know limits nothing.
+  const groupOf = limitTo?.enabled ? LIMIT_GROUP_OF.get(limitTo.limit_by ?? 'Partner') : undefined
+  // A cap is a whole number of at least 1; anything else (0, -1, text) caps nothing.
+  const cap = Number(loan.limit_results)
+  const first = Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : null
+  if (!groupOf && first == null) return null
+  return { perGroup: groupOf ? { count: limitToCount(limitTo), groupOf } : null, first }
+}
+
+/** How many of `loans` (loans that match) the caps keep: the length filterLoans would return. */
+export function cappedCount(loans, caps) {
+  const groups = capGroups(caps, loans)
+  if (groups) for (const id of groups.index) groups.tally[id] += 1
+  return keptCount(loans.length, groups?.tally, caps)
+}
+
+// Numbers the cap group of each of `loans` once (null without a per-group cap), so a
+// count repeated on every step of a drag tallies into an array, not a map.
+function capGroups(caps, loans) {
+  if (!caps?.perGroup) return null
+  const ids = new Map()
+  const index = new Int32Array(loans.length)
+  for (let i = 0; i < loans.length; i++) {
+    const key = caps.perGroup.groupOf(loans[i])
+    let id = ids.get(key)
+    if (id === undefined) {
+      id = ids.size
+      ids.set(key, id)
+    }
+    index[i] = id
+  }
+  return { index, ids, tally: new Int32Array(ids.size) }
+}
+
+// What the caps keep of `matching` loans, `tally` holding how many fall in each group.
+function keptCount(matching, tally, caps) {
+  let kept = matching
+  if (tally) {
+    kept = 0
+    const per = caps.perGroup.count
+    for (const n of tally) kept += n < per ? n : per
+  }
+  return caps?.first != null && kept > caps.first ? caps.first : kept
+}
+
+/**
+ * option -> how many loans choosing that option alone would return, through the
+ * result caps. `loans` match every other criterion (before caps); each counts
+ * once under every option `optionsOf` gives it. Without caps this is a plain tally.
+ */
+export function cappedOptionCounts(loans, optionsOf, caps) {
+  const matching = new Map()
+  const perGroup = caps?.perGroup
+  // option -> (cap group -> loans)
+  const byGroup = perGroup ? new Map() : null
+  for (const loan of loans) {
+    const options = optionsOf(loan)
+    if (!options.length) continue
+    const group = perGroup ? perGroup.groupOf(loan) : undefined
+    for (const option of options) {
+      matching.set(option, (matching.get(option) ?? 0) + 1)
+      if (!byGroup) continue
+      let groups = byGroup.get(option)
+      if (!groups) byGroup.set(option, (groups = new Map()))
+      groups.set(group, (groups.get(group) ?? 0) + 1)
+    }
+  }
+  const out = []
+  for (const [option, n] of matching) {
+    out.push([option, caps ? keptCount(n, byGroup?.get(option).values(), caps) : n])
+  }
+  // fromEntries defines each key as its own property, so an option named like an
+  // Object member ("constructor", "__proto__") is counted like any other.
+  return Object.fromEntries(out)
 }
 
 // Every loan test the criteria imply. `withPartnerMembership` false leaves out
@@ -893,10 +988,15 @@ const normalizeCriteria = (c) => ({
 //
 // specs: { loan: { critName: BinSpec }, partner: { critName: BinSpec } }
 //   BinSpec = { min, max, count, discrete }   (see binIndex)
-// returns: { loan: { critName: number[] }, partner: { critName: number[] } }
+// returns: { loan: { critName: number[] }, partner: { critName: number[] },
+//            shown?: { loan: {...}, partner: {...} } }
 //
 // The result-list steps after the tests (limit-per-group, limit_results, sort)
-// are not part of the population: the histograms describe what matches.
+// are not part of the population: the bars describe what matches, which is what
+// the slider cuts through. A search with result caps also gets `shown`: per bar,
+// how many loans choosing that bar's values alone would return, through the caps
+// as filterLoans applies them. The bars stay heights of what matches (a cap would
+// flatten them all to its size), and a bar's hint states the capped number.
 // ---------------------------------------------------------------------------
 export function rangeDistributions(c, ctx, specs) {
   const criteria = withResolvedMode(c)
@@ -935,7 +1035,21 @@ export function rangeDistributions(c, ctx, specs) {
 
   const loansAtPartner = new Map()
 
-  for (const loan of ctx.loans || []) {
+  // With a per-group cap, each bar also tallies its loans by cap group (flat
+  // arrays: bar * groups + group), and each partner its loans by group.
+  const caps = resultCaps(criteria)
+  const allLoans = ctx.loans || []
+  const groups = capGroups(caps, allLoans)
+  const width = groups ? groups.ids.size : 0
+  const byGroup = groups ? { loan: {}, partner: {} } : null
+  if (byGroup) {
+    for (const [key, spec] of loanSpecs) byGroup.loan[key] = new Int32Array(spec.count * width)
+    for (const [key, spec] of partnerSpecs) byGroup.partner[key] = new Int32Array(spec.count * width)
+  }
+  const groupsAtPartner = new Map()
+
+  for (let at = 0; at < allLoans.length; at++) {
+    const loan = allLoans[at]
     const loanFail = loanCt.soleFailingRange(loan)
     if (loanFail === null) continue
     const partner = loan.partner_id == null ? undefined : partnerById.get(loan.partner_id)
@@ -951,11 +1065,21 @@ export function rangeDistributions(c, ctx, specs) {
       if (partnerFail || (loanFail && loanFail !== key)) continue
       const selector = loanValue[key]
       const i = selector ? binIndex(selector(loan), spec) : -1
-      if (i >= 0) out.loan[key][i] += 1
+      if (i < 0) continue
+      out.loan[key][i] += 1
+      if (byGroup) byGroup.loan[key][i * width + groups.index[at]] += 1
     }
     // A partner's value is the same for all its loans: tally the loans here and
     // bin once per partner below, instead of once per loan per partner slider.
-    if (partner && !loanFail) loansAtPartner.set(partner, (loansAtPartner.get(partner) ?? 0) + 1)
+    if (partner && !loanFail) {
+      loansAtPartner.set(partner, (loansAtPartner.get(partner) ?? 0) + 1)
+      if (byGroup) {
+        let tally = groupsAtPartner.get(partner)
+        if (!tally) groupsAtPartner.set(partner, (tally = new Map()))
+        const id = groups.index[at]
+        tally.set(id, (tally.get(id) ?? 0) + 1)
+      }
+    }
   }
 
   for (const [partner, loans] of loansAtPartner) {
@@ -964,7 +1088,19 @@ export function rangeDistributions(c, ctx, specs) {
       if (partnerFail && partnerFail !== key) continue
       const selector = partnerCt.ranges[key]
       const i = selector ? binIndex(selector(partner), spec) : -1
-      if (i >= 0) out.partner[key][i] += loans
+      if (i < 0) continue
+      out.partner[key][i] += loans
+      if (byGroup) for (const [id, n] of groupsAtPartner.get(partner)) byGroup.partner[key][i * width + id] += n
+    }
+  }
+
+  if (caps) {
+    out.shown = { loan: {}, partner: {} }
+    for (const side of ['loan', 'partner']) {
+      for (const [key, bars] of Object.entries(out[side])) {
+        const tallies = byGroup?.[side][key]
+        out.shown[side][key] = bars.map((n, i) => keptCount(n, tallies?.subarray(i * width, (i + 1) * width), caps))
+      }
     }
   }
   return out
@@ -977,9 +1113,11 @@ export function rangeDistributions(c, ctx, specs) {
 // rangeCounter() makes one pass with the slider's own min/max lifted and keeps
 // what matches every other criterion. The function it returns then judges a
 // candidate (min, max) with the engine's OWN tests for that range, built the
-// same way a search builds them, so a total is the number that search returns
-// (before the result-list steps: limit per group, limit_results). null = no limit
-// at that end, as in saved criteria.
+// same way a search builds them, and counts what matches through the search's
+// result caps (limit per group, limit_results), so a total is the length of the
+// list that search returns. null = no limit at that end, as in saved criteria.
+// count.detail(min, max) gives { shown, matching }: the total, and what matches
+// before the caps, so a hint can say what a cap holds back.
 //
 // group: 'loan' | 'partner'. unit 'loans' counts loans (a partner range is judged
 // through each loan's partner, as the histograms count); unit 'partners' counts
@@ -1001,48 +1139,80 @@ export function rangeCounter(c, ctx, group, key, { unit = 'loans', accept } = {}
   const passes = (tests, entity) => tests.every((fn) => fn(entity))
 
   if (unit === 'partners') {
+    // The Partners page lists partners; result caps are loan criteria.
     const population = filterPartners(lifted, ctx).filter((p) => !accept || accept(p))
-    return (min, max) => {
+    return totalsOf((min, max) => {
       const tests = rangeTests(buildPartnerTester(withRange(min, max), ctx))
-      return population.reduce((n, p) => n + (passes(tests, p) ? 1 : 0), 0)
-    }
+      const n = population.reduce((sum, p) => sum + (passes(tests, p) ? 1 : 0), 0)
+      return { shown: n, matching: n }
+    })
   }
 
   const matcher = buildLoanTester(lifted, ctx, true)
   const population = (ctx.loans || []).filter((loan) => matcher.allPass(loan))
-  if (group === 'loan') {
-    return (min, max) => {
-      const tests = rangeTests(buildLoanTester(withRange(min, max), ctx, false))
-      return population.reduce((n, loan) => n + (passes(tests, loan) ? 1 : 0), 0)
+  const caps = resultCaps(lifted)
+  const groups = capGroups(caps, population)
+  // Counts the population loans at the given indexes (all of them without one) through the caps.
+  const tallied = (indexes) => {
+    const matching = indexes ? indexes.length : population.length
+    if (groups) {
+      groups.tally.fill(0)
+      if (indexes) for (const i of indexes) groups.tally[groups.index[i]] += 1
+      else for (const id of groups.index) groups.tally[id] += 1
     }
+    return { shown: keptCount(matching, groups?.tally, caps), matching }
+  }
+
+  if (group === 'loan') {
+    return totalsOf((min, max) => {
+      const tests = rangeTests(buildLoanTester(withRange(min, max), ctx, false))
+      const indexes = []
+      for (let i = 0; i < population.length; i++) if (passes(tests, population[i])) indexes.push(i)
+      return tallied(indexes)
+    })
   }
 
   // A partner range on the loan search. Outside MFI mode partner criteria are kept
   // but not applied, so moving one changes nothing.
-  if (lifted.partner.direct !== 'mfi') return () => population.length
+  if (lifted.partner.direct !== 'mfi') {
+    const all = tallied(null)
+    return totalsOf(() => all)
+  }
   // With no other partner criterion, a range at "no limit" leaves MFI as simply
   // "has a partner" — which also counts a loan whose partner is not in the pool.
   const othersSet = partnerTestsApply(lifted, ctx)
   const partnerById = new Map((ctx.partnerPool || ctx.activePartners || []).map((p) => [p.id, p]))
+  // partner -> indexes of its loans in the population
   const loansAt = new Map()
-  for (const loan of population) {
+  population.forEach((loan, i) => {
     const partner = partnerById.get(loan.partner_id)
-    if (partner) loansAt.set(partner, (loansAt.get(partner) ?? 0) + 1)
-  }
-  return (min, max) => {
-    if (min == null && max == null && !othersSet) return population.length
+    if (!partner) return
+    const at = loansAt.get(partner)
+    if (at) at.push(i)
+    else loansAt.set(partner, [i])
+  })
+  return totalsOf((min, max) => {
+    if (min == null && max == null && !othersSet) return tallied(null)
     const tests = rangeTests(buildPartnerTester(withRange(min, max), ctx))
-    let total = 0
-    for (const [partner, loans] of loansAt) if (passes(tests, partner)) total += loans
-    return total
-  }
+    const indexes = []
+    for (const [partner, at] of loansAt) if (passes(tests, partner)) for (const i of at) indexes.push(i)
+    return tallied(indexes)
+  })
+}
+
+// A range counter: called, the total; .detail, the total and what matches before the caps.
+function totalsOf(detail) {
+  const count = (min, max) => detail(min, max).shown
+  count.detail = detail
+  return count
 }
 
 // ---------------------------------------------------------------------------
 // What the count bar explains under "Showing X of Y": loans that match every
 // OTHER current criterion but are not shown because of the MFI/Direct mode or
-// because the lender has already lent to them. Counted with the tests only
-// (before sort and result limits), and each is 0 when it does not apply.
+// because the lender has already lent to them, counted with the tests only
+// (before sort and result limits); and the matching loans the search's own result
+// caps leave out (heldByCaps). Each is 0 when it does not apply.
 // ---------------------------------------------------------------------------
 function countMatching(criteria, ctx) {
   const ct = buildLoanTester(criteria, ctx, true)
@@ -1072,7 +1242,9 @@ export function partnerModeGaps(c, ctx) {
   const criteria = withResolvedMode(c)
   const mode = criteria.partner.direct
   const as = (direct) => ({ ...criteria, partner: { ...criteria.partner, direct } })
-  const shown = countMatching(criteria, ctx)
+  const matching = matchingLoans(criteria, ctx)
+  const shown = matching.length
+  const caps = resultCaps(criteria)
 
   let alreadyLentHidden = 0
   if (criteria.portfolio.exclude_portfolio_loans === 'true') {
@@ -1084,6 +1256,7 @@ export function partnerModeGaps(c, ctx) {
     directNotShown: mode === 'mfi' ? countMatching(as('direct'), ctx) : 0,
     mfiNotShown: mode === 'direct' ? countMatching(as('mfi'), ctx) : 0,
     alreadyLentHidden,
+    heldByCaps: caps ? shown - cappedCount(matching, caps) : 0,
   }
 }
 

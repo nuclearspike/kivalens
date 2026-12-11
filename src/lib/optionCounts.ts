@@ -2,7 +2,8 @@
 // VALUES it matches: the same strings the filter engine compares. It is never
 // counted under a displayed label, because labels change with the language and a
 // count keyed by a label silently vanishes wherever the two spellings differ.
-import type { KivaLoan, Partner } from '../types'
+import { cappedOptionCounts, resultCaps, type ResultCaps } from '../../server/loanFilter.mjs'
+import type { Criteria, KivaLoan, Partner } from '../types'
 
 export type PartnerOf = (loan: KivaLoan) => Partner | null | undefined
 
@@ -35,20 +36,89 @@ const LOAN_FACETS: Record<string, Facet> = {
 export const LOAN_FACET_KEYS = Object.keys(LOAN_FACETS)
 
 /**
- * option value -> number of `loans` that match it, for the dropdown `key`; null
- * for a key that is not counted this way. A loan with several values (themes,
- * tags, a partner's regions) counts once under each.
+ * option value -> number of loans choosing it would return, for the dropdown `key`;
+ * null for a key that is not counted this way. `loans` are the loans that match
+ * every other criterion, before the search's result caps; `caps` (resultCaps of the
+ * search) then keep what the result list would keep ("Limit to N per ...", the
+ * first N), so a count is the list's length, not the matches'. A loan with several
+ * values (themes, tags, a partner's regions) counts once under each.
  */
-export function loanOptionCounts(loans: readonly KivaLoan[], key: string, partnerOf: PartnerOf): Record<string, number> | null {
+export function loanOptionCounts(
+  loans: readonly KivaLoan[],
+  key: string,
+  partnerOf: PartnerOf,
+  caps: ResultCaps | null = null,
+): Record<string, number> | null {
   const facet = LOAN_FACETS[key]
   if (!facet) return null
-  const counts: Record<string, number> = {}
-  for (const loan of loans) {
-    for (const value of new Set(facet(loan, partnerOf))) {
-      if (value == null || value === '') continue
-      const option = String(value)
-      counts[option] = (counts[option] ?? 0) + 1
-    }
+  const optionsOf = (loan: KivaLoan) => {
+    const options = new Set<string>()
+    for (const value of facet(loan, partnerOf)) if (value != null && value !== '') options.add(String(value))
+    return [...options]
   }
-  return counts
+  return cappedOptionCounts(loans, optionsOf, caps)
+}
+
+/** A dropdown whose options are counted, as the Search panel names it. */
+export interface CountedDropdown {
+  group: 'loan' | 'partner'
+  key: string
+  /** The dropdown has an All mode (its Any / All / None switch offers All). */
+  canAll?: boolean
+}
+
+/** The search engine as the dropdown counts reach it (KivaLoans on the page). */
+export interface CountingSearch {
+  /** The search as the result list runs it: tests, caps and sort. */
+  filter: (criteria: Criteria) => readonly KivaLoan[]
+  /** The loans the search's tests pass, before its result caps. */
+  matching: (criteria: Criteria) => readonly KivaLoan[]
+  partnerOf: PartnerOf
+}
+
+/**
+ * What each option of a Search dropdown would return, keyed by option value. A
+ * single-select runs the search with each option chosen. A multi-select leaves its
+ * own selection out (in All mode it keeps it: an added option narrows the current
+ * results) and counts every loan that matches the rest under its values, through
+ * the search's result caps. `shown`, when given, is the result list of `criteria`
+ * as it stands: with no caps it already holds what matches, so All mode reuses it.
+ */
+export function dropdownOptionCounts(
+  criteria: Criteria,
+  dropdown: CountedDropdown,
+  search: CountingSearch,
+  singleValues?: readonly string[],
+  shown?: readonly KivaLoan[],
+): Record<string, number> | null {
+  const next: Criteria = {
+    loan: { ...criteria.loan },
+    partner: { ...criteria.partner },
+    portfolio: { ...criteria.portfolio },
+  }
+  const group = next[dropdown.group] as Record<string, unknown>
+
+  // A single-select has a handful of options and no "own selection left out"
+  // question: each option's count is the search run with that option chosen.
+  if (singleValues) {
+    const counts: Record<string, number> = {}
+    for (const value of singleValues) {
+      group[dropdown.key] = value
+      counts[value] = search.filter(next).length
+    }
+    return counts
+  }
+
+  const caps = resultCaps(next)
+  const modeKey = `${dropdown.key}_all_any_none`
+  const keepCurrent = group[modeKey] === 'all' || (!!dropdown.canAll && !group[modeKey])
+  let loans: readonly KivaLoan[]
+  if (keepCurrent) {
+    loans = !caps && shown ? shown : search.matching(next)
+  } else {
+    delete group[dropdown.key]
+    delete group[modeKey]
+    loans = search.matching(next)
+  }
+  return loanOptionCounts(loans, dropdown.key, search.partnerOf, caps)
 }

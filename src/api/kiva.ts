@@ -23,7 +23,7 @@ import type {
   RunningTotals,
 } from '../types'
 import { chunk, distinct } from '../lib/arrayUtils'
-import { filterLoans, filterPartners as sharedFilterPartners } from '../../server/loanFilter.mjs'
+import { filterLoans, filterPartners as sharedFilterPartners, matchingLoans } from '../../server/loanFilter.mjs'
 import { today } from '../lib/dateUtils'
 import { monthsUntil } from '../../server/repaymentSchedule.mjs'
 import { cl, wait } from '../lib/utils'
@@ -852,6 +852,16 @@ export class Loans {
     }
 
     return filtered
+  }
+
+  /**
+   * The loans the search's tests pass, before its result caps (Limit to N per ...,
+   * limit_results) and sort: what a count of "what choosing would return" counts
+   * through the caps (see resultCaps in server/loanFilter.mjs).
+   */
+  matching(c: Partial<Criteria>): KivaLoan[] {
+    if (!this.isReady()) return []
+    return matchingLoans(c, this.filterContext()) as KivaLoan[]
   }
 
   // ---- Atheist list ----

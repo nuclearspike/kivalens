@@ -1,10 +1,10 @@
 import { useRef } from 'react'
 import { useLatestRef } from './useLatestRef'
-import { rangeCounter } from '../../server/loanFilter.mjs'
+import { rangeCounter, type RangeCount, type RangeTotal } from '../../server/loanFilter.mjs'
 import { getKivaLoans } from '../api/kiva'
 import type { Criteria } from '../types'
 
-type Counter = (min: number | null, max: number | null) => number
+type Counter = RangeCount
 
 /**
  * Exact result totals for the Search page's range sliders, for the tip that
@@ -16,6 +16,8 @@ type Counter = (min: number | null, max: number | null) => number
  * (`dataVersion`: pass something that is replaced when it does, such as the
  * store's rangeDistributions). After that every call is a test of the already
  * matching loans against one range: fast enough for every step of a drag.
+ * A total is what the search returns, through its result caps (shown), with what
+ * matches before them (matching); see rangeCounter.
  * The returned functions are for event handlers; they read the latest criteria.
  */
 export function useRangeTotals<C = Criteria>(
@@ -28,7 +30,7 @@ export function useRangeTotals<C = Criteria>(
   // Read only from event handlers (a slider's onChange), never during render.
   const latest = useLatestRef({ criteria, dataVersion, make })
 
-  return (group: 'loan' | 'partner', key: string) => (min: number | null, max: number | null): number | null => {
+  return (group: 'loan' | 'partner', key: string) => (min: number | null, max: number | null): RangeTotal | null => {
     const { criteria: current, dataVersion: version, make: build } = latest.current
     const ownRange = new Set([`${key}_min`, `${key}_max`])
     const signature = JSON.stringify(current, (name, value) => (ownRange.has(name) ? undefined : value))
@@ -40,7 +42,7 @@ export function useRangeTotals<C = Criteria>(
       entry = { signature, dataVersion: version, count }
       cache.current.set(id, entry)
     }
-    return entry.count(min, max)
+    return entry.count.detail(min, max)
   }
 }
 

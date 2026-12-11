@@ -11,6 +11,8 @@ interface KLDistProps {
    *  count behind each option and shows an ABC/Count sort toggle. Keyed by value,
    *  not label: a label changes with the language, a value does not. */
   distribution?: Record<string, number>
+  /** The search's result caps the counts apply ("Limit to 1 per Country"); said under the sort toggle. */
+  distributionNote?: string | null
   sortMode?: SortMode
   onSortMode?: (mode: SortMode) => void
 }
@@ -28,6 +30,7 @@ const LIFTS_FILTER = new Set<unknown>(['', 'both'])
 // default Option/MenuList, so clicks always register.
 interface KLDistExtra {
   klDistribution?: Record<string, number>
+  klNote?: string | null
   klMaxCount?: number
   klSortMode?: SortMode
   klOnSortMode?: (mode: SortMode) => void
@@ -96,12 +99,16 @@ function DistMenuList(ml: AnyMenuList) {
   )
   return (
     <RSComponents.MenuList {...ml}>
+      {/* The toggle, and the note of what the counts apply, stay in view while the options scroll. */}
       <div
         onMouseDown={(e) => e.preventDefault()}
-        style={{ display: 'flex', gap: 4, padding: '2px 4px 6px', position: 'sticky', top: 0, background: 'var(--kl-surface-raised)', zIndex: 2, borderBottom: '1px solid var(--kl-line)' }}
+        style={{ padding: '2px 4px 6px', position: 'sticky', top: 0, background: 'var(--kl-surface-raised)', zIndex: 2, borderBottom: '1px solid var(--kl-line)' }}
       >
-        {tab('abc', t('sort_abc'))}
-        {tab('count', t('sort_count'))}
+        <div style={{ display: 'flex', gap: 4 }}>
+          {tab('abc', t('sort_abc'))}
+          {tab('count', t('sort_count'))}
+        </div>
+        {sp.klNote && <div className="kl-opt-note">{t('counts_apply_caps', { caps: sp.klNote })}</div>}
       </div>
       {ml.children}
     </RSComponents.MenuList>
@@ -122,7 +129,7 @@ export default function KLSelect<
   IsMulti extends boolean = false,
   Group extends GroupBase<Option> = GroupBase<Option>,
 >(props: Props<Option, IsMulti, Group> & KLDistProps) {
-  const { distribution, sortMode = 'abc', onSortMode, options, components, ...rest } = props
+  const { distribution, distributionNote, sortMode = 'abc', onSortMode, options, components, ...rest } = props
   const hasDist = !!distribution && Array.isArray(options)
 
   const maxCount = useMemo(() => {
@@ -161,6 +168,7 @@ export default function KLSelect<
     options: sortedOptions,
     components: mergedComponents,
     klDistribution: distribution,
+    klNote: distributionNote,
     klMaxCount: maxCount,
     klSortMode: sortMode,
     klOnSortMode: onSortMode,

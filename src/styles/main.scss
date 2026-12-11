@@ -1622,6 +1622,11 @@ ul.spacedList li {
   font-weight: 600;
 }
 
+// Under the tip's lines: the result caps a count in it applies.
+.kl-range-tip-note {
+  color: var(--kl-text-muted);
+}
+
 // rc-slider ships light-only mark and tooltip colours.
 .rc-slider-mark-text {
   color: var(--kl-text-muted);
@@ -1683,6 +1688,14 @@ textarea {
   font-size: 11px;
   color: inherit;
   opacity: 0.75;
+}
+
+// Under a dropdown's sort toggle: the result caps its counts apply.
+.kl-opt-note {
+  padding: 4px 2px 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--kl-text-muted);
 }
 
 .kl-opt-bar {
