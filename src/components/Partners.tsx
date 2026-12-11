@@ -159,14 +159,9 @@ export function RangeRow({
   /** Exact number of partners a candidate range would list; shown while a handle moves. */
   totalFor?: (min: number | null, max: number | null) => number | null
 }) {
-  const actualMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : min
-  const actualMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : max
-  const { t } = useI18n()
-  const displayMin = minVal == null ? t('min') : actualMin
-  const displayMax = maxVal == null ? t('max') : actualMax
   const spec = useMemo(() => binSpecFor({ min, max, step, label }), [min, max, step, label])
-  const { tip, activeBin, trackProps, noteChange, sliderProps } = useRangeReadout({
-    bins, spec, min, max, step: step ?? 1, lo: actualMin, hi: actualMax, hint: rangeHint, unit: 'partners', totalFor,
+  const { tip, activeBin, trackProps, sliderProps, lo, hi, displayMin, displayMax } = useRangeReadout({
+    bins, spec, step: step ?? 1, minVal, maxVal, hint: rangeHint, unit: 'partners', totalFor, onChange,
   })
 
   return (
@@ -181,7 +176,7 @@ export function RangeRow({
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 8 }}>
         <div {...trackProps} style={{ flex: 1 }}>
-          <RangeHistogram bins={bins} spec={spec} lo={actualMin} hi={actualMax} hoverBin={activeBin} />
+          <RangeHistogram bins={bins} spec={spec} lo={lo} hi={hi} hoverBin={activeBin} />
           {tip && (
             <div className="kl-range-tip" role="status" style={{ '--at': tip.at } as React.CSSProperties}>
               {tip.lines.map((line, i) => (
@@ -189,19 +184,7 @@ export function RangeRow({
               ))}
             </div>
           )}
-          <Slider
-            range
-            min={min}
-            max={max}
-            step={step ?? 1}
-            value={[actualMin, actualMax]}
-            {...sliderProps}
-            onChange={(value) => {
-              if (!Array.isArray(value)) return
-              noteChange(value)
-              onChange(value[0] === min ? null : value[0], value[1] === max ? null : value[1])
-            }}
-          />
+          <Slider range {...sliderProps} />
         </div>
         <RangeExactControl
           label={label}

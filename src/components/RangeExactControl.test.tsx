@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { useCriteriaStore } from '../stores/criteriaStore'
+import { Criteria } from './Criteria'
 import { RangeExactControl, SliderRow } from './CriteriaTabs'
+import { RangeRow } from './Partners'
 
 // The min/max modal used to open pinned near the top of the viewport instead
 // of centered, and the standalone Partners page's own range filters had no
@@ -99,5 +103,99 @@ describe('SliderRow (Search > criteria tabs)', () => {
       />,
     )
     expect(screen.getByRole('button', { name: /set exact percent female minimum and maximum/i })).toBeInTheDocument()
+  })
+})
+
+describe('range handle edits', () => {
+  afterEach(cleanup)
+
+  it.each([
+    { surface: 'Search', minVal: null, maxVal: 90, handle: 0, keyCode: 39, expected: [20, 90] },
+    { surface: 'Search', minVal: 18, maxVal: null, handle: 1, keyCode: 37, expected: [18, 89] },
+    { surface: 'Partners', minVal: null, maxVal: 22, handle: 0, keyCode: 39, expected: [0.25, 22] },
+    { surface: 'Partners', minVal: 1.3, maxVal: null, handle: 1, keyCode: 37, expected: [1.3, 19.75] },
+  ])('preserves the other bound on $surface with limits $minVal and $maxVal', ({ surface, minVal, maxVal, handle, keyCode, expected }) => {
+    const onChange = vi.fn()
+    const totalFor = vi.fn(() => 12)
+    const props = { minVal, maxVal, onChange, totalFor }
+    render(surface === 'Search'
+      ? <SliderRow config={{ min: 19, max: 90, label: 'age_mentioned' }} {...props} />
+      : <RangeRow min={0} max={20} step={0.25} label="years_kiva" {...props} />)
+    fireEvent.keyDown(screen.getAllByRole('slider')[handle], { keyCode })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(...expected)
+    expect(totalFor).toHaveBeenCalledExactlyOnceWith(...expected)
+  })
+})
+
+describe('saving range limits', () => {
+  const searchName = 'Typed age'
+  const store = useCriteriaStore.getState
+  const initial = store()
+
+  afterEach(() => {
+    cleanup()
+    useCriteriaStore.setState({
+      lastKnown: initial.lastKnown,
+      lastSwitch: initial.lastSwitch,
+      savedSearches: initial.savedSearches,
+    })
+    vi.useRealTimers()
+  })
+
+  it('re-saves the current limits before the result filter runs', () => {
+    vi.useFakeTimers()
+    store().startFresh({ loan: { age_min: 40, age_max: 70 }, partner: {}, portfolio: {} })
+    store().saveSearch(searchName)
+    const { container } = render(<MemoryRouter><Criteria /></MemoryRouter>)
+    const row = within(container.querySelector<HTMLElement>('[data-aikl="crit-age"]')!)
+
+    fireEvent.keyDown(row.getAllByRole('slider')[0], { keyCode: 39 })
+    expect(row.getByText('41 – 70')).toBeInTheDocument()
+    expect(store().getLastCriteria().loan.age_min).toBe(40)
+
+    fireEvent.click(screen.getByRole('button', { name: /Typed age/ }))
+    fireEvent.click(screen.getByText(/Re-save.*Typed age/i))
+    expect(store().getSavedSearch(searchName)?.loan).toMatchObject({ age_min: 41, age_max: 70 })
+
+    act(() => store().startFresh())
+    act(() => store().loadSearch(searchName))
+    expect(row.getByText('41 – 70')).toBeInTheDocument()
+  })
+
+  it('restores a typed 90 and an open Max when the scale grows from 90 to 100', () => {
+    function SavedAgeRange({ max }: { max: number }) {
+      const criteria = useCriteriaStore((s) => s.lastKnown)
+      return <SliderRow
+        config={{ min: 19, max, label: 'age_mentioned' }}
+        minVal={criteria.loan.age_min}
+        maxVal={criteria.loan.age_max}
+        onChange={(minBound, maxBound) => store().setCriteria({
+          ...criteria, loan: { ...criteria.loan, age_min: minBound, age_max: maxBound },
+        })}
+      />
+    }
+
+    store().startFresh()
+    const { rerender } = render(<SavedAgeRange max={90} />)
+    fireEvent.click(screen.getByRole('button', { name: /set exact/i }))
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'not set' })[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    fireEvent.keyDown(screen.getAllByRole('slider')[0], { keyCode: 39 })
+    act(() => store().saveSearch(searchName))
+    expect(store().getSavedSearch(searchName)?.loan.age_max).toBe(90)
+
+    act(() => store().startFresh())
+    fireEvent.keyDown(screen.getAllByRole('slider')[1], { keyCode: 37 })
+    fireEvent.keyDown(screen.getAllByRole('slider')[1], { keyCode: 35 }) // End
+    act(() => store().saveSearch('Any age'))
+    expect(store().getSavedSearch('Any age')?.loan).not.toHaveProperty('age_max')
+
+    rerender(<SavedAgeRange max={100} />)
+    act(() => store().loadSearch(searchName))
+    expect(screen.getAllByRole('slider')[1]).toHaveAttribute('aria-valuenow', '90')
+    expect(screen.getByText('20 – 90')).toBeInTheDocument()
+    act(() => store().loadSearch('Any age'))
+    expect(screen.getAllByRole('slider')[1]).toHaveAttribute('aria-valuenow', '100')
+    expect(screen.getByText('Min – Max')).toBeInTheDocument()
   })
 })

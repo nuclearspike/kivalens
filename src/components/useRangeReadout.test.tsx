@@ -14,16 +14,17 @@ const BINS = [0, 0, 5, 9, 14, 30, 212, 240, 400, 310, 240]
 
 // The hook is driven the way a slider drives it: from event handlers.
 function Harness({ moves, totalFor }: { moves: [number, number][]; totalFor?: (min: number | null, max: number | null) => number | null }) {
-  const [range, setRange] = useState<[number, number]>([0, 5])
+  const [range, setRange] = useState<[number | null, number | null]>([null, null])
   const api = useRangeReadout({
-    bins: BINS, spec, min: config.min, max: config.max, step: config.step ?? 1,
-    lo: range[0], hi: range[1], hint: PARTNER_RANGE_HINTS.partner_risk_rating, unit: 'loans', totalFor,
+    bins: BINS, spec, step: config.step ?? 1,
+    minVal: range[0], maxVal: range[1], hint: PARTNER_RANGE_HINTS.partner_risk_rating, unit: 'loans', totalFor,
+    onChange: (min, max) => setRange([min, max]),
   })
   return (
     <div>
       <div data-testid="tip" data-bin={api.activeBin ?? ''}>{api.tip ? api.tip.lines.join(' | ') : ''}</div>
       {moves.map((next, i) => (
-        <button key={i} onClick={() => { api.noteChange(next); setRange(next) }}>{`move-${i}`}</button>
+        <button key={i} onClick={() => api.sliderProps.onChange(next)}>{`move-${i}`}</button>
       ))}
       <button onClick={() => api.sliderProps.onChangeComplete()}>release</button>
     </div>
