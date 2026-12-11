@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Diese Suche findet {count} Kredit.',
   'home_search_saved': 'Das ist die gespeicherte Suche „{name}“.',
   'home_search_from_saved': 'Ausgehend von der gespeicherten Suche „{name}“, danach geändert.',
-  'home_search_changed': 'Geändert gegenüber „Zurücksetzen“:',
-  'home_search_nothing_changed': 'Nichts ist gegenüber „Zurücksetzen“ geändert.',
   'home_search_default_sort': 'Sortiert nach endgültigem Rückzahlungsdatum (Standard).',
   'home_search_partner_not_applied': 'Gespeichert, aber nicht angewendet, weil Partner-Einstellungen nur bei „Nur MFI“ wirken:',
   'home_link_title': 'Eine Suche aus einem Link',

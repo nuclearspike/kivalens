@@ -1261,8 +1261,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'This search finds {count} loan.',
   'home_search_saved': 'This is the saved search “{name}”.',
   'home_search_from_saved': 'Started from the saved search “{name}”, then changed.',
-  'home_search_changed': 'Changed from Reset:',
-  'home_search_nothing_changed': 'Nothing is changed from Reset.',
   'home_search_default_sort': 'Sorted by final repayment date, the default.',
   'home_search_partner_not_applied': 'Kept but not applied, because partner settings work only in MFI Only:',
   'home_link_title': 'A search from a link',

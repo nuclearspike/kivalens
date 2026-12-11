@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Cette recherche trouve {count} prêt.',
   'home_search_saved': 'C’est la recherche enregistrée « {name} ».',
   'home_search_from_saved': 'Partie de la recherche enregistrée « {name} », puis modifiée.',
-  'home_search_changed': 'Modifié par rapport à « Réinitialiser » :',
-  'home_search_nothing_changed': 'Rien n’est modifié par rapport à « Réinitialiser ».',
   'home_search_default_sort': 'Prêts triés par date de remboursement final (par défaut).',
   'home_search_partner_not_applied': 'Conservés mais non appliqués, car les réglages du partenaire ne s’appliquent qu’en « IMF uniquement » :',
   'home_link_title': 'Une recherche venue d’un lien',

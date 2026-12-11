@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'この検索で{count}件の融資が見つかります。',
   'home_search_saved': '保存した検索「{name}」です。',
   'home_search_from_saved': '保存した検索「{name}」から始めて、変更しています。',
-  'home_search_changed': '「リセット」の状態から変えた条件：',
-  'home_search_nothing_changed': '「リセット」の状態から何も変えていません。',
   'home_search_default_sort': '最終返済日順（デフォルト）で並べています。',
   'home_search_partner_not_applied': '保持していますが適用していません。パートナーの条件は「MFIのみ」でしか働きません：',
   'home_link_title': 'リンクから開いた検索',

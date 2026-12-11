@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Esta búsqueda encuentra {count} préstamo.',
   'home_search_saved': 'Es la búsqueda guardada «{name}».',
   'home_search_from_saved': 'Parte de la búsqueda guardada «{name}», con cambios.',
-  'home_search_changed': 'Cambios respecto a «Restablecer»:',
-  'home_search_nothing_changed': 'Nada ha cambiado respecto a «Restablecer».',
   'home_search_default_sort': 'Ordenados por fecha de amortización final (por defecto).',
   'home_search_partner_not_applied': 'Se conservan pero no se aplican, porque los ajustes del socio solo funcionan en «Sólo IMF»:',
   'home_link_title': 'Una búsqueda desde un enlace',

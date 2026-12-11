@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Questa ricerca trova {count} prestito.',
   'home_search_saved': 'È la ricerca salvata «{name}».',
   'home_search_from_saved': 'Parte dalla ricerca salvata «{name}», poi modificata.',
-  'home_search_changed': 'Modificato rispetto a «Reimposta»:',
-  'home_search_nothing_changed': 'Nulla è cambiato rispetto a «Reimposta».',
   'home_search_default_sort': 'Prestiti ordinati per data di rimborso finale (predefinita).',
   'home_search_partner_not_applied': 'Conservati ma non applicati, perché le impostazioni del partner valgono solo in «Solo IFM»:',
   'home_link_title': 'Una ricerca da un link',

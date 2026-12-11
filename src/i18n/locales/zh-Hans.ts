@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': '此搜索找到 {count} 笔贷款。',
   'home_search_saved': '这是已保存的搜索“{name}”。',
   'home_search_from_saved': '从已保存的搜索“{name}”开始，之后有改动。',
-  'home_search_changed': '与“重置”状态相比的改动：',
-  'home_search_nothing_changed': '与“重置”状态相比没有任何改动。',
   'home_search_default_sort': '按最终还款日期排序（默认）。',
   'home_search_partner_not_applied': '已保留但未应用，因为合作伙伴设置只在“仅 MFI”下生效：',
   'home_link_title': '来自链接的搜索',

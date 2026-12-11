@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Deze zoekopdracht vindt {count} lening.',
   'home_search_saved': 'Dit is de opgeslagen zoekopdracht ‘{name}’.',
   'home_search_from_saved': 'Begonnen vanuit de opgeslagen zoekopdracht ‘{name}’, daarna gewijzigd.',
-  'home_search_changed': 'Gewijzigd ten opzichte van ‘Opnieuw instellen’:',
-  'home_search_nothing_changed': 'Niets is gewijzigd ten opzichte van ‘Opnieuw instellen’.',
   'home_search_default_sort': 'Leningen gesorteerd op uiterste terugbetalingsdatum (standaard).',
   'home_search_partner_not_applied': 'Bewaard maar niet toegepast, omdat partnerinstellingen alleen werken bij ‘Alleen MFI’:',
   'home_link_title': 'Een zoekopdracht uit een link',

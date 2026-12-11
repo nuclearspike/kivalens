@@ -292,14 +292,8 @@ export default function SearchHome() {
       ) : startedFrom ? (
         <p>{t('home_search_from_saved', { name: t(startedFrom) })}</p>
       ) : null}
-      {lines.length > 0 ? (
-        <>
-          <p className="kl-home-note">{t('home_search_changed')}</p>
-          <CriteriaSummary lines={lines} level={4} />
-        </>
-      ) : (
-        <p>{t('home_search_nothing_changed')}</p>
-      )}
+      {/* The lines need no label: they are the search's criteria. An empty search reads as the Saved tab says it. */}
+      {lines.length > 0 ? <CriteriaSummary lines={lines} level={4} /> : <p>{t('no_specific_criteria_set_matches')}</p>}
       {/* A changed sort is one of the lines above; the default one is said here, since it orders what shows. */}
       {lines.some((l) => l.id === 'loan.sort') ? null : <p className="kl-home-note">{t('home_search_default_sort')}</p>}
       {notApplied.length > 0 ? (

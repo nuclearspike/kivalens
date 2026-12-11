@@ -371,7 +371,7 @@ describe('the search on screen', () => {
   // Paul's own example: repaid within 6 months, borrowers younger than 25.
   const his = { ...f, loan: { ...f.loan, repaid_in_max: 6, age_max: 25 } } as Criteria
 
-  it('comes first and, for a search Reset left alone, says so, with what it finds and the default sort', () => {
+  it('comes first and, for a search Reset left alone, says no criteria are set, with what it finds and the default sort', () => {
     useLoanStore.setState({ basket: [{ loan_id: 1, amount: 25 }] })
     loansReady()
     renderHome()
@@ -379,18 +379,20 @@ describe('the search on screen', () => {
     expect(titles()).toContain('Your basket')
     const c = card('Your search')
     expect(c).toHaveTextContent('This search finds 4 loans.')
-    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).toHaveTextContent('No specific criteria set (matches all loans)')
     expect(c).toHaveTextContent('Sorted by final repayment date, the default.')
-    expect(c).not.toHaveTextContent('Changed from Reset:')
+    expect(c).not.toHaveTextContent('Reset')
   })
 
-  it('says every setting changed from Reset, a section per criteria tab, in the Saved tab’s words', () => {
+  it('lists every criterion set, a section per criteria tab, in the Saved tab’s words, with no label above them', () => {
     const search = { ...his, loan: { ...his.loan, sort: 'expiring' }, partner: { ...his.partner, direct: 'mfi', partner_risk_rating_min: 3 } } as Criteria
     useCriteriaStore.setState({ lastKnown: search })
     loansReady()
     renderHome()
     const c = card('Your search')
-    expect(c).toHaveTextContent('Changed from Reset:')
+    // The lines are the search's criteria; Paul, 2026-12-10: "it's self explanatory that those are the current search criteria".
+    expect(c).not.toHaveTextContent('Reset')
+    expect(c).not.toHaveTextContent('No specific criteria set')
     // Sections sit one level under the card's own heading.
     const borrower = within(c).getByRole('heading', { name: 'Borrower', level: 4 }).closest('section') as HTMLElement
     expect(within(borrower).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Repaid in (mo): up to 6', 'Age: up to 25', 'Sort: Expiring'])
@@ -411,7 +413,7 @@ describe('the search on screen', () => {
     expect(c).toHaveTextContent('This search finds 1 loan.')
     expect(c).toHaveTextContent('Repaid in (mo): up to 6')
     act(() => useCriteriaStore.getState().startFresh())
-    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).toHaveTextContent('No specific criteria set (matches all loans)')
     expect(c).not.toHaveTextContent('Repaid in (mo)')
   })
 
@@ -445,7 +447,7 @@ describe('the search on screen', () => {
     loansReady()
     renderHome()
     const c = card('Your search')
-    expect(c).toHaveTextContent('Nothing is changed from Reset.')
+    expect(c).toHaveTextContent('No specific criteria set (matches all loans)')
     expect(c).toHaveTextContent('Kept but not applied, because partner settings work only in MFI Only:')
     expect(c).toHaveTextContent('Risk Rating (stars): at least 3')
     act(() => useCriteriaStore.setState({ lastKnown: { ...bothMode, partner: { ...bothMode.partner, direct: 'mfi' } } as Criteria }))

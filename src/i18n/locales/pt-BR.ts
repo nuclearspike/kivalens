@@ -1258,8 +1258,6 @@ const catalog: Record<string, string> = {
   'home_search_finds_one': 'Esta pesquisa encontra {count} empréstimo.',
   'home_search_saved': 'Esta é a pesquisa salva “{name}”.',
   'home_search_from_saved': 'Começou pela pesquisa salva “{name}” e depois foi alterada.',
-  'home_search_changed': 'Alterado em relação a “Redefinir”:',
-  'home_search_nothing_changed': 'Nada foi alterado em relação a “Redefinir”.',
   'home_search_default_sort': 'Empréstimos ordenados pela data do pagamento final (padrão).',
   'home_search_partner_not_applied': 'Mantidos, mas não aplicados, porque as configurações do parceiro só funcionam em “Apenas MFI”:',
   'home_link_title': 'Uma pesquisa vinda de um link',
