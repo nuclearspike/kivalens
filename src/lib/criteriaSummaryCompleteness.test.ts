@@ -93,6 +93,7 @@ const label = (key: string) => `${OPEN}${en[key]}${CLOSE}`
 
 /** Two values of a list, the way the panel stores them. */
 function twoValues(field: string): string {
+  if (FREE_TEXT.has(`loan.${field}`)) return 'Food,Retail'
   if (field === 'partners') return '246,999'
   const choices = choicesOf(field)?.filter((o) => o.value)
   if (!choices || choices.length < 2) throw new Error(`no sample values for ${field}`)
@@ -142,9 +143,9 @@ describe('the summary says every setting a search can hold', () => {
       }
       if (FREE_TEXT.has(id)) {
         expect(oneLine(withField(field, 'maria'), id).value).toBe('maria')
-        // As typed: the filter searches these words, so none is translated, split or hidden.
+        // Translate the mode, but leave the lender’s words intact.
         expect(oneLine(withField(field, 'on'), id).value).toBe('on')
-        expect(oneLine(withField(field, 'Food, Retail'), id, undefined, { ...marked, data: () => 'translated' }).value).toBe('Food, Retail')
+        expect(oneLine(withField(field, 'Food, Retail'), id, undefined, { ...marked, data: () => 'translated' }).value).toBe('⟦all of Food, Retail⟧')
         return
       }
       if (field === 'partners') {
@@ -172,6 +173,7 @@ describe('the summary says every setting a search can hold', () => {
     const values = twoValues(base)
     const valueOf = (mode?: string) =>
       oneLine(search({ [groupOf(base)]: { [base]: values, ...(mode ? { [field]: mode } : {}) } }), `${field} = ${mode}`).value!
+    if (FREE_TEXT.has(`loan.${base}`)) expect(valueOf('any')).toBe('⟦any of Food, Retail⟧')
     expect(valueOf('none')).toMatch(/^⟦not /)
     expect(valueOf('any')).not.toMatch(/^⟦(not|all of) /)
     expect(valueOf('all')).toMatch(/^⟦all of /)
@@ -363,6 +365,13 @@ describe('the summary says what the filter does', () => {
   it('a list with a mode the filter does not know filters nothing, and is neither said nor written', () => {
     for (const field of [...FIELD_GROUP.keys()].filter(isCompanion).map(baseOf)) {
       const c = search({ [groupOf(field)]: { [field]: twoValues(field), [`${field}_all_any_none`]: 'some' } })
+      if (FREE_TEXT.has(`loan.${field}`)) {
+        // An unknown text mode uses All. A shared link keeps the words and omits the mode.
+        expect(oneLine(c, field).value).toBe('⟦all of Food, Retail⟧')
+        expect(criteriaToParams(c).get(field)).toBe('Food,Retail')
+        expect(criteriaToParams(c).has(`${field}_all_any_none`)).toBe(false)
+        continue
+      }
       expect(added(c), field).toEqual([])
       expect(criteriaToParams(c).has(field), field).toBe(false)
     }

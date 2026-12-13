@@ -120,7 +120,7 @@ describe('RSS: the card says what the copied address applies', () => {
     expect(url()).not.toContain('use=')
     expect(summaryLines().some((l) => l?.startsWith(en.use_description_2))).toBe(false)
     expect(screen.getByText(en.rss_feed_leaves_out)).toBeInTheDocument()
-    expect(leftOut()).toEqual([`${en.use_description_2}: ${long}`])
+    expect(leftOut()).toEqual([`${en.use_description_2}: all of ${long.split(' ').join(', ')}`])
   })
 
   it('names a partner-country filter left out, apart from the borrower country it carries', () => {
