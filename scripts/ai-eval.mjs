@@ -12,7 +12,7 @@ const cases = JSON.parse(await readFile(new URL('../evals/ask-kivalens.json', im
 
 function validateCase(test) {
   if (!test?.id || !test?.input) throw new Error('Every eval needs id and input')
-  for (const field of ['expectedTools', 'forbiddenTools', 'argumentIncludes', 'forbiddenText', 'requiredText']) {
+  for (const field of ['expectedTools', 'forbiddenTools', 'argumentIncludes', 'forbiddenArguments', 'forbiddenText', 'requiredText', 'extraLoans']) {
     if (test[field] != null && !Array.isArray(test[field])) throw new Error(`${test.id}: ${field} must be an array`)
   }
 }
@@ -57,7 +57,9 @@ const mkEvalLoan = (o) => ({
 
 // Built fresh per case: the harness executes real tools, so a shared object
 // would let one case's mutations leak into the next.
-const makeState = () => ({
+// A case may add loans of its own (`extraLoans`, each over mkEvalLoan's defaults; partner_id null
+// makes a Direct loan), for behaviour that needs loans the shared five do not have.
+const makeState = (extraLoans = []) => ({
   batch: 1,
   ready: true,
   // Tools gate on this (not `ready`): without it every tool result is the
@@ -74,6 +76,7 @@ const makeState = () => ({
     mkEvalLoan({ id: 3, sector: 'Food', location: { country_code: 'LB', country: 'Lebanon' } }),
     mkEvalLoan({ id: 4, sector: 'Agriculture', location: { country_code: 'PE', country: 'Peru' }, kl_percent_women: 0 }),
     mkEvalLoan({ id: 5, sector: 'Retail', location: { country_code: 'PH', country: 'Philippines' }, kl_percent_women: 0 }),
+    ...extraLoans.map((o) => mkEvalLoan(o)),
   ],
   activePartners: [
     { id: 10, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }, { iso_code: 'LB' }], rating: 5 },
@@ -96,7 +99,7 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
 let passed = 0
 
 for (const test of cases) {
-  const state = makeState()
+  const state = makeState(test.extraLoans)
   const instructions = promptFor(test, state)
   const input = [{ role: 'user', content: test.input }]
   const response = await client.responses.create({
@@ -156,6 +159,10 @@ for (const test of cases) {
   }
   for (const fragment of test.argumentIncludes || []) {
     if (!args.toLowerCase().includes(String(fragment).toLowerCase())) failures.push(`tool args missing ${fragment}`)
+  }
+  // A pattern no tool argument of the turn may match (e.g. a field the model must leave alone).
+  for (const pattern of test.forbiddenArguments || []) {
+    if (new RegExp(pattern, 'i').test(args)) failures.push(`tool args matched forbidden /${pattern}/i`)
   }
   for (const pattern of test.forbiddenText || []) {
     if (new RegExp(pattern, 'i').test(text)) failures.push(`forbidden text matched /${pattern}/i`)

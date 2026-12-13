@@ -837,6 +837,52 @@ function withResolvedMode(c) {
   return criteria
 }
 
+/**
+ * The partner filters a search keeps without applying them: in Both and Direct Only, each
+ * filter MFI Only would apply (by its activeFilterIds id, 'partner.partner_risk_rating'), and
+ * balance by partner while it is on ('portfolio.pb_partner'). Empty in MFI Only, where they
+ * apply. A Direct loan has no field partner, so none of these can change which Direct loans match.
+ */
+export function partnerFiltersHeld(c) {
+  if (resolvePartnerMode(c) === 'mfi') return []
+  const asMfi = { ...c, partner: { ...(c?.partner ?? {}), direct: 'mfi' } }
+  const held = activeFilterIds(asMfi).filter((id) => id.startsWith('partner.') && id !== 'partner.direct')
+  if (balancesByPartner(c)) held.push('portfolio.pb_partner')
+  return held
+}
+
+/**
+ * The search with one filter in force lifted, the filter named by its activeFilterIds id. The
+ * mode is written in first, so lifting a partner criterion of an old search cannot change it;
+ * lifting partner.direct is Both, as the page's removable filter does (criteriaActive.ts).
+ */
+export function withoutFilter(c, id) {
+  const criteria = withResolvedMode(c)
+  const dot = id.indexOf('.')
+  const group = id.slice(0, dot)
+  const key = id.slice(dot + 1)
+  if (id === 'partner.direct') {
+    criteria.partner.direct = 'both'
+    return criteria
+  }
+  // A range goes by its two ends and a list with its Any/All/None; a key is never both.
+  for (const k of [key, `${key}_all_any_none`, `${key}_min`, `${key}_max`]) delete criteria[group]?.[k]
+  return criteria
+}
+
+/**
+ * For each filter in force, how many loans the search returns with that one filter lifted and
+ * every other kept (filterLoans, so the result caps count), most first. For a search that
+ * returns no loan, the entries above 0 are the filters that keep every loan out on their own;
+ * when none is above 0, several filters together exclude every loan. The portfolio filters,
+ * which apply in the browser, are not among them.
+ */
+export function loansWithoutEachFilter(c, ctx) {
+  return activeFilterIds(c)
+    .map((id) => ({ id, count: filterLoans(withoutFilter(c, id), ctx).length }))
+    .sort((a, b) => b.count - a.count)
+}
+
 // ---------------------------------------------------------------------------
 // Loan filtering + sort + limit. Returns the matching loans.
 // ctx: { loans, activePartners, atheistListProcessed, lenderId, lenderLoans, balancerSlices }

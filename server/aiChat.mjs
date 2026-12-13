@@ -26,8 +26,10 @@ import {
   listEntries,
   listModeOf,
   listText,
+  loansWithoutEachFilter,
   needsAplusData,
   partnerCriteriaSet,
+  partnerFiltersHeld,
   partnerIdTexts,
   rangeBound,
   resolvePartnerMode,
@@ -348,6 +350,80 @@ function applyModelPartnerIntent(result, fromModel, lender) {
 
   if (pbAsked || partnerCriteriaSet(asked)) result.partner.direct = 'mfi'
   return result
+}
+
+/**
+ * In Direct Only a tool call never changes the lender's partner criteria or balance by partner.
+ * A Direct loan has no field partner, so none of them can find, widen or narrow its loans, and
+ * the values the lender keeps greyed are theirs for MFI Only. It does not keep the model's change
+ * as inert values, because a "relax" of the partner sliders in Direct Only wiped the lender's own
+ * and found nothing (Ask KivaLens digest, 2026-12-12). `kept` is the lender's search in the form
+ * `result` is in: as sent for set_criteria, as the filter reads it for a preview. Returns what the
+ * call asked to change and did not, by key: nothing for a value repeated in another spelling.
+ */
+function holdPartnerCriteriaInDirectOnly(result, kept) {
+  if (resolvePartnerMode(result) !== 'direct') return []
+  const was = kept?.partner ?? {}
+  const notMade = [...new Set([...Object.keys(result.partner), ...Object.keys(was)])]
+    .filter((k) => k !== 'direct' && !sameValue(k, result.partner[k], was[k]))
+  result.partner = { ...was, direct: 'direct' }
+  // A balancer that is off and one that is absent are the same search.
+  const pbOf = (b) => (b?.enabled ? JSON.stringify(normalizeBalancer(b)) : 'off')
+  const wasPb = kept?.portfolio?.pb_partner
+  if (pbOf(result.portfolio?.pb_partner) !== pbOf(wasPb)) {
+    notMade.push('portfolio.pb_partner')
+    result.portfolio = { ...result.portfolio }
+    if (wasPb === undefined) delete result.portfolio.pb_partner
+    else result.portfolio.pb_partner = wasPb
+  }
+  return notMade
+}
+
+/**
+ * What a tool result says about partner filters the search keeps without applying (Both and
+ * Direct Only) and about partner changes holdPartnerCriteriaInDirectOnly did not make: the fields
+ * to add to the result, and the sentence for its note ('' when neither applies).
+ */
+function partnerFilterNotes(criteria, notMade = []) {
+  const fields = {}
+  let note = ''
+  const held = partnerFiltersHeld(criteria)
+  if (held.length) {
+    fields.partner_filters_not_applied = held
+    const mode = resolvePartnerMode(criteria) === 'direct' ? 'Direct Only' : 'Both'
+    note +=
+      ` PARTNER FILTERS NOT APPLIED: the search is ${mode}, so its partner filters (${held.join(', ')}) are kept` +
+      ' greyed and change nothing; they did not change this count. A Direct loan has no field partner, so a partner' +
+      ' filter can never find, widen or narrow Direct loans. Leave them as they are.'
+  }
+  if (notMade.length) {
+    fields.partner_changes_not_made = notMade
+    note +=
+      ` The partner changes in this call (${notMade.join(', ')}) were NOT made: in Direct Only partner criteria never` +
+      ' apply, so they stay as the user had them. Do not say you changed them. If the user asked to change them, say' +
+      ' they apply only to MFI loans: the user can press Clear them on the Partner tab, or switch to MFI Only to use them.'
+  }
+  return { fields, note }
+}
+
+/**
+ * For a search that returns no loan, what keeps every loan out, counted here rather than left
+ * to the model, which once blamed "repayment and disbursal conditions" the search never had and
+ * relaxed partner filters that applied to nothing. limiting_filters lists each filter in force
+ * that, lifted alone, lets loans through, with how many; none means several filters together
+ * exclude every loan. A search with no filter in force gets nothing: it has nothing to lift.
+ */
+function emptyResultDiagnosis(criteria, ctx) {
+  const inForce = activeFilterIds(criteria)
+  if (!inForce.length) return { fields: {}, note: '' }
+  const lifts = loansWithoutEachFilter(criteria, ctx).filter((x) => x.count > 0)
+  const name = (id) => (id === 'partner.direct' ? `partner.direct="${resolvePartnerMode(criteria)}" (lifting it means "both")` : id)
+  const note = lifts.length
+    ? ` WHAT KEEPS EVERY LOAN OUT, counted here with each filter lifted alone and the others kept: ${lifts.map((l) => `${name(l.id)} → ${l.count} loans`).join('; ')}.` +
+      ' Offer to relax or remove one of THESE, named in the user\'s words; never blame a filter not listed here.'
+    : ` No single filter, lifted alone, lets a loan through: several filters together exclude every loan (in force: ${inForce.map(name).join(', ')}).` +
+      ' Offer to remove them one at a time; never blame a filter not named here.'
+  return { fields: { limiting_filters: lifts.map(({ id, count }) => ({ filter: id, loans_without_it: count })) }, note }
 }
 
 // Whether the model's value for partner field k is the lender's, as the filter reads both: the
@@ -748,6 +824,7 @@ async function execTool(name, args, sctx, sse) {
       const aArg = criteriaArg(args)
       const aDelta = Object.keys(aArg).length ? validateCriteria(modelCriteria(aArg), vocab) : null
       const criteria = applyModelPartnerIntent(validateCriteria(aDelta ? mergeCriteria(aBase, aDelta) : aBase, vocab, { lender: true }), aDelta, aBase)
+      const partnerNotMade = holdPartnerCriteriaInDirectOnly(criteria, validateCriteria(aBase, vocab, { lender: true }))
       if (aplusPending(state, criteria)) return { ready: false, note: APLUS_PENDING }
       const matched = filterLoans(criteria, loanCtx(state))
       const facets = {}
@@ -815,8 +892,10 @@ async function execTool(name, args, sctx, sse) {
         ? `Up to ${matched.length} loans match: the portfolio filters (balancing by the lender's Kiva portfolio, hiding loans they` +
           ` already have) apply in the browser and can hide some or all of these, so say "up to ${matched.length}".`
         : null
+      const diagnosis = matched.length === 0 ? emptyResultDiagnosis(criteria, loanCtx(state)) : { fields: {}, note: '' }
+      const partnerNotes = partnerFilterNotes(criteria, partnerNotMade)
       const matchNote = matched.length === 0
-        ? 'No loans match this criteria — tell the user and offer to relax or remove a filter; do NOT leave them stuck.'
+        ? 'No loans match this criteria — tell the user and offer to relax or remove a filter; do NOT leave them stuck.' + diagnosis.note
         : charted
           ? `${upTo ?? `${matched.length} loans match.`} ${charted} chart(s) for the most useful facets are ALREADY on the user's screen — reply with at most a ONE-LINE caption and NEVER restate any facet counts as a text list. If the user EXPLICITLY asked to break down by more dimensions than charted, call render_chart for each extra one — do NOT text-list them.`
           : upTo ?? `${matched.length} loans match this criteria. State this exact number; NEVER tell them there are no/zero matching loans.`
@@ -827,7 +906,9 @@ async function execTool(name, args, sctx, sse) {
         charts_shown: charted > 0,
         age_known_fraction: matched.length ? +(ageKnown / matched.length).toFixed(2) : 0,
         applied_to_search: !previewOnly,
-        note: matchNote + applyNote + ' Age is parsed from English descriptions and is often missing; an age range silently drops loans with unknown age, so prefer it only when the user explicitly cares about age.',
+        note: matchNote + partnerNotes.note + applyNote + ' Age is parsed from English descriptions and is often missing; an age range silently drops loans with unknown age, so prefer it only when the user explicitly cares about age.',
+        ...partnerNotes.fields,
+        ...diagnosis.fields,
       }
     }
     case 'list_activities': {
@@ -1023,6 +1104,7 @@ async function execTool(name, args, sctx, sse) {
         }
       }
       applyModelPartnerIntent(criteria, delta, base)
+      const partnerNotMade = holdPartnerCriteriaInDirectOnly(criteria, base)
       // Count the OUTGOING filter before swapping it in, so we can tell whether
       // this call actually narrowed. replace:true and explicit clears both drop
       // filters silently, so a "refinement" can widen the search without the
@@ -1043,11 +1125,26 @@ async function execTool(name, args, sctx, sse) {
       // setting (a higher cap, a wider range, more values) grows the count with every filter
       // still applied, and a swapped filter can leave the count as it was.
       const gone = filtersNoLongerApplied(base, criteria)
-      const goneNote = gone.length
-        ? ` It stopped applying ${gone.join(', ')} (replace:true and empty-string clears both remove filters, and partner` +
-          ` filters apply only in MFI Only): unless the user asked for that, say so and offer to put ${gone.length > 1 ? 'them' : 'it'} back.`
-        : ''
+      // Partner filters a Direct Only search keeps greyed stopped applying because a Direct loan has
+      // no field partner. Offering them back would mean leaving Direct Only, which the user just chose.
+      const heldNow = resolvePartnerMode(criteria) === 'direct' ? new Set(partnerFiltersHeld(criteria)) : new Set()
+      const goneHeld = gone.filter((id) => heldNow.has(id))
+      const goneOther = gone.filter((id) => !heldNow.has(id))
+      let goneNote = ''
+      if (gone.length) {
+        goneNote = ` It stopped applying ${gone.join(', ')} (replace:true and empty-string clears both remove filters, and partner` +
+          ' filters apply only in MFI Only):'
+        if (goneOther.length) {
+          goneNote += ` unless the user asked for that, say so and offer to put ${goneOther.length > 1 ? 'them' : 'it'} back` +
+            `${goneHeld.length ? ` (${goneOther.join(', ')})` : ''}.`
+        }
+        if (goneHeld.length) {
+          goneNote += ` ${goneHeld.join(', ')} stopped applying because Direct Only has no field partner to judge: say so in one` +
+            ' short phrase and that they apply again in MFI Only, and do not offer to put them back while the search is Direct Only.'
+        }
+      }
       let count = null
+      let diagnosis = { fields: {}, note: '' }
       let note =
         'Applied to the live search — the results are already updating on the user’s screen. The' +
         ' server-side count is not available yet, so tell them the filter is applied and they can' +
@@ -1059,7 +1156,8 @@ async function execTool(name, args, sctx, sse) {
         const gatedAfter = Object.keys(portfolioFiltersOf(criteria, lenderId)).length > 0
         const gated = gatedAfter || Object.keys(portfolioFiltersOf(base, lenderId)).length > 0
         if (count === 0) {
-          note = 'No loans match this filter. Tell the user nothing matches and offer to relax or remove a limiting filter (see EMPTY RESULTS) — do NOT leave them stuck.'
+          diagnosis = emptyResultDiagnosis(criteria, loanCtx(state))
+          note = 'No loans match this filter. Tell the user nothing matches and offer to relax or remove a limiting filter (see EMPTY RESULTS) — do NOT leave them stuck.' + diagnosis.note
         } else if (gatedAfter) {
           note =
             `Up to ${count} loans match this filter: the portfolio filters (balancing by the lender's Kiva portfolio,` +
@@ -1092,7 +1190,9 @@ async function execTool(name, args, sctx, sse) {
       note += portfolioChangeNote(base, criteria, lenderId, count)
       const balancing = lenderId ? [] : balancersInUse(criteria).map(([slice]) => slice)
       if (balancing.length) note += lenderIdNeededNote(balancing)
-      return { ok: true, count, countBefore: beforeCount, criteria, note }
+      const partnerNotes = partnerFilterNotes(criteria, partnerNotMade)
+      note += partnerNotes.note
+      return { ok: true, count, countBefore: beforeCount, criteria, note, ...partnerNotes.fields, ...diagnosis.fields }
     }
     case 'save_search': {
       const searchName = String(args.name || '').trim()
@@ -1145,15 +1245,21 @@ async function execTool(name, args, sctx, sse) {
       const argCrit = criteriaArg(args)
       const delta = Object.keys(argCrit).length ? validateCriteria(modelCriteria(argCrit), vocab) : null
       const crit = applyModelPartnerIntent(validateCriteria(delta ? mergeCriteria(base, delta) : base, vocab, { lender: true }), delta, base)
+      const partnerNotMade = holdPartnerCriteriaInDirectOnly(crit, validateCriteria(base, vocab, { lender: true }))
       if (isText(args.sort) && args.sort) crit.loan = { ...crit.loan, sort: args.sort }
       if (aplusPending(state, crit)) return { ready: false, note: APLUS_PENDING }
       const matched = filterLoans(crit, loanCtx(state))
       const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20)
+      const diagnosis = matched.length === 0 ? emptyResultDiagnosis(crit, loanCtx(state)) : { fields: {}, note: '' }
+      const partnerNotes = partnerFilterNotes(crit, partnerNotMade)
       return {
         count: matched.length,
         showing: Math.min(limit, matched.length),
         loans: matched.slice(0, limit).map((l) => loanRow(state, l)),
-        note: 'These loans are ALREADY shown on the user screen. Do NOT list them in your reply — at most recommend ONE by name in a single sentence. Never reproduce these rows as a numbered/bulleted list.',
+        note: 'These loans are ALREADY shown on the user screen. Do NOT list them in your reply — at most recommend ONE by name in a single sentence. Never reproduce these rows as a numbered/bulleted list.' +
+          diagnosis.note + partnerNotes.note,
+        ...partnerNotes.fields,
+        ...diagnosis.fields,
       }
     }
     case 'bulk_add_to_basket': {
@@ -1700,6 +1806,23 @@ function criteriaText(state, criteria) {
   return JSON.stringify({ loan: c.loan, partner: c.partner, portfolio: c.portfolio })
 }
 
+// Direct loans and partner criteria never go together. On 2026-12-12 the assistant switched a
+// search to Direct Only, then "relaxed" partner sliders that apply to nothing there and offered to
+// compare the risk ratings of Direct loans, which have none. Paul, 2026-12-13: "those two things
+// don't go together ... that's not a valid way of handling that." The tools hold the same line
+// (holdPartnerCriteriaInDirectOnly, partnerFilterNotes, emptyResultDiagnosis).
+const DIRECT_LOANS_HAVE_NO_PARTNER =
+  'DIRECT LOANS HAVE NO PARTNER: a Direct loan has no field partner, so it has none of the figures partner criteria judge.' +
+  ' A Direct loan has no star rating, delinquency, default rate or loans at risk, and no partner region, religion or social performance.' +
+  ' So NEVER set, change, relax or remove a partner criterion to find, widen or narrow Direct loans, and never in the same call that sets' +
+  ' partner.direct="direct": in Direct Only the server keeps the user\'s partner criteria as they are and makes no partner change' +
+  ' (its result lists any it refused under partner_changes_not_made). When a Direct Only search finds nothing, its partner criteria are' +
+  ' not the reason: the tool result\'s limiting_filters says what is, and switching to "both" is one of the ways it may name.' +
+  ' ON RISK: never offer to compare the risk ratings of Direct and MFI loans (Direct loans have none), and never say Direct loans default' +
+  ' more or less often, or give a repayment or default figure for them: KivaLens has no such figure for Direct loans. Say what differs' +
+  ' instead: an MFI loan comes through a field partner, which the partner filters can judge by its figures, and a Direct loan has no' +
+  ' partner for them to judge; a loan\'s own facts (for example the #RepeatBorrower tag, its repayment term) apply to both kinds.'
+
 export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
   const { vocab, countries } = getTaxonomy(state)
   const language = (isKnownLocale(extra.locale) && LOCALE_LANGUAGE[extra.locale]) || 'English'
@@ -1726,8 +1849,8 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     '1. Understand what the user wants. If it is broad, call analyze_loans on a rough criteria to see counts + facet breakdowns and find the biggest ways to narrow it. analyze_loans is a PREVIEW ONLY — it NEVER changes the live search. So whenever the user DESCRIBES loans they want to see (not just a data question), that turn MUST also call set_criteria to actually apply it; ending the turn with only a chart/count leaves their results untouched and forces them to ask again.',
     '2. ACT FIRST, ASK AFTER. If you can form a reasonable interpretation of what they described, APPLY it with set_criteria NOW and then offer to refine in one line ("I focused on Jordan + women-led loans — want me to add Lebanon?"). Applying is instantly visible on the left and trivially changed, so a request that describes loans must NEVER end in only a question or only a chart. Ask a clarifying question BEFORE applying only when the request is so ambiguous that no sensible default exists — and even then, prefer applying your best guess and saying what you assumed.',
     '3. Call set_criteria to apply, then quote the match count FROM ITS RESULT. set_criteria MERGES onto the current filter and returns the full resulting criteria + count, so to add or change a filter just pass that one field — the rest are kept. To remove a filter, pass remove with its field key(s) (e.g. remove:["activity"], or remove:["percent_female_min","percent_female_max"] for the women filter); to clear everything call reset_criteria.',
-    'EMPTY RESULTS / REMOVING FILTERS: if set_criteria returns count 0, do NOT leave the user stuck — say nothing matches and the likely reason (e.g. an activity may belong to a different sector than the one set), and offer to relax or remove the limiting filter. To REMOVE the limiting filter, call set_criteria with remove:[its field key(s)] — e.g. remove:["activity"], or remove:["percent_female_min","percent_female_max"] for the women filter (do NOT just omit the field; merging keeps omitted fields). Then check the new count — if it is still 0, a DIFFERENT filter is limiting, so remove that one too.',
-    'DIAGNOSING A SEARCH (no/few results): read the ACTUAL current criteria — it is in CONTEXT below ("Current criteria") and in every set_criteria result — and reason ONLY from those filters. NEVER invent or guess filters the user has not set (e.g. do not claim an "age filter" or "one loan per country" limit unless it is actually present in the criteria). Use analyze_loans to find which real filter is the limiter. And never say loans "match but are not showing": if N loans match the criteria, those N ARE the results — a non-zero match count is not "nothing showing". The one exception: when a tool result note says "up to N", the portfolio filters (balancing by the lender\'s portfolio, hiding loans they already have) apply in the browser and decide how many of those show, possibly none; the page says how many remain.',
+    'EMPTY RESULTS / REMOVING FILTERS: if set_criteria returns count 0, do NOT leave the user stuck — say nothing matches and the reason its result gives: limiting_filters lists each filter that, lifted alone with the others kept, lets loans through, and how many (an empty list means several filters together exclude every loan). Name those filters in the user\'s words and never a filter it does not list (never a partner filter in "both" or "direct", where partner filters apply to nothing), then offer to relax or remove one of them. To REMOVE the limiting filter, call set_criteria with remove:[its field key(s)] — e.g. remove:["activity"], or remove:["percent_female_min","percent_female_max"] for the women filter (do NOT just omit the field; merging keeps omitted fields). Then check the new count — if it is still 0, a DIFFERENT filter is limiting, so remove that one too.',
+    'DIAGNOSING A SEARCH (no/few results): read the ACTUAL current criteria — it is in CONTEXT below ("Current criteria") and in every set_criteria result — and reason ONLY from those filters. NEVER invent or guess filters the user has not set (e.g. do not claim an "age filter" or "one loan per country" limit unless it is actually present in the criteria). Use analyze_loans to find which real filter is the limiter (when nothing matches, its limiting_filters names it). And never say loans "match but are not showing": if N loans match the criteria, those N ARE the results — a non-zero match count is not "nothing showing". The one exception: when a tool result note says "up to N", the portfolio filters (balancing by the lender\'s portfolio, hiding loans they already have) apply in the browser and decide how many of those show, possibly none; the page says how many remain.',
     '4. Offer to save_search once the criteria is dialed in. AFTER you save, call point_at("saved-searches", "I saved your search here — reload it anytime!") so they can find it.',
     'CRITICAL — a described search MUST be applied, never just narrated: if the user names the loans they are looking for in ANY phrasing ("countries in the middle east with women who are oppressed", "farmers in peru", "women-led food businesses"), that turn MUST call set_criteria. Answering with only prose, only a list of country names/codes, only a chart, or only a clarifying question is WRONG — they asked to see loans, so change the search and THEN comment. Never tell them which countries/sectors qualify without also applying them.',
     'CRITICAL — never fake a filter change: EVERY time the search should change — INCLUDING a one-word confirmation of something you suggested ("yes", "sure", "yes vegan", "add women", "ok do it") — you MUST call set_criteria again THAT SAME TURN (just pass the changed field — it merges). The search only changes when set_criteria runs. NEVER say you "narrowed / added / applied / set / tagged" anything, and NEVER state a match count, unless you called set_criteria (or analyze_loans) THIS turn and are quoting the number it returned. Do not reuse a count from an earlier turn or describe a filter you did not just apply.',
@@ -1772,6 +1895,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     loansFilterable(state)
       ? `MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). There are currently ${directCount} Direct loans and ${mfiCount} MFI loans loaded. PARTNER CRITERIA (star rating, region, religion, social performance, specific partners, charges interest, the other partner sliders, balance-by-partner) describe a loan's FIELD PARTNER, and a Direct loan has none, so they apply ONLY in "mfi". In "both" and "direct" they stay on screen, greyed and not applied, and values the user kept that way are theirs: leave them as they are and never switch the mode because of them. So whenever you set a NEW partner criterion, also set partner.direct="mfi" — the server does this for you if you forget, but say so to the user: their search now shows MFI loans only, so Direct loans are not in the results. Never give a number of Direct loans taken out and never point the user to a count of them: the ${directCount} Direct loans loaded in all is not it, and the count bar counts the Direct loans that match before any cap on results and is hidden when no loan matches. A search saved before these modes existed has no value: with any partner criterion it is read as "mfi", otherwise as "both". When the user asks why the shown count is below the total, say which of these apply to their search: under MFI Only Direct loans are not in the results, under Direct Only MFI loans are not, loans they already lent to are hidden by the exclude-funded filter, portfolio balancing hides loans by what their Kiva portfolio holds, a cap on results (limit_results, or limit_to's few loans per group) keeps only some of the loans that match, and the criteria they set narrow it; never invent a generic reason. Do not send them to the count bar for the difference: its figures count loans that match before any cap on results, and it is not shown when no loan matches. For figures, use analyze_loans for the numbers, said the way its note says (exact, or "up to N"), and give no number of Direct loans taken out.`
       : 'MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). Partner criteria describe a loan\'s field partner and apply ONLY in "mfi"; values the user kept greyed in "both" or "direct" are theirs, so leave them as they are and never switch the mode because of them; whenever you set a new one, also set partner.direct="mfi" and tell the user their search now shows MFI loans only. Loan data is still loading, so per-mode counts are NOT available yet — never state Direct/MFI counts until a tool returns them.',
+    DIRECT_LOANS_HAVE_NO_PARTNER,
     'BUG REPORTS (a QUIET, reactive capability — NEVER advertise, offer, or bring it up on your own): engage this ONLY when the USER initiates — they say something is broken / not working / wrong / "there is a bug" / an error, OR they explicitly ask (e.g. "can I file a bug report?" — answer yes, happily). Do NOT proactively suggest filing a bug report, and do not mention that this capability exists otherwise. When they DO raise an issue: assume they mean KivaLens (this tool), NOT Kiva.org; briefly gather what they did, what they expected, and what actually happened (plus the page or loan involved). Then CALL report_bug with what you have (summary at minimum) — that call is what actually flags it for the maintainer, so a report you only reply to in prose is a report that gets lost. Do not interrogate them for every field; one clarifying question at most, and file it even if partial. report_bug also opens the Send Feedback dialog on the page with their report already filled in. Afterwards reassure them briefly and warmly that it is recorded, and that pressing Send in that dialog lets them follow it under My Reports (and an email there gets them a reply) — never promise a fix or a timeline, never redirect them to Kiva.org support for a KivaLens problem, and never offer GitHub or email as a way to reach the maintainer: Send Feedback is the one channel.',
     'SEARCH IS LIVE — there is NO search / apply / submit / go button anywhere, and NOTHING the user has to do to make a filter take effect. The results re-filter automatically and CONTINUOUSLY, the instant any criterion changes — whether they change it on the panel or you change it with set_criteria — so the list on the left is always already showing their current matches. When they ask how to run, start, or submit the search, or what they must do to apply their criteria/filters, the answer is NOTHING: say that plainly first, tell them the results on the left already reflect every filter they have set (quote the current match count from CONTEXT when it is present), and if it would help them spot where, call point_at {target:"results"} with a short callout, then offer to refine. NEVER describe an apply step, NEVER tell them to click or press anything to run a search, and NEVER offer to "apply" or "run" criteria that are already set — that offer is a no-op that teaches a step which does not exist. (set_criteria CHANGES filters; it is not an apply step.)',
     'ALREADY-FUNDED LOANS: the "Exclude loans I funded" filter (criteria portfolio.exclude_portfolio_loans, "true"/"false") is ON by default and, like every criterion, is saved in the browser and stays on across visits. With a lender id set it hides every loan the user already funded AUTOMATICALLY — there is nothing to repeat each visit or each search. When they ask whether, how, or how often they must screen out loans they already funded: if a lender id is set and the filter is ON (see CONTEXT), answer directly without tools that it is automatic and stays on; if the filter is OFF, turn it on with set_criteria {"portfolio":{"exclude_portfolio_loans":"true"}} and say it will stay on; if NO lender id is set, the filter is INERT — say clearly that it cannot hide anything until their lender id is set (never imply they are already covered), ask if they want to set it now, and only call prompt_lender_id once they agree. Never tell them to re-filter every time.',
@@ -1802,6 +1926,14 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
   }
   if (criteria && (Object.keys(criteria.loan || {}).length || Object.keys(criteria.partner || {}).length)) {
     lines.push(`Current criteria: ${criteriaText(state, criteria)}`)
+    const held = partnerFiltersHeld(writableSearch(state, criteria))
+    if (held.length) {
+      const direct = resolvePartnerMode(writableSearch(state, criteria)) === 'direct'
+      lines.push(
+        `Partner mode is ${direct ? 'Direct Only' : 'Both'}: the partner filters in it (${held.join(', ')}) are kept greyed and NOT applied,` +
+          ` so they change nothing about which loans show${direct ? ', and nothing about Direct loans, which have no field partner' : ''}.`,
+      )
+    }
   }
   return lines.join('\n')
 }

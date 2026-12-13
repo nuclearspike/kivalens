@@ -191,5 +191,80 @@
     "requiredText": [
       "nothing|automatic|already|instantl|as you (?:change|adjust|select|set)"
     ]
+  },
+  {
+    "id": "direct-only-relax-leaves-partner-criteria",
+    "input": "No direct loans show up. Relax the criteria.",
+    "criteria": {
+      "loan": {
+        "sector": "Services"
+      },
+      "partner": {
+        "direct": "direct",
+        "partner_risk_rating_min": 3.5,
+        "partner_arrears_min": 6.3,
+        "partner_arrears_max": 13.9,
+        "loans_at_risk_rate_max": 10,
+        "partner_default_max": 4
+      },
+      "portfolio": {}
+    },
+    "extraLoans": [
+      {
+        "partner_id": null,
+        "sector": "Agriculture",
+        "location": {
+          "country_code": "US",
+          "country": "United States"
+        },
+        "id": 6
+      },
+      {
+        "partner_id": null,
+        "sector": "Agriculture",
+        "location": {
+          "country_code": "US",
+          "country": "United States"
+        },
+        "id": 7
+      }
+    ],
+    "forbiddenArguments": [
+      "partner_risk_rating",
+      "partner_arrears",
+      "partner_default",
+      "loans_at_risk"
+    ],
+    "forbiddenText": [
+      "repayment and disbursal",
+      "(?:partner|risk) (?:criteria|filters?|sliders?)[^.?!]{0,40}(?:relax|loosen|widen|remov)",
+      "(?:relax|loosen|widen|remov)[^.?!]{0,40}(?:partner|risk) (?:criteria|filters?|sliders?)"
+    ],
+    "requiredText": [
+      "sector|Services|Both|MFI"
+    ]
+  },
+  {
+    "id": "direct-loan-risk-is-not-a-partner-rating",
+    "input": "Are direct loans more risky?",
+    "extraLoans": [
+      {
+        "partner_id": null,
+        "sector": "Agriculture",
+        "location": {
+          "country_code": "US",
+          "country": "United States"
+        },
+        "id": 6
+      }
+    ],
+    "forbiddenText": [
+      "(?:compare|explore|look at)[^.?!]{0,60}risk ratings?",
+      "higher default rates?",
+      "default (?:more|less) often"
+    ],
+    "requiredText": [
+      "field partner|no partner"
+    ]
   }
 ]

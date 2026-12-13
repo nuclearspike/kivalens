@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  balancersInUse, filterLoans, isFundraising, partnerCriteriaSet, resolvePartnerMode, partnerModeGaps, rangeCounter, rangeDistributions,
+  balancersInUse, filterLoans, isFundraising, loansWithoutEachFilter, partnerCriteriaSet, partnerFiltersHeld, resolvePartnerMode,
+  partnerModeGaps, rangeCounter, rangeDistributions, withoutFilter,
 } from '../../server/loanFilter.mjs'
 
 const mkLoan = (o: Record<string, unknown>) => ({
@@ -297,5 +298,53 @@ describe('balancersInUse: the parts of the portfolio a count of the search waits
     expect(balancersInUse({ partner: {}, portfolio: { pb_partner: on('active') } })).toEqual([['partner', 'active']])
     expect(balancersInUse({ partner: { direct: 'both' }, portfolio: { pb_partner: on() } })).toEqual([])
     expect(balancersInUse({ partner: { direct: 'direct' }, portfolio: { pb_partner: on(), pb_country: on() } })).toEqual([['country', 'all']])
+  })
+})
+
+describe('partnerFiltersHeld: the partner filters a search keeps without applying', () => {
+  const kept = { region: 'af', partner_default_max: 4, partner_risk_rating_min: 3 }
+  it('lists them in Both and Direct Only, by the ids the filters in force use', () => {
+    expect(partnerFiltersHeld({ partner: { direct: 'direct', ...kept } })).toEqual(['partner.region', 'partner.partner_risk_rating', 'partner.partner_default'])
+    expect(partnerFiltersHeld({ partner: { direct: 'both', ...kept } })).toEqual(['partner.region', 'partner.partner_risk_rating', 'partner.partner_default'])
+  })
+  it('is empty in MFI Only, where they apply, and for an old search they put in MFI Only', () => {
+    expect(partnerFiltersHeld({ partner: { direct: 'mfi', ...kept } })).toEqual([])
+    expect(partnerFiltersHeld({ partner: kept })).toEqual([])
+  })
+  it('names balance by partner while it is on, and nothing for blank or unreadable values', () => {
+    const pb = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 10, allactive: 'all' }
+    expect(partnerFiltersHeld({ partner: { direct: 'direct' }, portfolio: { pb_partner: pb } })).toEqual(['portfolio.pb_partner'])
+    expect(partnerFiltersHeld({ partner: { direct: 'direct', region: '', partners: 'x' }, portfolio: { pb_partner: { ...pb, enabled: false } } })).toEqual([])
+  })
+})
+
+describe('withoutFilter and loansWithoutEachFilter: what keeps loans out', () => {
+  it('lifts a range by both ends, a list with its mode, and the mode to Both', () => {
+    const c = { loan: { sector: 'Retail', sector_all_any_none: 'none', loan_amount_min: 5, loan_amount_max: 9 }, partner: { direct: 'direct', region: 'af' }, portfolio: {} }
+    expect(withoutFilter(c, 'loan.sector').loan).toEqual({ loan_amount_min: 5, loan_amount_max: 9 })
+    expect(withoutFilter(c, 'loan.loan_amount').loan).toEqual({ sector: 'Retail', sector_all_any_none: 'none' })
+    expect(withoutFilter(c, 'partner.direct').partner).toEqual({ direct: 'both', region: 'af' })
+    // The search it was given is left as it was.
+    expect(c.loan.sector).toBe('Retail')
+  })
+  it('keeps the mode an old search runs in when a partner filter is lifted', () => {
+    const old = { loan: {}, partner: { region: 'af' }, portfolio: {} }
+    expect(withoutFilter(old, 'partner.region').partner).toEqual({ direct: 'mfi' })
+  })
+  it('counts each filter in force lifted alone, most first, never a partner filter Direct Only keeps', () => {
+    // No loan is in Services: lifting the sector lets both Direct loans through, and Both lets none.
+    const c ={ loan: { sector: 'Services' }, partner: { direct: 'direct', partner_default_max: 4 }, portfolio: {} }
+    expect(ids(c)).toEqual([])
+    expect(loansWithoutEachFilter(c, ctx)).toEqual([
+      { id: 'loan.sector', count: 2 },
+      { id: 'partner.direct', count: 0 },
+    ])
+  })
+  it('counts through the caps on results, so a cap that keeps one loan is lifted to all of them', () => {
+    const c = { loan: { sector: 'Agriculture', limit_results: 1 }, partner: { direct: 'both' }, portfolio: {} }
+    expect(loansWithoutEachFilter(c, ctx)).toEqual([
+      { id: 'loan.sector', count: 1 },
+      { id: 'loan.limit_results', count: 3 },
+    ].sort((a, b) => b.count - a.count))
   })
 })

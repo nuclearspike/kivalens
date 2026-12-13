@@ -230,6 +230,12 @@ export declare function threeStateSet(v: unknown): boolean
 export declare const LOAN_ANY_LISTS: ReadonlySet<string>
 /** The loan and partner filters that constrain the search, by id ('loan.sector', 'partner.direct', …). */
 export declare function activeFilterIds(criteria: unknown): string[]
+/** The partner filters kept but not applied in Both and Direct Only ('partner.region', 'portfolio.pb_partner'); empty in MFI Only. */
+export declare function partnerFiltersHeld(criteria: unknown): string[]
+/** The search with one filter in force (an activeFilterIds id) lifted; lifting partner.direct is Both. */
+export declare function withoutFilter(criteria: unknown, id: string): { loan: Record<string, unknown>; partner: Record<string, unknown>; portfolio: Record<string, unknown> }
+/** How many loans the search returns with each filter in force lifted alone, most first. */
+export declare function loansWithoutEachFilter(criteria: unknown, ctx: FilterContext): Array<{ id: string; count: number }>
 /** Loans matching every other criterion that the mode or the already-lent filter keeps out of view, and matching loans the result caps leave out. */
 export declare function partnerModeGaps(
   criteria: unknown,
