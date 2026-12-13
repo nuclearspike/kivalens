@@ -30,6 +30,7 @@ import {
   BALANCER_SETTINGS,
   FIELD_GROUP,
   LIMIT_BY_VALUES,
+  LOAN_TEXT_FIELDS,
   MAX_STRING_LENGTH,
   PARTNER_MODES,
   RANGE_FIELDS,
@@ -41,6 +42,7 @@ import {
   balancerSettings,
   limitToCount,
   listText,
+  loanSearchTerms,
   partnerIdTexts,
   rangeBound,
   resolvePartnerMode,
@@ -143,7 +145,7 @@ function writeParams(criteria, mode) {
       writeRange(params, field, group)
       continue
     }
-    // A mode travels with the list it applies to, not as a parameter of its own.
+    // Read each mode when handling its filter value.
     if (field.endsWith('_all_any_none')) continue
     if (field === 'direct') {
       if (mode !== null) params.set('direct', mode)
@@ -152,7 +154,7 @@ function writeParams(criteria, mode) {
 
     const raw = group[field]
     if (raw === undefined || raw === null || raw === '') continue
-    const isList = FIELD_GROUP.has(`${field}_all_any_none`)
+    const isList = !LOAN_TEXT_FIELDS.includes(field) && FIELD_GROUP.has(`${field}_all_any_none`)
     const listMode = isList ? group[`${field}_all_any_none`] : undefined
     // Partner ids are written as the filter reads them (partnerIds), from a number too. A list
     // given as an array is written as text (listText); any other field is read by the filter
@@ -175,6 +177,14 @@ function writeParams(criteria, mode) {
     }
     const value = text(written)
     if (value === null) continue
+    const modeKey = `${field}_all_any_none`
+    if (LOAN_TEXT_FIELDS.includes(field)) {
+      if (loanSearchTerms(value).length === 0) continue
+      params.set(field, value)
+      // Free text can start with "any:", even in older URLs.
+      if (MODES.has(group[modeKey])) params.set(modeKey, group[modeKey])
+      continue
+    }
     // A value that begins like a mode carries its mode, the default when it has none, so
     // it is read back as itself and not as that mode ("any:Group" is not Group in Any).
     const prefix = listMode && MODES.has(listMode) ? listMode : isList && startsLikeMode(value) ? listModeDefault(field) : null
@@ -314,6 +324,17 @@ export function criteriaFromParams(params) {
     }
     if (field.endsWith('_all_any_none')) continue
     if (!STRING_FIELDS.has(field)) continue
+
+    if (LOAN_TEXT_FIELDS.includes(field)) {
+      const value = text(raw)
+      if (loanSearchTerms(value).length === 0) continue
+      const modeKey = `${field}_all_any_none`
+      const mode = params.get(modeKey)
+      group[field] = value
+      if (MODES.has(mode)) group[modeKey] = mode
+      found = true
+      continue
+    }
 
     const takesMode = FIELD_GROUP.has(`${field}_all_any_none`)
     const colon = takesMode ? raw.indexOf(':') : -1

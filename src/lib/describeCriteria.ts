@@ -106,12 +106,12 @@ export function resultCapsText(c: Criteria, t: Translate): string | null {
 
 export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'range'>, deps: DescribeDeps): string | null {
   if (it.range) return rangeText(it.id, it.range, deps)
-  if (FREE_TEXT.has(it.id)) return it.value
-  if (it.value === 'on') return null
+  const isText = FREE_TEXT.has(it.id)
+  if (!isText && it.value === 'on') return null
   // Lists arrive comma-joined, with or without a space (a partner list is stored "246,999").
   const parts = it.value.split(/,\s*/)
   const choices = CHOICE_LABEL.get(it.id)
-  const named = parts.map((part) => {
+  const named = isText ? parts : parts.map((part) => {
     // A fixed vocabulary by its label (Kenya, North America, Only loans eligible),
     // never its stored code (KE, na, true).
     const label = choices?.get(part)
@@ -126,6 +126,7 @@ export function valueOf(it: Pick<ActiveCrit, 'id' | 'value' | 'modifier' | 'rang
   // so, or an exclude filter reads exactly like an include filter.
   if (it.modifier === 'none') return deps.t('not_value', { value: v })
   if (it.modifier === 'all') return deps.t('all_value', { value: v })
+  if (it.modifier === 'any') return deps.t('any_value', { value: v })
   return v
 }
 

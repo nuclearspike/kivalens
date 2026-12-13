@@ -7,7 +7,7 @@ export type AanMode = 'all' | 'any' | 'none'
 export type AanCounts = Partial<Record<AanMode, number>>
 
 /**
- * The Any / All / None switch beside a multi-select.
+ * The Any / All / None switch beside a filter value.
  *
  * With `getCounts`, the open menu shows beside each mode the number of results
  * choosing it would give, with a bar so the modes compare at a glance. The counts
@@ -20,12 +20,14 @@ export default function AanDropdown({
   onChange,
   canAll,
   id = 'aan-dropdown',
+  labelledBy,
   getCounts,
 }: {
   value: string
   onChange: (val: AanMode) => void
   canAll?: boolean
   id?: string
+  labelledBy?: string
   getCounts?: () => AanCounts | null
 }) {
   const { t, number } = useI18n()
@@ -44,7 +46,9 @@ export default function AanDropdown({
         size="sm"
         variant={styles[selected] ?? 'primary'}
         id={id}
-        style={{ height: 34, padding: '4px 8px', minWidth: 53, width: 'max-content', whiteSpace: 'nowrap' }}
+        aria-labelledby={labelledBy ? `${labelledBy} ${id}` : undefined}
+        className="kl-aan-toggle"
+        style={{ padding: '4px 8px', minWidth: 53, width: 'max-content', whiteSpace: 'nowrap' }}
       >
         {t(selected)}
       </Dropdown.Toggle>

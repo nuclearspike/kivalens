@@ -1208,6 +1208,8 @@ const catalog: Record<string, string> = {
   'use_description': '用途或描述',
   'use_description_2': '用途/描述',
   'use_dollar_hour_sort_option': '使用“$/小时”排序选项，查找资助速度最快的热门贷款。',
+  'separate_search_terms': '请用空格或逗号分隔搜索词。',
+  'any_value': '{value} 中的任意一项',
   'use_english_search_terms': '请在此输入英文词语——Kiva 的贷款说明均以英文撰写。',
   'use_most_without_lender_id': '无需出借人 ID 或助手，您就可以使用 KivaLens 的大部分功能。您可以在{options}中关闭助手和使用统计。',
   'usage_stats_switch': '共享此浏览器的使用统计',

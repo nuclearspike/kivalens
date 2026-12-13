@@ -1208,6 +1208,8 @@ const catalog: Record<string, string> = {
   'use_description': 'Verwendung oder Beschreibung',
   'use_description_2': 'Verwendung/Beschreibung',
   'use_dollar_hour_sort_option': 'Verwenden Sie die Sortieroption „$/Stunde“, um Trendkredite zu finden, die am schnellsten finanziert werden.',
+  'separate_search_terms': 'Trennen Sie Suchbegriffe durch Leerzeichen oder Kommas.',
+  'any_value': 'beliebige aus {value}',
   'use_english_search_terms': 'Geben Sie hier englische Wörter ein – die Kreditbeschreibungen von Kiva sind auf Englisch verfasst.',
   'use_most_without_lender_id': 'Sie können den Großteil von KivaLens ohne Kreditgeber-ID oder den Assistenten verwenden. Den Assistenten und die Nutzungsstatistik können Sie unter {options} ausschalten.',
   'usage_stats_switch': 'Nutzungsstatistik aus diesem Browser teilen',

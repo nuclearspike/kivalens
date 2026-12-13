@@ -726,6 +726,17 @@ body {
   padding-right: $kl-spacing-md;
 }
 
+.row > .kl-search-criteria-col {
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: calc(100vh - 60px);
+
+  // Only tighten the gap next to the results when the columns sit side by side.
+  @media (min-width: 768px) {
+    padding-right: 5px;
+  }
+}
+
 // ============================================================
 // Utility Classes
 // ============================================================

@@ -1,5 +1,6 @@
 import type { Criteria } from '../types'
-import { listText, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { listText, loanSearchTerms, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -88,6 +89,16 @@ function leaves(value: unknown): Leaves {
 export function criteriaKey(c: Criteria): string {
   const out = leaves(c)
   out.set('partner.direct', resolvePartnerMode(c))
+  for (const key of LOAN_TEXT_FIELDS) {
+    const path = `loan.${key}`
+    const modePath = `${path}_all_any_none`
+    if (loanSearchTerms(out.get(path)).length === 0) {
+      out.delete(path)
+      out.delete(modePath)
+    } else if (out.get(modePath) === 'all') {
+      out.delete(modePath)
+    }
+  }
   return JSON.stringify([...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
 }
 

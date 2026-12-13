@@ -16,6 +16,8 @@ import {
   APLUS_RANGE_FIELDS, BALANCER_SETTINGS, FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault,
 } from './criteriaFields.mjs'
 
+export { searchTerms as loanSearchTerms }
+
 // ---- tiny array utils (kept local so the module is self-contained) --------
 export function groupBy(arr, keyFn) {
   const map = new Map()
@@ -209,14 +211,19 @@ export class CritTester {
     }
   }
 
-  addArrayAllStartWithTester(crit, selector) {
-    // The words searchTerms reads, from text only; anything else searches for nothing.
-    const termsArr = searchTerms(crit).map((t) => t.toUpperCase())
-    if (termsArr.length > 0) {
-      this.testers.push((e) =>
-        termsArr.every((searchTerm) => selector(e).some((w) => w.startsWith(searchTerm))),
-      )
-    }
+  addWordPrefixTester(crit, selector, mode) {
+    const terms = loanSearchTerms(crit).map((term) => term.toUpperCase())
+    if (terms.length === 0) return
+
+    this.testers.push((e) => {
+      const words = selector(e)
+      // An unloaded keyword index cannot establish that a term is absent.
+      if (!Array.isArray(words)) return false
+      const matches = (term) => words.some((word) => word.startsWith(term))
+      if (mode === 'any') return terms.some(matches)
+      if (mode === 'none') return !terms.some(matches)
+      return terms.every(matches)
+    })
   }
 
   addSimpleEquals(crit, selector) {
@@ -982,8 +989,8 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   ct.addRangeTesters('expiring_in_days', (l) => valOf(l.kl_expiring_in_days))
   ct.addRangeTesters('disbursal_in_days', (l) => valOf(l.kl_disbursal_in_days))
 
-  ct.addArrayAllStartWithTester(criteria.loan.use, (l) => l.kls_use_or_descr_arr)
-  ct.addArrayAllStartWithTester(criteria.loan.name, (l) => l.kl_name_arr)
+  ct.addWordPrefixTester(criteria.loan.use, (l) => l.kls_use_or_descr_arr, criteria.loan.use_all_any_none)
+  ct.addWordPrefixTester(criteria.loan.name, (l) => l.kl_name_arr, criteria.loan.name_all_any_none)
 
   const mode = resolvePartnerMode(criteria)
   if (mode === 'direct') {

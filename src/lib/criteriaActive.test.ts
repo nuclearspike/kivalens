@@ -184,6 +184,11 @@ describe('activeCriteria — general contract', () => {
   it('lists free-text filters', () => {
     expect(byId(crit({ loan: { name: 'maria' } }), 'loan.name')!.value).toBe('maria')
     expect(byId(crit({ loan: { use: 'bakery' } }), 'loan.use')!.label).toBe('use_description_2')
+    const c = crit({ loan: { use: 'beer alcohol', use_all_any_none: 'any', name: ',;', name_all_any_none: 'none' } })
+    const use = byId(c, 'loan.use')!
+    expect(use.modifier).toBe('any')
+    expect(use.without(c).loan).not.toHaveProperty('use_all_any_none')
+    expect(byId(c, 'loan.name')).toBeUndefined()
   })
 
   it('ignores blank free text', () => {

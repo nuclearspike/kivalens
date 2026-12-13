@@ -1208,6 +1208,8 @@ const catalog: Record<string, string> = {
   'use_description': 'Gebruik of beschrijving',
   'use_description_2': 'Gebruik/Beschrijving',
   'use_dollar_hour_sort_option': 'Gebruik de sorteeroptie \'$/uur\' om populaire leningen te vinden die het snelst worden gefinancierd.',
+  'separate_search_terms': 'Scheid zoektermen met spaties of komma’s.',
+  'any_value': 'een of meer van {value}',
   'use_english_search_terms': 'Gebruik hier Engelse woorden: de leningbeschrijvingen van Kiva zijn in het Engels.',
   'use_most_without_lender_id': 'U kunt het grootste deel van KivaLens gebruiken zonder uitlener-ID of de assistent. U kunt de assistent en de gebruiksstatistieken uitschakelen in {options}.',
   'usage_stats_switch': 'Gebruiksstatistieken van deze browser delen',

@@ -1,7 +1,7 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
-import { activeFilterIds, entryTexts, limitToCount, listEntries, listModeOf, partnerIdTexts, rangeBound as bound, resolvePartnerMode, resultsCap, socialPerformanceIdTexts } from '../../server/loanFilter.mjs'
-import { FIELD_GROUP, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
+import { activeFilterIds, loanSearchTerms, entryTexts, limitToCount, listEntries, listModeOf, partnerIdTexts, rangeBound as bound, resolvePartnerMode, resultsCap, socialPerformanceIdTexts } from '../../server/loanFilter.mjs'
+import { FIELD_GROUP, LOAN_TEXT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 export { listModeOf }
 import { PARTNER_SLIDERS } from './sliderConfig'
@@ -34,7 +34,7 @@ export interface ActiveCrit {
    * INCLUDE filter from an EXCLUDE one: "Sector: Retail" rendered identically
    * whether the user was filtering TO Retail or hiding it.
    */
-  modifier?: 'all' | 'none'
+  modifier?: 'all' | 'any' | 'none'
   /** A range's bounds, for a filter that is one; null is an end left open. */
   range?: { min: number | null; max: number | null }
   without: (c: Criteria) => Criteria
@@ -181,11 +181,24 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
       out.push({ id: `loan.${k}`, label, value, without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
     }
   }
-  for (const k of ['name', 'use']) {
-    const v = loan[k]
-    if (typeof v === 'string' && on.has(`loan.${k}`)) {
-      out.push({ id: `loan.${k}`, label: k === 'name' ? 'name' : 'use_description_2', value: v, without: (cc) => { const n = clone(cc); delete n.loan[k]; return n } })
-    }
+  for (const key of LOAN_TEXT_FIELDS) {
+    const terms = loanSearchTerms(loan[key])
+    if (terms.length === 0) continue
+
+    const modeKey = `${key}_all_any_none`
+    const mode = loan[modeKey]
+    out.push({
+      id: `loan.${key}`,
+      label: key === 'name' ? 'name' : 'use_description_2',
+      value: terms.join(', '),
+      modifier: mode === 'any' ? 'any' : mode === 'none' ? 'none' : (terms.length > 1 ? 'all' : undefined),
+      without: (cc) => {
+        const next = clone(cc)
+        delete next.loan[key]
+        delete next.loan[modeKey]
+        return next
+      },
+    })
   }
 
   // limit_to (diversification cap). The cap is user-set — read it as the filter does

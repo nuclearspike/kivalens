@@ -1211,6 +1211,8 @@ const catalog: Record<string, string> = {
   'use_description': 'Use or Description',
   'use_description_2': 'Use/Description',
   'use_dollar_hour_sort_option': 'Use the "$/Hour" sort option to find trending loans that are being funded the quickest.',
+  'separate_search_terms': 'Separate search terms with spaces or commas.',
+  'any_value': 'any of {value}',
   'use_english_search_terms': 'Use English words here — Kiva’s loan descriptions are written in English.',
   'use_most_without_lender_id': 'You can use most of KivaLens without a Lender ID or the assistant. You can turn the assistant and usage statistics off in {options}.',
   'usage_stats_switch': 'Share usage statistics from this browser',

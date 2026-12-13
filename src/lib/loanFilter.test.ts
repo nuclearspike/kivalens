@@ -96,6 +96,34 @@ describe('shared loanFilter.filterLoans', () => {
   })
 })
 
+describe('loan text matching', () => {
+  const textLoans = [
+    mkLoan({ id: 1, kls_use_or_descr_arr: ['BEER', 'ALCOHOLIC'], kl_name_arr: ['ANA', 'MARIA'] }),
+    mkLoan({ id: 2, kls_use_or_descr_arr: ['BEER'], kl_name_arr: ['ANABEL'] }),
+    mkLoan({ id: 3, kls_use_or_descr_arr: ['ALCOHOL'], kl_name_arr: ['MARIA'] }),
+    mkLoan({ id: 4, kls_use_or_descr_arr: ['HERBS'], kl_name_arr: ['NORA'] }),
+    mkLoan({ id: 5, kls_use_or_descr_arr: [], kl_name_arr: [] }),
+    mkLoan({ id: 6, kls_use_or_descr_arr: undefined, kl_name_arr: undefined }),
+  ]
+  const find = (loan: Record<string, string>) =>
+    filterLoans<{ id: number }>({ loan }, { loans: textLoans }).map(({ id }) => id)
+
+  it.each([
+    ['use', 'beer, \t ALCOHOL'],
+    ['name', 'anA;\n mari'],
+  ])('supports every match mode for %s', (field, search) => {
+    expect(find({ [field]: search })).toEqual([1])
+    expect(find({ [field]: search, [`${field}_all_any_none`]: 'all' })).toEqual([1])
+    expect(find({ [field]: search, [`${field}_all_any_none`]: 'any' })).toEqual([1, 2, 3])
+    expect(find({ [field]: search, [`${field}_all_any_none`]: 'none' })).toEqual([4, 5])
+  })
+
+  it('combines independent Name and Use/Description modes and ignores punctuation-only input', () => {
+    expect(find({ name: 'ana, maria', name_all_any_none: 'any', use: 'alcohol', use_all_any_none: 'none' })).toEqual([2])
+    expect(find({ use: '\t ,;/ ', use_all_any_none: 'none' })).toEqual([1, 2, 3, 4, 5, 6])
+  })
+})
+
 describe('shared loanFilter borrower_count', () => {
   // Loans read straight from Kiva's API have the borrowers but no borrower_count.
   const direct = [

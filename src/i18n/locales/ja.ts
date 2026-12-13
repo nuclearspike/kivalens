@@ -1208,6 +1208,8 @@ const catalog: Record<string, string> = {
   'use_description': '用途または説明',
   'use_description_2': '用途/説明',
   'use_dollar_hour_sort_option': '「$/時」の並び替えを使うと、最も早く資金が集まっているトレンドのローンを見つけられます。',
+  'separate_search_terms': '検索語句はスペースやカンマで区切ります。',
+  'any_value': '{value} のいずれか',
   'use_english_search_terms': 'ここには英語の単語を入力してください。Kiva のローン説明は英語で書かれています。',
   'use_most_without_lender_id': 'KivaLensのほとんどの機能は貸し手IDやアシスタントなしで使えます。アシスタントと利用統計は{options}でオフにできます。',
   'usage_stats_switch': 'このブラウザの利用統計を共有する',

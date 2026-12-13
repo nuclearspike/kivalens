@@ -44,6 +44,14 @@ describe('a search in words', () => {
     expect(lines[0]).toMatchObject({ label: 'Limit to 1 per Country', value: null })
   })
 
+  it('explains term matching in the saved search summary', () => {
+    const c = withFresh({ loan: { use: 'beer,\talcohol', use_all_any_none: 'any', name: 'ana maria', name_all_any_none: 'none' } })
+    expect(describeCriteria(c, deps)).toEqual([
+      { id: 'loan.use', label: 'Use/Description', value: 'any of beer, alcohol' },
+      { id: 'loan.name', label: 'Name', value: 'not ana, maria' },
+    ])
+  })
+
   it('gives the hover every line on its own', () => {
     const lines = describeCriteria(withFresh({ loan: { sector: 'Food', name: 'jane' } }), deps)
     expect(criteriaDetails(lines, t)).toBe('Sector: Food\nName: jane')

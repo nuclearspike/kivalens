@@ -43,3 +43,27 @@ export function overflowAudit(root = document.body) {
   const scrollWidth = document.documentElement.scrollWidth
   return { viewport, scrollWidth, overflows: scrollWidth > window.innerWidth, offenders }
 }
+
+// Run on Search's Borrower tab at phone and desktop widths, with long labels
+// and enlarged text. An intentional wrap still needs aligned outer heights.
+export function textFilterGeometry(root = document) {
+  const groups = [...root.querySelectorAll('.kl-text-filter-controls')]
+  return groups.map((group) => {
+    const button = group.querySelector('button')
+    const input = group.querySelector('input')
+    const bounds = group.getBoundingClientRect()
+    const a = button.getBoundingClientRect()
+    const b = input.getBoundingClientRect()
+    const wrapped = b.top >= a.bottom
+    return {
+      label: input.labels[0].textContent,
+      buttonHeight: a.height,
+      inputHeight: b.height,
+      wrapped,
+      aligned: Math.abs(a.height - b.height) < 1 && (wrapped || Math.abs(a.top - b.top) < 1),
+      fits: a.left >= bounds.left && b.left >= bounds.left &&
+        a.right <= bounds.right + 0.5 && b.right <= bounds.right + 0.5 &&
+        bounds.right <= document.documentElement.clientWidth,
+    }
+  })
+}

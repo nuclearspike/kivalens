@@ -1,5 +1,5 @@
 import { criteriaToParams } from '../../../server/criteriaUrl.mjs'
-import { FIELD_GROUP, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
+import { FIELD_GROUP, LOAN_TEXT_FIELDS, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
 import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap, searchTerms } from '../../../server/loanFilter.mjs'
 import { useCriteriaHistory } from '../../stores/criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/criteriaStore'
@@ -76,7 +76,7 @@ export function criteriaTokens(criteria: Criteria): string[] {
     params = null
   }
   for (const [name, value] of params ?? []) {
-    if (name === 'direct' || !FIELD_GROUP.has(name) || isResetDefault(name, value)) continue
+    if (name === 'direct' || name.endsWith('_all_any_none') || !FIELD_GROUP.has(name) || isResetDefault(name, value)) continue
     // A name or a use with no word in it ("---") searches for nothing (searchTerms), as the filter reads it.
     if ((name === 'name' || name === 'use') && searchTerms(value).length === 0) continue
     out.add(name)
@@ -85,7 +85,7 @@ export function criteriaTokens(criteria: Criteria): string[] {
     } else if (name === 'limit_to') {
       const by = value.split(':')[1]
       if (by && LIMIT_BY.has(by)) out.add(`limit_to:${by.toLowerCase()}`)
-    } else if (FIELD_GROUP.has(`${name}_all_any_none`)) {
+    } else if (!LOAN_TEXT_FIELDS.includes(name) && FIELD_GROUP.has(`${name}_all_any_none`)) {
       // Only a list carries a mode. A typed field (a name, a use) is never read
       // for one: "all:jane" typed as a name is the lender's words, not a mode.
       const listMode = /^(all|none):/.exec(value)

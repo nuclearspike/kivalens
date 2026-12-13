@@ -160,6 +160,9 @@ describe('what counts as a change', () => {
     expect(criteriaKey({ portfolio: {}, partner: {}, loan: { b: 1, a: 2 } } as unknown as Criteria)).toBe(criteriaKey(crit({ a: 2, b: 1 })))
     expect(changedPaths(crit({ sector: 'Food' }), crit({ sector: 'Food', name: '' }))).toEqual([])
     expect(changedPaths(crit({ sector: 'Food' }), crit({ sector: 'Retail' }, { partners: '5' }))).toEqual(['loan.sector', 'partner.partners'])
+    expect(criteriaKey(crit({ use: ';,', use_all_any_none: 'none' }))).toBe(criteriaKey(crit({})))
+    expect(criteriaKey(crit({ name: 'ana maria', name_all_any_none: 'all' }))).toBe(criteriaKey(crit({ name: 'ana maria' })))
+    expect(criteriaKey(crit({ name: 'ana maria', name_all_any_none: 'any' }))).not.toBe(criteriaKey(crit({ name: 'ana maria' })))
   })
 })
 

@@ -40,6 +40,14 @@ describe('a search written as an address', () => {
     expect(search).not.toContain('%2C')
   })
 
+  it('round-trips keyword modes and keeps the text of old URLs literal', () => {
+    const loan = { use: 'beer, alcohol', use_all_any_none: 'any', name: 'ana maria', name_all_any_none: 'none' }
+    expect(roundTrip({ loan, partner: {}, portfolio: {} })?.loan).toEqual(loan)
+    expect(read('?name=any:Ana&use=none:beer')?.loan).toEqual({ name: 'any:Ana', use: 'none:beer' })
+    expect(read('?name_all_any_none=none')).toBeNull()
+    expect(read('?use=beer&use_all_any_none=invalid')?.loan).toEqual({ use: 'beer' })
+  })
+
   it('writes an untouched search as nothing at all', () => {
     expect(criteriaToSearch({ loan: {}, partner: {}, portfolio: {} })).toBe('')
     expect(criteriaToSearch(null)).toBe('')
