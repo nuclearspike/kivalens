@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { binIndex, type BinSpec, type RangeTotal } from '../../server/loanFilter.mjs'
+import { binIndex, rangeBound, type BinSpec, type RangeTotal } from '../../server/loanFilter.mjs'
 import { barCentre } from '../lib/rangeHistogram'
-import { hintRangeText, hintSpanText, type RangeHint } from '../lib/rangeHints'
+import { decimalsOf, hintRangeText, hintSpanText, type RangeHint } from '../lib/rangeHints'
 import { pluralCategory } from '../lib/pluralCategory'
 import { useI18n } from '../i18n'
 import { useHistogramHover } from './useHistogramHover'
@@ -17,12 +17,10 @@ export interface RangeReadoutOptions {
   /** With result caps: per bar, what choosing that bar alone would return (rangeDistributions' shown). */
   shownBins?: readonly number[]
   spec: BinSpec
-  min: number
-  max: number
   step: number
-  /** The handles' live values. */
-  lo: number
-  hi: number
+  minVal: unknown
+  maxVal: unknown
+  onChange: (min: number | null, max: number | null) => void
   hint?: RangeHint
   /** What the counts are counts of: picks "… loans" or "… partners". */
   unit: 'loans' | 'partners'
@@ -32,8 +30,16 @@ export interface RangeReadoutOptions {
   capsText?: string | null
 }
 
+/** A handle sits on the nearest stop, even when the exact bound is off the scale or between stops. */
+function handlePosition(value: number, min: number, max: number, step: number): number {
+  const clamped = Math.max(min, Math.min(max, value))
+  const digits = Math.max(decimalsOf(min), decimalsOf(max), decimalsOf(step))
+  const rounded = Number((min + Math.round((clamped - min) / step) * step).toFixed(digits))
+  return max - clamped <= Math.abs(rounded - clamped) ? max : rounded
+}
+
 /**
- * The hint above a range slider's histogram.
+ * The slider's handles and the hint above its histogram.
  *
  * Pointing at a bar: one line, that bar's values and count ("3 stars: 212 loans").
  * Moving a handle: the tip follows the handle. Line one is the bar the handle is
@@ -44,12 +50,24 @@ export interface RangeReadoutOptions {
  * fewer loans than match ("Limit to 1 per Country"), a line reads "14 of 212 loans"
  * and a note under the lines names the caps; the bars stay heights of what matches.
  */
-export function useRangeReadout({ bins, shownBins, spec, min, max, step, lo, hi, hint, unit, totalFor, capsText }: RangeReadoutOptions) {
+export function useRangeReadout({ bins, shownBins, capsText, spec, step, minVal, maxVal, hint, unit, totalFor, onChange }: RangeReadoutOptions) {
   const { t, number, currency, percent, locale } = useI18n()
   const { hoverBin, trackProps } = useHistogramHover(bins, spec)
-  // Which handle is moving, and what its range would return: worked out in the
-  // slider's change event, not while rendering.
-  const [moving, setMoving] = useState<{ handle: 'min' | 'max'; total: RangeTotal | null } | null>(null)
+  const { min, max } = spec
+  const minBound = rangeBound(minVal)
+  const maxBound = rangeBound(maxVal)
+  const lo = minBound ?? min
+  const hi = maxBound ?? max
+  const positions = [handlePosition(lo, min, max, step), handlePosition(hi, min, max, step)].sort((a, b) => a - b)
+  const displayMin = minBound === null ? t('min') : String(minBound)
+  const displayMax = maxBound === null ? t('max') : String(maxBound)
+  const [preview, setPreview] = useState<{
+    handle: 'min' | 'max'
+    minBound: number | null
+    maxBound: number | null
+    total: RangeTotal | null
+  } | null>(null)
+  const moving = preview?.minBound === minBound && preview.maxBound === maxBound ? preview : null
   const linger = useRef(0)
   useEffect(() => () => window.clearTimeout(linger.current), [])
 
@@ -74,37 +92,53 @@ export function useRangeReadout({ bins, shownBins, spec, min, max, step, lo, hi,
     return { shown: (capsText ? shownBins?.[bin] : undefined) ?? matching, matching }
   }
 
-  /** Call with the slider's new [min, max] on every change, before passing it on. */
-  const noteChange = (next: readonly number[]) => {
-    window.clearTimeout(linger.current)
-    const handle = next[0] !== lo ? 'min' : next[1] !== hi ? 'max' : moving?.handle
-    if (!handle) return
-    const total = totalFor?.(next[0] <= min ? null : next[0], next[1] >= max ? null : next[1]) ?? null
-    setMoving({ handle, total: typeof total === 'number' ? { shown: total, matching: total } : total })
-  }
+
   const sliderProps = {
+    min, max, step,
+    value: positions,
+    allowCross: false,
+    ariaValueTextFormatterForHandle: [() => displayMin, () => displayMax],
+    onChange: (next: number | number[]) => {
+      if (!Array.isArray(next) || next.length !== 2) return
+      let nextMin = minBound
+      let nextMax = maxBound
+      let handle: 'min' | 'max'
+
+      // rc-slider returns both positions, including the snapped position of the
+      // untouched handle. Only the moved handle can change its exact bound.
+      if (next[0] !== positions[0]) {
+        handle = 'min'
+        nextMin = next[0] === min ? null : Math.min(next[0], maxBound ?? next[0])
+      } else if (next[1] !== positions[1]) {
+        handle = 'max'
+        nextMax = next[1] === max ? null : Math.max(next[1], minBound ?? next[1])
+      } else {
+        return
+      }
+
+      window.clearTimeout(linger.current)
+      const total = totalFor?.(nextMin, nextMax) ?? null
+      setPreview({ handle, minBound: nextMin, maxBound: nextMax, total: typeof total === 'number' ? { shown: total, matching: total } : total })
+      onChange(nextMin, nextMax)
+    },
     onBeforeChange: () => window.clearTimeout(linger.current),
     onChangeComplete: () => {
       window.clearTimeout(linger.current)
-      linger.current = window.setTimeout(() => setMoving(null), LINGER_MS)
+      linger.current = window.setTimeout(() => setPreview(null), LINGER_MS)
     },
   }
 
   let tip: { at: number; lines: string[]; note: string | null } | null = null
-  if (bins && moving) {
-    const bin = binIndex(moving.handle === 'min' ? lo : hi, spec)
-    if (bin >= 0 && bin < bins.length) {
-      const lines = [counted(hintRangeText(spec, bin, step, hint, formatters), barTotal(bin))]
-      if (moving.total != null) lines.push(counted(hintSpanText(lo, hi, { min, max, step }, hint, formatters), moving.total))
-      tip = { at: barCentre(spec, bin), lines, note: null }
+  const activeBin = bins && moving ? binIndex(positions[moving.handle === 'min' ? 0 : 1], spec) : hoverBin
+  if (bins && activeBin !== null && activeBin >= 0 && activeBin < bins.length) {
+    const lines = [counted(hintRangeText(spec, activeBin, step, hint, formatters), barTotal(activeBin))]
+    if (moving?.total != null) {
+      lines.push(counted(hintSpanText(minBound, maxBound, { max, step }, hint, formatters), moving.total))
     }
-  } else if (bins && hoverBin !== null) {
-    tip = { at: barCentre(spec, hoverBin), lines: [counted(hintRangeText(spec, hoverBin, step, hint, formatters), barTotal(hoverBin))], note: null }
+    tip = { at: barCentre(spec, activeBin), lines, note: null }
   }
   // A capped count never stands without the caps that reduced it.
   if (tip && capped) tip.note = capsText ?? null
 
-  // The highlighted bar is the one the tip speaks about.
-  const activeBin = bins && moving ? binIndex(moving.handle === 'min' ? lo : hi, spec) : hoverBin
-  return { tip, activeBin: activeBin != null && activeBin >= 0 ? activeBin : null, trackProps, noteChange, sliderProps }
+  return { tip, activeBin: activeBin != null && activeBin >= 0 ? activeBin : null, trackProps, sliderProps, lo, hi, displayMin, displayMax }
 }

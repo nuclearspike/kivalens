@@ -172,7 +172,7 @@ export interface CriteriaActions {
   blankCriteria: () => Criteria
 
   // ---- Saved searches ---------------------------------------------------
-  saveSearch: (name: string) => void
+  saveSearch: (name: string, draft?: Criteria) => void
   importSearches: (searches: Record<string, SavedSearch>) => string[]
   clearLastSwitch: () => void
   deleteSearch: (name: string) => void
@@ -485,11 +485,16 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         // Saved search actions
         // -------------------------------------------------------------
 
-        saveSearch: (name: string) => {
+        saveSearch: (name: string, draft?: Criteria) => {
           if (!name) return
           set((state) => {
-            const current = withoutBalancerLists(get().lastKnown)
-            const stripped = get().stripNullValues({ ...current })
+            const current = draft ? asStored(draft) : withoutBalancerLists(get().lastKnown)
+            const stripped = get().stripNullValues({
+              ...current,
+              loan: { ...current.loan },
+              partner: { ...current.partner },
+              portfolio: { ...current.portfolio },
+            })
             state.savedSearches[name] = (stripped ?? current) as never
             state.lastSwitch = name
           })

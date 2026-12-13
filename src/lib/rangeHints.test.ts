@@ -106,10 +106,10 @@ describe('hint coverage', () => {
 })
 
 describe('hintSpanText: the range two handles select', () => {
-  const span = (group: 'loan' | 'partner', key: string, lo: number, hi: number, f = EN) => {
+  const span = (group: 'loan' | 'partner', key: string, lo: number | null, hi: number | null, f = EN) => {
     const config = (group === 'loan' ? LOAN_SLIDERS : PARTNER_SLIDERS)[key]
     const hints = group === 'loan' ? LOAN_RANGE_HINTS : PARTNER_RANGE_HINTS
-    return hintSpanText(lo, hi, { min: config.min, max: config.max, step: config.step ?? 1 }, hints[key], f)
+    return hintSpanText(lo, hi, { max: config.max, step: config.step ?? 1 }, hints[key], f)
   }
 
   it('names both ends when both are set, in the slider\'s own decimals and unit', () => {
@@ -120,15 +120,18 @@ describe('hintSpanText: the range two handles select', () => {
   })
 
   it('a handle resting at the top means no limit: "≥" on an open scale, the real ceiling on a closed one', () => {
-    expect(span('loan', 'loan_amount', 500, 10000)).toBe('≥ $500')
-    expect(span('loan', 'borrower_count', 5, 20)).toBe('≥ 5 borrowers')
-    expect(span('partner', 'partner_risk_rating', 3.5, 5)).toBe('3.5–5 stars')
-    expect(span('loan', 'percent_female', 50, 100)).toBe('50–100% female')
+    expect(span('loan', 'loan_amount', 500, null)).toBe('≥ $500')
+    expect(span('loan', 'borrower_count', 5, null)).toBe('≥ 5 borrowers')
+    expect(span('partner', 'partner_risk_rating', 3.5, null)).toBe('3.5–5 stars')
+    expect(span('loan', 'percent_female', 50, null)).toBe('50–100% female')
+    expect(span('loan', 'loan_amount', 500, 10000)).toBe('$500–$10,000')
+    expect(span('partner', 'years_on_kiva', 1.303, 24.1)).toBe('1.303–24.1 years')
   })
 
   it('a handle resting at the bottom means no floor', () => {
-    expect(span('loan', 'repaid_in', 2, 12)).toBe('≤ 12 months')
-    expect(span('partner', 'partner_risk_rating', 0, 2)).toBe('≤ 2 stars')
+    expect(span('loan', 'repaid_in', null, 12)).toBe('≤ 12 months')
+    expect(span('partner', 'partner_risk_rating', null, 2)).toBe('≤ 2 stars')
+    expect(span('loan', 'repaid_in', 2, 12)).toBe('2–12 months')
   })
 
   it('both handles on one value reads as that value, singular where the language has one', () => {
@@ -137,7 +140,7 @@ describe('hintSpanText: the range two handles select', () => {
   })
 
   it('nothing restricted is "all values", in the language', () => {
-    expect(span('loan', 'loan_amount', 0, 10000)).toBe('all values')
-    expect(span('loan', 'loan_amount', 0, 10000, formatters('fr', fr))).toBe('toutes les valeurs')
+    expect(span('loan', 'loan_amount', null, null)).toBe('all values')
+    expect(span('loan', 'loan_amount', null, null, formatters('fr', fr))).toBe('toutes les valeurs')
   })
 })

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Dropdown } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
@@ -7,7 +7,8 @@ import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
 import { showPrompt, showConfirm } from '../lib/dialog'
 import { getKivaLoans } from '../api/kiva'
-import { CriteriaTabs } from './CriteriaTabs'
+import { CriteriaTabs, type CriteriaTabsHandle } from './CriteriaTabs'
+import type { Criteria as CriteriaValues } from '../types'
 import { useI18n } from '../i18n'
 import CriteriaHistoryMenu from './CriteriaHistoryMenu'
 
@@ -16,10 +17,11 @@ import CriteriaHistoryMenu from './CriteriaHistoryMenu'
 // ---------------------------------------------------------------------------
 
 export function Criteria() {
+  const tabs = useRef<CriteriaTabsHandle>(null)
   return (
     <div>
-      <SearchSwitcher />
-      <CriteriaTabs />
+      <SearchSwitcher readDraft={() => tabs.current?.readDraft()} />
+      <CriteriaTabs ref={tabs} />
     </div>
   )
 }
@@ -30,7 +32,7 @@ export function Criteria() {
  * at the top of the results instead (ResultsHeader), so a lender can flip between
  * saved searches without the facets. Rendered in one place at a time, never twice.
  */
-export function SearchSwitcher() {
+export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues | undefined }) {
   const { t } = useI18n()
   const startFresh = useCriteriaStore((s) => s.startFresh)
   const loadSearch = useCriteriaStore((s) => s.loadSearch)
@@ -85,15 +87,20 @@ export function SearchSwitcher() {
     [loadSearch, refreshNames],
   )
 
+  const saveCurrentSearch = useCallback(
+    (name: string) => saveSearch(name, readDraft?.()),
+    [saveSearch, readDraft],
+  )
+
   const handleSaveAs = useCallback(async () => {
     const name = await showPrompt(t('enter_name_saved_search_criteria'), {
       title: t('save_search'),
     })
     if (name?.trim()) {
-      saveSearch(name.trim())
+      saveCurrentSearch(name.trim())
       refreshNames()
     }
-  }, [saveSearch, refreshNames, t])
+  }, [saveCurrentSearch, refreshNames, t])
 
   const handleDelete = useCallback(
     async (name: string) => {
@@ -153,7 +160,7 @@ export function SearchSwitcher() {
             {searchNames.length > 0 ? <Dropdown.Divider /> : null}
             {lastSwitch ? (
               <>
-                <Dropdown.Item onClick={() => saveSearch(lastSwitch)}>{t('re_save_name', { name: t(lastSwitch) })}</Dropdown.Item>
+                <Dropdown.Item onClick={() => saveCurrentSearch(lastSwitch)}>{t('re_save_name', { name: t(lastSwitch) })}</Dropdown.Item>
                 <Dropdown.Item onClick={() => handleDelete(lastSwitch)}>{t('delete_name', { name: t(lastSwitch) })}</Dropdown.Item>
               </>
             ) : null}

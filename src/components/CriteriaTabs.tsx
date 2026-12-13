@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, useId } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, useId, useImperativeHandle, type Ref } from 'react'
 import { useLatestRef } from '../lib/useLatestRef'
 import { Row, Col, Tab, Tabs, Form, Dropdown, Card, Alert, OverlayTrigger, Popover, Modal, Button } from '../ui'
 import Select from './KLSelect'
@@ -22,7 +22,7 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, partnerCriteriaSet, resolvePartnerMode, type RangeTotal } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, partnerCriteriaSet, rangeBound, resolvePartnerMode, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { dropdownOptionCounts } from '../lib/optionCounts'
@@ -364,8 +364,8 @@ export function RangeExactControl({
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
 
-  const cMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : null
-  const cMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : null
+  const cMin = rangeBound(minVal)
+  const cMax = rangeBound(maxVal)
 
   // Type precise min/max, or check "not set" to drop that bound entirely (no
   // constraint). Lets users go beyond the slider's range/step.
@@ -488,29 +488,8 @@ export function SliderRow({
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
 
-  const cMin = minVal != null && !isNaN(Number(minVal)) ? Number(minVal) : null
-  const cMax = maxVal != null && !isNaN(Number(maxVal)) ? Number(maxVal) : null
-
-  const aMin = cMin ?? oMin
-  const aMax = cMax ?? oMax
-
-  const dMin = cMin === null || cMin === oMin ? t('min') : String(cMin)
-  const dMax = cMax === null || cMax === oMax ? t('max') : String(cMax)
-
-  const handleChange = useCallback(
-    (vals: number | number[]) => {
-      if (Array.isArray(vals) && vals.length === 2) {
-        const newMin = vals[0] === oMin ? null : vals[0]
-        const newMax = vals[1] === oMax ? null : vals[1]
-        onChange(newMin, newMax)
-      }
-    },
-    [oMin, oMax, onChange],
-  )
-
-  // One line for the bar under the pointer; two while a handle moves (that bar, then the whole range).
-  const { tip, activeBin, trackProps, noteChange, sliderProps } = useRangeReadout({
-    bins, shownBins, spec, min: oMin, max: oMax, step, lo: aMin, hi: aMax, hint, unit: 'loans', totalFor, capsText,
+  const { tip, activeBin, trackProps, sliderProps, lo, hi, displayMin, displayMax } = useRangeReadout({
+    bins, shownBins, capsText, spec, step, minVal, maxVal, hint, unit: 'loans', totalFor, onChange,
   })
 
   const labelEl = localizedHelp ? (
@@ -530,13 +509,13 @@ export function SliderRow({
       <Col md={3}>
         {labelEl}
         <div style={{ fontSize: 12, color: 'var(--kl-text-muted)' }}>
-          {dMin} &ndash; {dMax}
+          {displayMin} &ndash; {displayMax}
         </div>
       </Col>
       <Col md={9} style={{ paddingTop: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div {...trackProps} style={{ flex: 1 }}>
-            <RangeHistogram bins={bins} spec={spec} lo={aMin} hi={aMax} hoverBin={activeBin} />
+            <RangeHistogram bins={bins} spec={spec} lo={lo} hi={hi} hoverBin={activeBin} />
             {tip && (
               <div className="kl-range-tip" role="status" style={{ '--at': tip.at } as React.CSSProperties}>
                 {tip.lines.map((line, i) => (
@@ -545,18 +524,7 @@ export function SliderRow({
                 {tip.note && <div className="kl-range-tip-note">{tip.note}</div>}
               </div>
             )}
-            <Slider
-              range
-              min={oMin}
-              max={oMax}
-              step={step}
-              value={[aMin, aMax]}
-              onChange={(vals) => {
-                if (Array.isArray(vals)) noteChange(vals)
-                handleChange(vals)
-              }}
-              {...sliderProps}
-            />
+            <Slider range {...sliderProps} />
           </div>
           <RangeExactControl
             label={label}
@@ -1537,7 +1505,11 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
 }
 
 
-export function CriteriaTabs() {
+export interface CriteriaTabsHandle {
+  readDraft: () => Criteria
+}
+
+export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   const { t, locale, number } = useI18n()
   const lastKnown = useCriteriaStore((s) => s.lastKnown)
   const setCriteria = useCriteriaStore((s) => s.setCriteria)
@@ -1609,6 +1581,12 @@ export function CriteriaTabs() {
 
   // Sync from store when criteria is reloaded externally (saved search load, reset)
   const prevLastKnownRef = useRef(lastKnown)
+  useImperativeHandle(ref, () => ({
+    readDraft: () => {
+      const current = useCriteriaStore.getState().lastKnown
+      return current === prevLastKnownRef.current ? criteria : current
+    },
+  }), [criteria])
   useEffect(() => {
     if (lastKnown === prevLastKnownRef.current) return
     prevLastKnownRef.current = lastKnown
