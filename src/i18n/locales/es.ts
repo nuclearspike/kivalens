@@ -832,6 +832,8 @@ const catalog: Record<string, string> = {
   'no_loans_match_current_criteria': 'Ningún préstamo coincide con sus criterios actuales. Elimine un filtro a continuación, relaje los criterios o reinícielo para comenzar de nuevo.',
   'no_particular_order': 'Sin ningún orden en particular',
   'no_removable_filters_detected': 'No se detectaron filtros que se puedan quitar.',
+  'no_repayments_for': 'Sin pagos durante {duration}',
+  'no_repayments_for_from_to': 'Sin pagos durante {duration}: de {from} a {to}',
   'no_saved_searches_found_json': 'No se encontraron búsquedas guardadas en el JSON',
   'no_saved_searches_yet': 'Todavía no hay búsquedas guardadas.',
   'no_searches_checked': 'No hay búsquedas seleccionadas.',

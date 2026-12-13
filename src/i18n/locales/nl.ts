@@ -832,6 +832,8 @@ const catalog: Record<string, string> = {
   'no_loans_match_current_criteria': 'Er zijn geen leningen die voldoen aan uw huidige criteria. Verwijder hieronder een filter, versoepel de criteria of reset om opnieuw te beginnen.',
   'no_particular_order': 'In willekeurige volgorde',
   'no_removable_filters_detected': 'Geen verwijderbare filters gevonden.',
+  'no_repayments_for': 'Geen terugbetalingen gedurende {duration}',
+  'no_repayments_for_from_to': 'Geen terugbetalingen gedurende {duration}: {from} tot {to}',
   'no_saved_searches_found_json': 'Geen opgeslagen zoekopdrachten in JSON gevonden',
   'no_saved_searches_yet': 'Nog geen opgeslagen zoekopdrachten.',
   'no_searches_checked': 'Geen zoekopdrachten aangevinkt.',
