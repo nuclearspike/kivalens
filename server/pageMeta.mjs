@@ -18,6 +18,7 @@
  * a proper share card, which is what they are actually passed around as.
  */
 
+import { markdownForPage } from './aiDiscovery.mjs'
 import { matchRoute } from './routeMap.mjs'
 
 export const SITE_NAME = 'KivaLens'
@@ -223,12 +224,30 @@ const escapeHtml = (value) =>
  * are replaced rather than added to, so a page never ends up describing itself
  * twice, and the rest of the document is untouched.
  */
-export function applyPageMeta(html, meta) {
+export function discoveryHead(meta, pathname = new URL(meta.canonical).pathname) {
+  // React Router accepts mixed-case paths during client navigation.
+  const normalized = pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  const path = markdownForPage.get(normalized)
+  return {
+    markdown: path ? SITE_ORIGIN + path : null,
+    schema: ['/', '/search', '/about'].includes(normalized) ? {
+      '@context': 'https://schema.org', '@type': 'WebApplication',
+      name: SITE_NAME, url: SITE_ORIGIN + '/search',
+      applicationCategory: 'FinanceApplication', operatingSystem: 'Web browser',
+      description: 'An independent tool for finding and comparing Kiva loans. Checkout happens on Kiva.org.',
+    } : null,
+  }
+}
+
+export function applyPageMeta(html, meta, pathname) {
+  const { markdown, schema } = discoveryHead(meta, pathname)
   const tags = [
     `<title>${escapeHtml(meta.title)}</title>`,
     `<meta name="description" content="${escapeHtml(meta.description)}" />`,
     `<meta name="robots" content="${meta.robots}" />`,
     `<link rel="canonical" href="${escapeHtml(meta.canonical)}" />`,
+    `<link rel="describedby" href="${SITE_ORIGIN}/llms.txt" type="text/plain" />`,
+    ...(markdown ? [`<link rel="alternate" href="${markdown}" type="text/markdown" />`] : []),
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${SITE_NAME}" />`,
     `<meta property="og:title" content="${escapeHtml(meta.title)}" />`,
@@ -236,9 +255,12 @@ export function applyPageMeta(html, meta) {
     `<meta property="og:url" content="${escapeHtml(meta.canonical)}" />`,
     `<meta property="og:image" content="${escapeHtml(meta.image)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
+    ...(schema ? [`<script id="kivalens-discovery" type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`] : []),
   ].join('\n    ')
 
   return html
+    .replace(/\s*<link rel="(?:describedby|alternate)"[^>]*type="text\/(?:plain|markdown)"[^>]*>/g, '')
+    .replace(/\s*<script id="kivalens-discovery" type="application\/ld\+json">[\s\S]*?<\/script>/g, '')
     .replace(/\s*<meta name="description"[^>]*>/g, '')
     .replace(/\s*<meta property="og:[^"]*"[^>]*>/g, '')
     .replace(/\s*<link rel="canonical"[^>]*>/g, '')

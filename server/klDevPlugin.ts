@@ -8,6 +8,7 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createState, startRefresh, handleApi, handleProxy, handleRss } from './klCore.mjs'
+import { handleAiDiscovery } from './aiDiscovery.mjs'
 import { handleChat } from './aiChat.mjs'
 import { legacyRedirect } from './legacyRedirect.mjs'
 import { configureNodeRuntime } from './nodeRuntime.mjs'
@@ -31,6 +32,8 @@ export function klDevServer(): Plugin {
         async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
           // Only this server's own paths become Fetch requests; everything else goes
           // straight on to Vite untouched (its body is never read here).
+          const discovery = handleAiDiscovery({ url: new URL(req.url || '/', 'http://localhost').href, method: req.method || 'GET' })
+          if (discovery) return await sendResponse(res, discovery)
           const url = req.url || ''
           if (/^\/(api\/|graphql|proxy\/|rss)/.test(url)) {
             try {

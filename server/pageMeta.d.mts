@@ -28,6 +28,7 @@ export declare function pageMeta(input?: {
     strings?: { tagline?: string; matching?: string; game?: string }
   }
 }): PageMeta
-export declare function applyPageMeta(html: string, meta: PageMeta): string
+export declare function discoveryHead(meta: PageMeta, pathname?: string): { markdown: string | null; schema: Record<string, string> | null }
+export declare function applyPageMeta(html: string, meta: PageMeta, pathname?: string): string
 export declare function describeSearch(search: string): string
 export declare function loanImage(loan: unknown): string

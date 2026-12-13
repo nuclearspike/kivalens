@@ -4,6 +4,7 @@ import { useLoanStore } from '../stores'
 import { getKivaLoans } from '../api/kiva'
 import { useI18n } from '../i18n'
 import { matchRoute } from '../../server/routeMap.mjs'
+import { syncDiscoveryHead } from './discoveryHead'
 import { PAGE_NAMES, pageMeta } from '../../server/pageMeta.mjs'
 
 /**
@@ -53,6 +54,7 @@ export function usePageMeta() {
     setMeta('property', 'og:image', meta.image)
     setMeta('name', 'robots', meta.robots)
     setLink('canonical', meta.canonical)
+    syncDiscoveryHead(meta, document, location.pathname)
     document.documentElement.lang = locale
     // loanCount is the app's own signal that the Kiva data has landed: an
     // address opened before its loan or its field partner arrived has only a
