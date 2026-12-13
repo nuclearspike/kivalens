@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -13,6 +13,9 @@ import { resetCriteriaHistoryForTests, startCriteriaHistory, useCriteriaHistory 
 import { freshCriteria } from '../lib/freshCriteria'
 import { getKivaLoans } from '../api/kiva'
 import type { Criteria, KivaLoan, Partner } from '../types'
+import { isSearchInForce } from '../stores/criteriaStore'
+import { useDialogStore } from '../lib/dialog'
+import en from '../i18n/locales/en'
 
 /**
  * Paul, 2026-09-25: a History button between Reset and Saved Searches, a
@@ -234,6 +237,128 @@ describe('the History menu', () => {
     renderMenu()
     open()
     expect(screen.getByText('Each search you run appears here, newest first.')).toBeInTheDocument()
+  })
+})
+
+describe('restoring an entry as loading puts it in force (Codex round 5)', () => {
+  const entry = (id: string, c: Criteria) =>
+    useCriteriaHistory.setState({ history: { entries: [{ id, at: Date.now(), criteria: c }], live: null }, cleared: null })
+
+  it('upgrades an old shape as a saved search is upgraded, so it is the search in force', () => {
+    // A legacy exclude_portfolio_loans: true came back as true, which hides nothing, where the
+    // same search from Saved Searches hides the lender's loans ("true").
+    const f = freshCriteria()
+    const legacy = { ...f, loan: { ...f.loan, sector: 'Agriculture' }, portfolio: { ...f.portfolio, exclude_portfolio_loans: true } } as unknown as Criteria
+    entry('legacy', legacy)
+    expect(useCriteriaHistory.getState().restore('legacy')).toBe(true)
+    expect(criteria().lastKnown.portfolio.exclude_portfolio_loans).toBe('true')
+    expect(isSearchInForce(legacy, criteria().lastKnown)).toBe(true)
+  })
+
+  it('restores an entry deeper than structuredClone copies, or says it could not, and never throws', () => {
+    let partners: unknown = 12
+    for (let i = 0; i < 4_000; i++) partners = [partners]
+    const f = freshCriteria()
+    const deep = { ...f, partner: { ...f.partner, direct: 'mfi', partners } } as unknown as Criteria
+    entry('deep', deep)
+    const before = useCriteriaHistory.getState().history
+    let restored: boolean | undefined
+    expect(() => {
+      restored = useCriteriaHistory.getState().restore('deep')
+    }).not.toThrow()
+    // Restored, it is the search; not restored, the history is as it was.
+    if (restored) expect(useCriteriaHistory.getState().history.entries[0].id).toBe('deep')
+    else expect(useCriteriaHistory.getState().history).toBe(before)
+  })
+
+  it('says so when an entry cannot be restored, and leaves the history and the search as they were', () => {
+    let sector: unknown = 'Food'
+    for (let i = 0; i < 100_000; i++) sector = { a: sector }
+    const f = freshCriteria()
+    entry('too-deep', { ...f, loan: { ...f.loan, sector } } as unknown as Criteria)
+    const search = criteria().lastKnown
+    const before = useCriteriaHistory.getState().history
+    renderMenu()
+    open()
+    fireEvent.click(lines()[0])
+    expect(useDialogStore.getState().current?.message).toBe(en.history_entry_not_restored)
+    expect(useCriteriaHistory.getState().history).toBe(before)
+    expect(criteria().lastKnown).toBe(search)
+    useDialogStore.setState({ current: null, queue: [] })
+  })
+
+  it('copies an entry as JSON, the form it is kept in, without structuredClone', () => {
+    // structuredClone refuses a value nested a few thousand levels deep, which JSON writes.
+    const f = freshCriteria()
+    entry('json', { ...f, loan: { ...f.loan, sector: 'Retail' } } as Criteria)
+    const clone = vi.spyOn(globalThis, 'structuredClone').mockImplementation(() => {
+      throw new RangeError('Maximum call stack size exceeded')
+    })
+    try {
+      expect(useCriteriaHistory.getState().restore('json')).toBe(true)
+    } finally {
+      clone.mockRestore()
+    }
+    expect(criteria().lastKnown.loan).toMatchObject({ sector: 'Retail' })
+  })
+
+  it('restores the previous search if storage refuses the change after the store mutates', () => {
+    criteria().setCriteria(withLoan({ sector: 'Food' }))
+    useCriteriaStore.setState({ lastSwitch: 'Mine' })
+    const before = criteria().lastKnown
+    const history = { entries: [{ id: 'past', at: Date.now(), criteria: withLoan({ sector: 'Retail' }) }], live: null }
+    useCriteriaHistory.setState({ history })
+    const write = Storage.prototype.setItem
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === 'kivalens-criteria') throw new DOMException('Storage full', 'QuotaExceededError')
+      write.call(this, key, value)
+    })
+    try {
+      expect(useCriteriaHistory.getState().restore('past')).toBe(false)
+      expect(criteria().lastKnown).toBe(before)
+      expect(criteria().lastSwitch).toBe('Mine')
+      expect(useCriteriaHistory.getState().history).toBe(history)
+    } finally {
+      blocked.mockRestore()
+      useCriteriaStore.setState({ lastSwitch: null })
+    }
+  })
+
+  it('puts the history, its undo and the switcher back when the search refuses the entry', () => {
+    // immer refuses a value nested too deeply as it walks the new search, after History has
+    // made the entry the newest, and before the search changes.
+    const f = freshCriteria()
+    const at = Date.now() - 60_000
+    const cleared = { entries: [], live: null }
+    useCriteriaHistory.setState({
+      history: {
+        entries: [
+          { id: 'newer', at, criteria: { ...f, loan: { ...f.loan, sector: 'Food' } } as Criteria },
+          { id: 'refused', at, criteria: { ...f, loan: { ...f.loan, sector: 'Retail' } } as Criteria },
+        ],
+        live: null,
+      },
+      cleared,
+    })
+    useCriteriaStore.setState({ lastSwitch: 'Mine' })
+    const before = useCriteriaHistory.getState().history
+    const search = criteria().lastKnown
+    const refuse = vi.spyOn(criteria(), 'setCriteria').mockImplementation(() => {
+      throw new RangeError('Maximum call stack size exceeded')
+    })
+    try {
+      expect(useCriteriaHistory.getState().restore('refused')).toBe(false)
+    } finally {
+      refuse.mockRestore()
+    }
+    expect(useCriteriaHistory.getState().history).toBe(before)
+    expect(useCriteriaHistory.getState().cleared).toBe(cleared)
+    expect(criteria().lastSwitch).toBe('Mine')
+    expect(criteria().lastKnown).toBe(search)
+    // The browser keeps the history as it was, too.
+    window.dispatchEvent(new Event('pagehide'))
+    expect(JSON.parse(window.localStorage.getItem('kl_criteria_history')!).entries).toEqual(before.entries)
+    useCriteriaStore.setState({ lastSwitch: null })
   })
 })
 

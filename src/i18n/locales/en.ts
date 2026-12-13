@@ -655,6 +655,8 @@ const catalog: Record<string, string> = {
   'import_replaced': 'Replaced {count} saved searches of the same name: {names}.',
   'import_nothing_added': 'No search was added.',
   'searches_not_added_too_deep': 'Not added: {names}. KivaLens cannot keep a search that holds values nested this deeply.',
+  'searches_not_saved_storage': 'Not added: {names}. This browser would not store them. Its storage for KivaLens may be full: delete searches you no longer need, then choose Try again.',
+  'history_entry_not_restored': 'KivaLens could not restore this search. The problem is reported.',
   'inactive': 'Inactive',
   'include_my_portfolio_balancing_exclude': 'Include my portfolio (balancing + exclude loans I\'ve already funded)',
   'includes_secular_social_ratings_plus': 'It includes secular and social ratings plus religious-affiliation data, available in Partner filters and details.',

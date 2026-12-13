@@ -628,9 +628,102 @@ describe('an imported search the store cannot hold (Codex round 4)', () => {
     expect(store().savedSearches['test-too-deep']).toBeUndefined()
     expect(store().savedSearches['test-fine'].loan).toEqual({ sector: 'Retail' })
     // Saved again, it is said to replace the search of its name.
-    expect(store().importSearches({ 'test-fine': crit({ loan: { sector: 'Food' } }) } as never)).toEqual({ added: [], replaced: ['test-fine'], refused: [] })
+    expect(store().importSearches({ 'test-fine': crit({ loan: { sector: 'Food' } }) } as never)).toEqual({ added: [], replaced: ['test-fine'], refused: [], unsaved: [] })
     // A search stored so is loaded by the same store.
     store().loadSearch('test-deep')
     expect(JSON.stringify(store().lastKnown.loan)).toBe(JSON.stringify({ sector: nested(500) }))
+  })
+
+})
+
+describe('an import the browser will not store (Codex round 5)', () => {
+  const realSetItem = Storage.prototype.setItem
+  /** The browser's storage for the site, with room for this many more characters of searches. */
+  const roomFor = (characters: number) => {
+    const limit = (localStorage.getItem('kivalens-criteria') ?? '').length + characters
+    return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'kivalens-criteria' && value.length > limit) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      realSetItem.call(this, key, value)
+    })
+  }
+  const stored = () => JSON.parse(localStorage.getItem('kivalens-criteria') ?? '{}').state?.savedSearches ?? {}
+
+  it('names a search the browser refuses as not stored, and keeps the ones it can', () => {
+    // The import called both searches too deep, and both were gone at the next reload: the
+    // page's copy kept the refused search, so every later write carried it and failed with it.
+    store().importSearches({ 'test-baseline': crit({ loan: { sector: 'Retail' } }) } as never)
+    const quota = roomFor(220)
+    try {
+      const report = store().importSearches({
+        'test-room-needed': crit({ loan: { use: 'x'.repeat(500) } }),
+        'test-small': crit({ loan: { sector: 'Agriculture' } }),
+      } as never)
+      expect(report).toEqual({ added: ['test-small'], replaced: [], refused: [], unsaved: ['test-room-needed'] })
+    } finally {
+      quota.mockRestore()
+    }
+    // The page holds what the browser holds, so a reload shows the same searches.
+    expect(Object.hasOwn(store().savedSearches, 'test-room-needed')).toBe(false)
+    expect(Object.keys(stored()).filter((n) => n.startsWith('test-')).sort()).toEqual(['test-baseline', 'test-small'])
+    expect(store().savedSearches['test-small'].loan).toEqual({ sector: 'Agriculture' })
+  })
+
+  it('names a search too deep to write as too deep, and keeps the rest', () => {
+    // JSON.stringify, which writes the browser's copy, overflows on a value nested deeply enough.
+    const writes = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (value.includes('Too deep to write')) throw new RangeError('Maximum call stack size exceeded')
+      realSetItem.call(this, key, value)
+    })
+    try {
+      const report = store().importSearches({
+        'test-deep-write': crit({ loan: { sector: 'Too deep to write' } }),
+        'test-fine': crit({ loan: { sector: 'Retail' } }),
+      } as never)
+      expect(report).toEqual({ added: ['test-fine'], replaced: [], refused: ['test-deep-write'], unsaved: [] })
+    } finally {
+      writes.mockRestore()
+    }
+    expect(Object.hasOwn(store().savedSearches, 'test-deep-write')).toBe(false)
+  })
+
+  it('names every search not stored, and never throws, when the browser stores nothing', () => {
+    // Putting the searches back is a write too, which such a browser refuses as well.
+    store().importSearches({ 'test-kept-before': crit({ loan: { sector: 'Retail' } }) } as never)
+    const was = store().savedSearches
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'kivalens-criteria') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      realSetItem.call(this, key, value)
+    })
+    try {
+      let report: unknown
+      expect(() => {
+        report = store().importSearches({ 'test-no-room': crit({ loan: { sector: 'Food' } }) } as never)
+      }).not.toThrow()
+      expect(report).toEqual({ added: [], replaced: [], refused: [], unsaved: ['test-no-room'] })
+    } finally {
+      full.mockRestore()
+    }
+    expect(store().savedSearches).toEqual(was)
+  })
+
+  it('writes the copy in the browser once for the whole import', () => {
+    // A write per search rewrote every saved search each time: 1,000 searches, 1,000 writes.
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`test-many-${i}`, crit({ loan: { sector: 'Retail' } })]))
+      expect(store().importSearches(many as never).added).toHaveLength(50)
+      expect(writes.mock.calls.filter(([key]) => key === 'kivalens-criteria')).toHaveLength(1)
+    } finally {
+      writes.mockRestore()
+    }
+  })
+})
+
+describe('the browser partner search with a value nested too deeply to write (Codex round 5)', () => {
+  it('filters without its cache rather than throw making the cache key', () => {
+    let partners: unknown = 12
+    for (let i = 0; i < 12_000; i++) partners = [partners]
+    const kl = getKivaLoans()
+    expect(() => kl.filterPartners({ partner: { direct: 'mfi', partners }, portfolio: {} } as never, true)).not.toThrow()
   })
 })

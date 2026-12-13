@@ -652,6 +652,8 @@ const catalog: Record<string, string> = {
   'import_replaced': 'Se reemplazaron {count} búsquedas guardadas con el mismo nombre: {names}.',
   'import_nothing_added': 'No se añadió ninguna búsqueda.',
   'searches_not_added_too_deep': 'No se añadieron: {names}. KivaLens no puede guardar una búsqueda con valores anidados a tanta profundidad.',
+  'searches_not_saved_storage': 'No se añadieron: {names}. Este navegador no las guardó. Puede que su almacenamiento para KivaLens esté lleno: elimina las búsquedas que ya no necesites y elige «Reintentar».',
+  'history_entry_not_restored': 'KivaLens no pudo restaurar esta búsqueda. El problema se ha notificado.',
   'inactive': 'Inactivo',
   'include_my_portfolio_balancing_exclude': 'Incluir mi cartera (equilibrio y exclusión de préstamos ya financiados)',
   'includes_secular_social_ratings_plus': 'Incluye calificaciones seculares y sociales, además de datos de afiliación religiosa, disponibles en Filtros y detalles de socios.',

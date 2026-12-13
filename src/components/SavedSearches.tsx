@@ -48,22 +48,54 @@ function validateCriteria(obj: unknown, t: Translate): string | null {
   return null
 }
 
-function isSingleSearch(obj: unknown): boolean {
-  if (!obj || Array.isArray(obj)) return false
-  const o = obj as Record<string, unknown>
-  return !!(o.loan || o.partner || o.portfolio)
+/** Whether a value has the shape of a search: a loan, partner or portfolio group. */
+function isSearchShape(v: unknown): boolean {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const o = v as Record<string, unknown>
+  return ['loan', 'partner', 'portfolio'].some((g) => !!o[g] && typeof o[g] === 'object')
 }
 
-/** An imported search's name: text or a number as written, or the fallback when it has none (blank, or a list or object, which names nothing). */
-function nameOf(name: unknown, fallback: string): string {
-  return (typeof name === 'string' || typeof name === 'number' ? String(name) : '') || fallback
+/**
+ * Whether a document is one search rather than searches by name. Export All writes searches by
+ * name, and a lender may have named one "loan": a document every value of which is a search is
+ * that, since no group of a search holds a group of its own.
+ */
+function isSingleSearch(obj: unknown): boolean {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false
+  const o = obj as Record<string, unknown>
+  if (!(o.loan || o.partner || o.portfolio)) return false
+  const values = Object.values(o)
+  return !values.every(isSearchShape)
+}
+
+/**
+ * An imported search's name: text or a number as written, or '' when it has none (blank, or a
+ * list or object, which names nothing). "__proto__" names nothing either: it cannot be a key of
+ * the saved searches, where assigning it changes the object's prototype instead.
+ */
+function nameOf(name: unknown): string {
+  const text = typeof name === 'string' || typeof name === 'number' ? String(name) : ''
+  return text === '__proto__' ? '' : text
 }
 
 /** What an import came to, search by search: new, replacing a saved search of the same name, or not kept. */
 interface ImportReport {
   added: string[]
   replaced: string[]
+  /** Not kept: nested too deeply for the store to copy. */
   refused: string[]
+  /** Not kept: the browser would not store it (its storage for the site full, most often). */
+  unsaved: string[]
+  /**
+   * The searches not stored, kept for Try again: once the lender has made room, they can be
+   * stored. A search too deep for the store is not kept for it, since it would fail again.
+   */
+  retry?: Record<string, SavedSearch>
+}
+
+/** The names saved now, which a name made for an imported search keeps clear of. */
+function savedNames(): Set<string> {
+  return new Set(Object.keys(useCriteriaStore.getState().savedSearches))
 }
 
 function stripName(obj: Record<string, unknown>): Record<string, unknown> {
@@ -76,38 +108,35 @@ function stripName(obj: Record<string, unknown>): Record<string, unknown> {
  * The named searches in an imported document, whichever of the three shapes it
  * has: a list of named searches, one search, or an object keyed by name. A file,
  * a pasted document and a shared link all arrive here, so they cannot drift.
+ *
+ * A name the document gives stays with its search, and replaces a saved search of that
+ * name, which the import report says. A search with no usable name, and a second search
+ * with a name already used in the document, take a name made here: the fallback, or the
+ * name, with the next number that no search in the document and no saved search (taken)
+ * has, so a made name never replaces a search.
  */
 function collectSearches(
   obj: unknown,
   fallbackName: string,
+  taken: ReadonlySet<string>,
 ): Record<string, SavedSearch> {
+  const items: Array<{ own: string; search: Record<string, unknown> }> = Array.isArray(obj)
+    ? obj.map((item: Record<string, unknown>) => ({ own: nameOf(item?.name), search: stripName(item) }))
+    : isSingleSearch(obj)
+      ? [{ own: nameOf((obj as Record<string, unknown>).name), search: stripName(obj as Record<string, unknown>) }]
+      : Object.entries((obj ?? {}) as Record<string, unknown>).map(([key, value]) => ({ own: nameOf(key), search: value as Record<string, unknown> }))
+  const given = new Set(items.map((item) => item.own).filter(Boolean))
   const out: Record<string, SavedSearch> = {}
-  if (Array.isArray(obj)) {
-    // A name given in the document stays with its search. A second search with that name, and
-    // a search with no name, take the next number no other search in the document has, so no
-    // search in it replaces another.
-    const given = new Set(obj.map((item: Record<string, unknown>) => nameOf(item?.name, '')).filter(Boolean))
-    obj.forEach((item: Record<string, unknown>, i) => {
-      const own = nameOf(item?.name, '')
-      let name = own || (i === 0 ? fallbackName : `${fallbackName} ${i + 1}`)
-      for (let n = 2; Object.hasOwn(out, name) || (name !== own && given.has(name)); n++) {
-        name = `${own || fallbackName} ${n}`
-      }
-      out[name] = stripName(item) as unknown as SavedSearch
-    })
-    return out
-  }
-  if (isSingleSearch(obj)) {
-    const o = obj as Record<string, unknown>
-    out[nameOf(o.name, fallbackName)] = stripName(o) as unknown as SavedSearch
-    return out
-  }
-  for (const [name, value] of Object.entries((obj ?? {}) as Record<string, unknown>)) {
-    out[name] = value as unknown as SavedSearch
-  }
+  items.forEach(({ own, search }, i) => {
+    const base = own || fallbackName
+    let name = own || (i === 0 ? fallbackName : `${fallbackName} ${i + 1}`)
+    for (let n = 2; Object.hasOwn(out, name) || (name !== own && (given.has(name) || taken.has(name))); n++) {
+      name = `${base} ${n}`
+    }
+    out[name] = search as unknown as SavedSearch
+  })
   return out
 }
-
 
 // ---------------------------------------------------------------------------
 // Main component
@@ -147,15 +176,26 @@ export function SavedSearches() {
 
   /** Saves the searches and says what each came to, as the store reports it. */
   const addSearches = useCallback((incoming: Record<string, SavedSearch>): ImportReport => {
-    const report = importSearches(incoming)
+    const stored = importSearches(incoming)
+    const report: ImportReport = stored.unsaved.length
+      ? { ...stored, retry: Object.fromEntries(stored.unsaved.map((name) => [name, incoming[name]])) }
+      : stored
     refreshList()
     setImportReport(report)
     return report
   }, [importSearches, refreshList])
 
+  // Try again stores exactly the searches the browser would not store; once all are kept, a paste
+  // that waited for them is done.
+  const retryUnsaved = (r: ImportReport) => {
+    if (!r.retry) return
+    const report = addSearches(r.retry)
+    if (!report.refused.length && !report.unsaved.length) setShowImportModal(false)
+  }
+
   // A report of searches all kept is a brief acknowledgement; one that names a search not kept stays.
   useEffect(() => {
-    if (!importReport || importReport.refused.length) return
+    if (!importReport || importReport.refused.length || importReport.unsaved.length) return
     const timer = setTimeout(() => setImportReport(null), 8000)
     return () => clearTimeout(timer)
   }, [importReport])
@@ -222,7 +262,7 @@ export function SavedSearches() {
     try {
       const obj = JSON.parse(raw) as unknown
       if (validateCriteria(obj, t)) throw new Error('shape')
-      incoming = collectSearches(obj, t('shared_search'))
+      incoming = collectSearches(obj, t('shared_search'), savedNames())
     } catch {
       void showAlert(t('shared_link_not_readable'))
       return
@@ -404,7 +444,7 @@ export function SavedSearches() {
           const obj = JSON.parse(ev.target?.result as string) as unknown
           const err = validateCriteria(obj, t)
           if (err) { void showAlert(err); return }
-          addSearches(collectSearches(obj, file.name.replace('.json', '')))
+          addSearches(collectSearches(obj, file.name.replace('.json', ''), savedNames()))
         } catch (ex) {
           void showAlert(t('invalid_json_file_message', { message: ex instanceof Error ? ex.message : String(ex) }))
         }
@@ -447,9 +487,12 @@ export function SavedSearches() {
         void showAlert(t('please_enter_name_search'))
         return
       }
-      const { refused } = addSearches(collectSearches(obj, importName.trim() || 'Imported'))
+      // One search takes the name in the name field, which starts as the document's and is the
+      // lender's to change; several keep the names the document gives them.
+      const named = isSingleSearch(obj) ? { ...(obj as Record<string, unknown>), name: importName.trim() } : obj
+      const { refused, unsaved } = addSearches(collectSearches(named, importName.trim() || 'Imported', savedNames()))
       // A search not kept leaves the pasted text open, with the report, to be changed or closed.
-      if (!refused.length) setShowImportModal(false)
+      if (!refused.length && !unsaved.length) setShowImportModal(false)
     } catch (ex) {
       void showAlert(t('error_message', { message: ex instanceof Error ? ex.message : String(ex) }))
     }
@@ -462,11 +505,12 @@ export function SavedSearches() {
     if (r.added.length) lines.push(t(one(r.added.length) ? 'import_added_one' : 'import_added', { count: number(r.added.length), names: shownNames(r.added) }))
     if (r.replaced.length) lines.push(t(one(r.replaced.length) ? 'import_replaced_one' : 'import_replaced', { count: number(r.replaced.length), names: shownNames(r.replaced) }))
     if (r.refused.length) lines.push(t('searches_not_added_too_deep', { names: r.refused.join(', ') }))
+    if (r.unsaved.length) lines.push(t('searches_not_saved_storage', { names: r.unsaved.join(', ') }))
     return lines.length ? lines : [t('import_nothing_added')]
   }
   const reportAlert = (r: ImportReport, className: string, style?: React.CSSProperties) => (
     <Alert
-      variant={r.refused.length ? 'warning' : 'success'}
+      variant={r.refused.length || r.unsaved.length ? 'warning' : 'success'}
       className={className}
       style={style}
       role="status"
@@ -474,6 +518,13 @@ export function SavedSearches() {
       onClose={() => setImportReport(null)}
     >
       {reportLines(r).map((line) => <div key={line}>{line}</div>)}
+      {r.retry ? (
+        <div>
+          <button type="button" className="kl-link-button" onClick={() => retryUnsaved(r)}>
+            {t('try_again')}
+          </button>
+        </div>
+      ) : null}
     </Alert>
   )
 

@@ -94,8 +94,16 @@ function ensureCatalog(locale: Locale): Promise<Catalog> {
   return loading
 }
 
+/**
+ * A catalog's own text for a key. A key that is not in the catalog but names something every
+ * object has ("constructor", "toString": a saved search may be named so) is not a text.
+ */
+function ownText(catalog: Catalog, key: string): string | undefined {
+  return Object.hasOwn(catalog, key) ? catalog[key] : undefined
+}
+
 function templateFor(locale: Locale, key: string, catalog: Catalog): string {
-  return locale === 'en' ? (enCatalog as Catalog)[key] ?? key : catalog[key] ?? (enCatalog as Catalog)[key] ?? key
+  return (locale === 'en' ? undefined : ownText(catalog, key)) ?? ownText(enCatalog as Catalog, key) ?? key
 }
 
 export function translate(
@@ -208,7 +216,7 @@ export const translateSector = translateData
 // scripts/check-i18n.mjs's parity check), so a key that exists in English
 // exists everywhere — this checks the one catalog that's always loaded.
 export function hasTranslation(_locale: Locale, key: string): boolean {
-  return key in enCatalog
+  return ownText(enCatalog as Catalog, key) !== undefined
 }
 
 export function formatRelativeTime(locale: Locale, value: Date | string | number, now = Date.now()): string {

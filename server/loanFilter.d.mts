@@ -198,6 +198,8 @@ export declare function resolvePartnerMode(criteria: unknown): PartnerMode
 export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null
 /** A list has values when one of its entries (comma-separated text, or an array) is not blank. */
 export declare function listHasValues(v: unknown): boolean
+/** A field's list has an entry the filter applies (partner and social performance ids as the partner tester parses them), so its mode applies to something. */
+export declare function fieldListHasValues(field: string, v: unknown): boolean
 /** The partner ids a partners filter names (a number as the id it holds); blank or unreadable entries name none. */
 export declare function partnerIds(v: unknown): number[]
 /** The partner ids a partners filter names, each written in digits (1e21 as 1000000000000000000000). */

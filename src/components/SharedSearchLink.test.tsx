@@ -104,6 +104,16 @@ describe('a shared saved-search link', () => {
     for (const n of [2, 3]) useCriteriaStore.getState().deleteSearch(`${en.shared_search} ${n}`)
   })
 
+  it('names a search with no name clear of the saved searches, so the link replaces none (Codex round 5)', async () => {
+    useCriteriaStore.getState().importSearches({ [en.shared_search]: { loan: { sector: 'Mine' }, partner: {}, portfolio: {} } as never })
+    open(link({ loan: { sector: 'Food' } }))
+    fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
+    const loanOf = (name: string) => useCriteriaStore.getState().getSavedSearch(name)?.loan
+    await waitFor(() => expect(loanOf(`${en.shared_search} 2`)).toEqual({ sector: 'Food' }))
+    expect(loanOf(en.shared_search)).toEqual({ sector: 'Mine' })
+    useCriteriaStore.getState().deleteSearch(`${en.shared_search} 2`)
+  })
+
   it('adds the searches it can keep and names the one it cannot', async () => {
     // Codex round 4 on 3186d57d: a search nested 4,000 levels deep threw while the searches were
     // stored, so none was added and the page said nothing.

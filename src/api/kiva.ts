@@ -782,13 +782,20 @@ export class Loans {
     const partner = (c.partner ?? {}) as Record<string, any>
     const portfolio = (c.portfolio ?? {}) as PortfolioCriteria
 
-    const cacheKey = JSON.stringify({
-      filterPartnersParams: { idsOnly },
-      ...partner,
-      balancing: portfolio.pb_partner,
-    })
+    // A search holding a value nested too deeply for JSON.stringify (JSON.parse reads one from
+    // a stored search) has no key, and is filtered without the cache.
+    let cacheKey: string | null
+    try {
+      cacheKey = JSON.stringify({
+        filterPartnersParams: { idsOnly },
+        ...partner,
+        balancing: portfolio.pb_partner,
+      })
+    } catch {
+      cacheKey = null
+    }
 
-    if (useCache && this.lastPartnerSearch[cacheKey]) {
+    if (useCache && cacheKey !== null && this.lastPartnerSearch[cacheKey]) {
       return this.lastPartnerSearch[cacheKey]
     }
 
@@ -806,7 +813,7 @@ export class Loans {
     }) as Partner[]
 
     const result: any[] = idsOnly ? matches.map((p) => p.id) : matches
-    this.lastPartnerSearch[cacheKey] = result
+    if (cacheKey !== null) this.lastPartnerSearch[cacheKey] = result
     return result
   }
 

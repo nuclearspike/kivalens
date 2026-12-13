@@ -175,7 +175,9 @@ export default function SearchHome() {
         newMatch = filteredLoans.filter((l) => postedAt(l as KivaLoan) > prev).length
         for (const name of ownSaved) {
           const crit = savedSearches[name]
-          if (!crit) continue
+          // While the search waits for part of the lender's portfolio its total shows "…", and the
+          // loans it finds are not yet its loans: it says nothing new until they are.
+          if (!crit || searches[name] === undefined) continue
           try {
             const found = kl.filter(asLoaded(crit as Criteria), false) as KivaLoan[]
             newBySearch[name] = found.filter((l) => postedAt(l) > prev).length

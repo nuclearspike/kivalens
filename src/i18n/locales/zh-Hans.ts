@@ -652,6 +652,8 @@ const catalog: Record<string, string> = {
   'import_replaced': '已替换 {count} 个同名的已保存搜索：{names}。',
   'import_nothing_added': '未添加任何搜索。',
   'searches_not_added_too_deep': '未添加：{names}。KivaLens 无法保存包含如此深层嵌套值的搜索。',
+  'searches_not_saved_storage': '未添加：{names}。此浏览器没有保存它们。它为 KivaLens 提供的存储空间可能已满：请删除不再需要的搜索，然后选择“重试”。',
+  'history_entry_not_restored': 'KivaLens 无法恢复此搜索。问题已上报。',
   'inactive': '不活跃',
   'include_my_portfolio_balancing_exclude': '包含我的投资组合（平衡 + 排除我已资助的贷款）',
   'includes_secular_social_ratings_plus': '包含世俗和社会评级以及宗教归属数据，可在合作伙伴筛选器和详情中使用。',

@@ -652,6 +652,8 @@ const catalog: Record<string, string> = {
   'import_replaced': '同じ名前の保存済みの検索条件 {count} 件を置き換えました: {names}。',
   'import_nothing_added': '検索条件は追加されませんでした。',
   'searches_not_added_too_deep': '追加されませんでした: {names}。KivaLens は、これほど深く入れ子になった値を含む検索を保存できません。',
+  'searches_not_saved_storage': '追加されませんでした: {names}。このブラウザーが保存しませんでした。KivaLens 用の保存領域がいっぱいの可能性があります。不要な検索を削除してから、「再試行」を選んでください。',
+  'history_entry_not_restored': 'KivaLens はこの検索を復元できませんでした。問題は報告されました。',
   'inactive': '非活動',
   'include_my_portfolio_balancing_exclude': '自分のポートフォリオを含める（均等化 + 出資済みのローンを除外）',
   'includes_secular_social_ratings_plus': '世俗評価と社会評価に加えて宗教的所属のデータを含み、パートナーのフィルターと詳細で利用できます。',

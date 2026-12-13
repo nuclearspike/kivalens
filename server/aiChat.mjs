@@ -19,6 +19,7 @@ import {
   balancersInUse,
   filterLoans,
   groupBy,
+  fieldListHasValues,
   filterPartners,
   LOAN_ANY_LISTS,
   limitToCount,
@@ -376,13 +377,21 @@ const APLUS_PENDING =
 // Stable, order/empty-insensitive signature of validated criteria (validateCriteria), so
 // analyze_loans can tell whether it previewed something OTHER than what is currently applied to
 // the user's live search. A list is its set of entries as the filter reads it, so the same tags
-// in another order are the same search.
+// in another order are the same search, and a list's mode is the one the filter applies
+// (listModeOf), only with an entry to apply it to (fieldListHasValues): a mode left out and its
+// default written out are the same search.
 function criteriaSignature(c) {
   const parts = []
   for (const sec of ['loan', 'partner', 'portfolio']) {
     const s = (c && c[sec]) || {}
     for (const k of Object.keys(s).sort()) {
       const v = s[k]
+      const mode = FIELD_GROUP.get(k) === sec && k.match(/^(.+)_all_any_none$/)
+      if (mode) {
+        const applied = listModeOf(mode[1], v)
+        if (applied !== listModeOf(mode[1], undefined) && fieldListHasValues(mode[1], s[mode[1]])) parts.push(`${sec}.${k}=${applied}`)
+        continue
+      }
       if (v === '' || v == null) continue
       const list = sec !== 'portfolio' && (FIELD_GROUP.has(`${k}_all_any_none`) || LOAN_ANY_LISTS.has(k))
       const entries = list && (k === 'partners' ? partnerIdTexts(v) : k === 'social_performance' ? socialPerformanceIdTexts(v) : listEntries(v))
@@ -401,7 +410,22 @@ function criteriaSignature(c) {
  */
 function searchInForce(sctx) {
   const c = sctx.criteria && typeof sctx.criteria === 'object' ? sctx.criteria : { loan: {}, partner: {}, portfolio: {} }
-  return withoutBalancerLists(c)
+  return withoutBalancerLists(writableSearch(sctx.state, c))
+}
+
+/**
+ * The lender's search as a tool builds on it and sends it back to the page: as the browser
+ * sent it, or, when a value in it is nested too deeply to write as JSON, as the filter reads it
+ * (validateCriteria), which holds no nested value. An edit built on the raw search could not be
+ * written into the apply_criteria event, and the page would never receive it.
+ */
+function writableSearch(state, c) {
+  try {
+    JSON.stringify(c)
+    return c
+  } catch {
+    return validateCriteria(c, getTaxonomy(state).vocab, { lender: true })
+  }
 }
 
 /**
@@ -1669,15 +1693,11 @@ export function lenderIdNeededNote(slices) {
   )
 }
 
-// The lender's search as the prompt shows it: as the browser sent it, or, when a value in it is
-// nested too deeply to write as JSON, as the filter reads it (validateCriteria), which holds no
-// nested value. It does not throw, so such a search does not end the turn.
+// The lender's search as the prompt shows it, as the tools build on it (writableSearch). It does
+// not throw, so a search nested too deeply to write as JSON does not end the turn.
 function criteriaText(state, criteria) {
-  try {
-    return JSON.stringify({ loan: criteria.loan, partner: criteria.partner, portfolio: criteria.portfolio })
-  } catch {
-    return JSON.stringify(validateCriteria(criteria, getTaxonomy(state).vocab, { lender: true }))
-  }
+  const c = writableSearch(state, criteria)
+  return JSON.stringify({ loan: c.loan, partner: c.partner, portfolio: c.portfolio })
 }
 
 export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {

@@ -8,6 +8,7 @@ import { useCriteriaStore, useUtilsStore } from '../stores'
 import { balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
+import { showAlert } from '../lib/dialog'
 
 /**
  * History, between Reset and Saved Searches: every search the lender has had,
@@ -105,7 +106,9 @@ export default function CriteriaHistoryMenu() {
                   active={isCurrent}
                   aria-current={isCurrent ? 'true' : undefined}
                   title={`${date(entry.at, { dateStyle: 'medium', timeStyle: 'short' })}\n${details}`}
-                  onClick={() => restore(entry.id)}
+                  onClick={() => {
+                    if (!restore(entry.id)) void showAlert(t('history_entry_not_restored'))
+                  }}
                   className="kl-criteria-history-item"
                 >
                   <span className="kl-criteria-history-when">{formatRelativeTime(locale, entry.at, now)}</span>

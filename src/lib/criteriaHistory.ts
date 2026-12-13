@@ -1,6 +1,6 @@
 import type { Criteria } from '../types'
-import { listText, loanSearchTerms, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
+import { fieldListHasValues, listModeOf, listText, loanSearchTerms, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { FIELD_GROUP, LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -48,17 +48,31 @@ type Leaves = Map<string, unknown>
  * the partner ids as partnerIdTexts reads them, in digits from a number too (partner 1e21 is not
  * the text "1e+21", which the filter reads as partner 1), and with none it reads none set; any
  * other list as the text it joins to (listText), each entry as String() writes it, so a nested
- * list is one entry and one String() refuses is left out, as the filter leaves it; anything
- * else as text. A cap per group and a balancer are their own set values; an object in any other
- * field is unset, as the filter reads it. Objects are walked with a stack, not recursion, which a
- * JSON nesting of a few thousand levels overflows.
+ * list is one entry and one String() refuses is left out, as the filter leaves it; a list's
+ * Any/All/None (its own mode key, in its group) as the mode the filter applies (listModeOf) to a list with an entry
+ * (fieldListHasValues), so its default and a mode with no list to apply to are unset, and a mode
+ * it does not know (which applies no list) is one value whatever it holds; anything else as text. A
+ * cap per group and a balancer are their own set values; an object in any other field is unset,
+ * as the filter reads it. Objects are walked with a stack, not recursion, which a JSON nesting of
+ * a few thousand levels overflows.
  */
 function leaves(value: unknown): Leaves {
   const out: Leaves = new Map()
-  // Each value with its path and its depth: 0 the search, 1 a group, 2 a field's value.
-  const pending: Array<[unknown, string, number]> = [[value, '', 0]]
+  // Each value with its path, its depth (0 the search, 1 a group, 2 a field's value) and the
+  // object that holds it.
+  const pending: Array<[unknown, string, number, Record<string, unknown>?]> = [[value, '', 0]]
   while (pending.length > 0) {
-    const [v, prefix, depth] = pending.pop()!
+    const [v, prefix, depth, holder] = pending.pop()!
+    // A mode only where the filter reads one: a list's own mode key, in that list's group.
+    const mode = depth === 2 && prefix.match(/^(loan|partner)\.((.+)_all_any_none)$/)
+    if (mode && FIELD_GROUP.get(mode[2]) === mode[1]) {
+      const field = mode[3]
+      // An unknown text mode still searches for all words. For lists an
+      // unknown mode disables the filter, so it must remain distinct.
+      const applied = listModeOf(field, v) ?? (LOAN_TEXT_FIELDS.includes(field) ? 'all' : null)
+      if (applied !== listModeOf(field, undefined) && fieldListHasValues(field, holder?.[field])) out.set(prefix, String(applied))
+      continue
+    }
     if (v === null || v === undefined || v === '') continue
     if (prefix === 'partner.partners') {
       const ids = partnerIdTexts(v).join(',')
@@ -71,7 +85,7 @@ function leaves(value: unknown): Leaves {
       // The filter reads an object only as a cap per group (limit_to) or a balancer (pb_*). In
       // any other field (a list, a range, a name) it sets nothing, so it is unset here too.
       if (depth === 2 && !/\.(limit_to|pb_[a-z]+)$/.test(prefix)) continue
-      for (const [k, e] of Object.entries(v as Record<string, unknown>)) pending.push([e, prefix ? `${prefix}.${k}` : k, depth + 1])
+      for (const [k, e] of Object.entries(v as Record<string, unknown>)) pending.push([e, prefix ? `${prefix}.${k}` : k, depth + 1, v as Record<string, unknown>])
     } else {
       out.set(prefix, String(v))
     }

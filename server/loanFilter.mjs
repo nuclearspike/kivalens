@@ -735,6 +735,17 @@ export function socialPerformanceIdTexts(v) {
 }
 
 /**
+ * Whether a field's list has an entry the filter applies, so its Any/All/None applies to
+ * something: partner and social performance ids as the partner tester parses them
+ * (partnerIds, socialPerformanceIds), any other list as listHasValues reads it.
+ */
+export function fieldListHasValues(field, v) {
+  if (field === 'partners') return partnerIds(v).length > 0
+  if (field === 'social_performance') return socialPerformanceIds(v).length > 0
+  return listHasValues(v)
+}
+
+/**
  * The words a name or use search looks for (addArrayAllStartWithTester): runs of letters,
  * digits and underscores in the ASCII range. Text with none (punctuation, or a script
  * outside that range) searches for nothing, so it is no filter.
@@ -807,9 +818,7 @@ export function activeFilterIds(c) {
     // A list filters only with values the filter reads and a mode it knows: partner and social
     // performance ids as the partner tester parses them (partnerIds, socialPerformanceIds).
     const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
-    const hasValues =
-      k === 'partners' ? partnerIds(v).length > 0 : k === 'social_performance' ? socialPerformanceIds(v).length > 0 : listHasValues(v)
-    const applies = !isList ? threeStateSet(v) : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    const applies = !isList ? threeStateSet(v) : fieldListHasValues(k, v) && listModeOf(k, partner[`${k}_all_any_none`]) !== null
     if (applies) out.push(`partner.${k}`)
   }
   // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.

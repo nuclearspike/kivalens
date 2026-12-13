@@ -652,6 +652,8 @@ const catalog: Record<string, string> = {
   'import_replaced': '{count} opgeslagen zoekopdrachten met dezelfde naam vervangen: {names}.',
   'import_nothing_added': 'Er is geen zoekopdracht toegevoegd.',
   'searches_not_added_too_deep': 'Niet toegevoegd: {names}. KivaLens kan geen zoekopdracht bewaren met waarden die zo diep genest zijn.',
+  'searches_not_saved_storage': 'Niet toegevoegd: {names}. Deze browser heeft ze niet opgeslagen. De opslag voor KivaLens is mogelijk vol: verwijder zoekopdrachten die u niet meer nodig hebt en kies dan ‘Opnieuw proberen’.',
+  'history_entry_not_restored': 'KivaLens kon deze zoekopdracht niet herstellen. Het probleem is gemeld.',
   'inactive': 'Inactief',
   'include_my_portfolio_balancing_exclude': 'Mijn portefeuille opnemen (spreiding en eerder gefinancierde leningen uitsluiten)',
   'includes_secular_social_ratings_plus': 'Het omvat seculiere en sociale beoordelingen plus gegevens over religieuze overtuigingen, beschikbaar in Partnerfilters en details.',

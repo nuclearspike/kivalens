@@ -253,6 +253,32 @@ describe('since the last visit', () => {
     await waitFor(() => expect(card('Your saved searches')).toHaveTextContent('Kenya farmers · 1 new'))
     expect(card('Your saved searches')).toHaveTextContent('2 loans')
   })
+
+  it("says nothing new for a search waiting for the lender's portfolio, until it has its loans (Codex round 5)", async () => {
+    // While the portfolio was read, the row said "4 new" beside "… loans"; the search, balanced,
+    // then found one older loan and nothing new.
+    useUtilsStore.setState({ lenderId: 'jane' })
+    lastVisit(48)
+    let pending = true
+    kl.balancerPending = () => pending
+    const newer = [loan(5, { kl_posted_date: new Date(NOW - 2 * H) }), loan(6, { kl_posted_date: new Date(NOW - 3 * H) })]
+    useLoanStore.setState({ loans: [...LOANS, ...newer], filteredLoans: [LOANS[0]], downloading: false })
+    kl.filter = vi.fn(() => (pending ? [...newer, LOANS[1]] : [LOANS[1]])) as never
+    const f = freshCriteria()
+    const balanced = { ...f, portfolio: { ...f.portfolio, pb_sector: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 25, allactive: 'all' } } }
+    useCriteriaStore.setState({ savedSearches: { ...savedSearchesBefore, 'Spread out': balanced } as never })
+    renderHome()
+    const c = card('Your saved searches')
+    await waitFor(() => expect(c).toHaveTextContent('Spread out'))
+    await waitFor(() => expect(kl.filter).toHaveBeenCalled())
+    await act(async () => {})
+    expect(c).toHaveTextContent('… loans')
+    expect(c).not.toHaveTextContent('new')
+    pending = false
+    act(() => useLoanStore.setState((st) => ({ balancerDataVersion: st.balancerDataVersion + 1 })))
+    await waitFor(() => expect(c).toHaveTextContent('1 loan'))
+    expect(c).not.toHaveTextContent('new')
+  })
 })
 
 describe('the lender’s own Kiva lending', () => {

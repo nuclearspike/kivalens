@@ -652,6 +652,8 @@ const catalog: Record<string, string> = {
   'import_replaced': '{count} gespeicherte Suchen gleichen Namens ersetzt: {names}.',
   'import_nothing_added': 'Es wurde keine Suche hinzugefügt.',
   'searches_not_added_too_deep': 'Nicht hinzugefügt: {names}. KivaLens kann keine Suche speichern, deren Werte so tief verschachtelt sind.',
+  'searches_not_saved_storage': 'Nicht hinzugefügt: {names}. Dieser Browser hat sie nicht gespeichert. Sein Speicher für KivaLens ist möglicherweise voll: Löschen Sie Suchen, die Sie nicht mehr brauchen, und wählen Sie dann „Erneut versuchen“.',
+  'history_entry_not_restored': 'KivaLens konnte diese Suche nicht wiederherstellen. Das Problem wurde gemeldet.',
   'inactive': 'Inaktiv',
   'include_my_portfolio_balancing_exclude': 'Mein Portfolio einbeziehen (Ausgleich und bereits finanzierte Kredite ausschließen)',
   'includes_secular_social_ratings_plus': 'Es umfasst weltliche und soziale Bewertungen sowie Daten zur Religionszugehörigkeit, verfügbar in Partnerfiltern und -details.',

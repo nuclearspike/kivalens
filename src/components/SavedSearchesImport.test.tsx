@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SavedSearches } from './SavedSearches'
 import DialogHost from './DialogHost'
@@ -109,5 +109,121 @@ describe('importing pasted saved searches', () => {
     fireEvent.click(screen.getByRole('button', { name: en.import }))
     await waitFor(() => expect(screen.queryByPlaceholderText(en.paste_json_here_ellipsis)).not.toBeInTheDocument())
     expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: Pasted kept.')
+  })
+})
+
+describe('naming imported searches (Codex round 5)', () => {
+  const paste = async (value: unknown) => {
+    fireEvent.click(screen.getByRole('button', { name: en.import_json_ellipsis }))
+    fireEvent.change(await screen.findByPlaceholderText(en.paste_json_here_ellipsis), { target: { value: JSON.stringify(value) } })
+  }
+  const saved = (name: string, sector: string) => {
+    made.push(name)
+    useCriteriaStore.getState().importSearches({ [name]: { loan: { sector }, partner: {}, portfolio: {} } as never })
+  }
+
+  it('never replaces a saved search with a name it made', async () => {
+    // The second "Q2" was named "Q2 2", and replaced the saved "Q2 2".
+    saved('Q2 2', 'Retail')
+    made.push('Q2', 'Q2 3')
+    open()
+    await paste([{ name: 'Q2', loan: { sector: 'Food' } }, { name: 'Q2', loan: { sector: 'Agriculture' } }])
+    fireEvent.click(screen.getByRole('button', { name: en.import }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added 2 searches: Q2, Q2 3.'))
+    expect([loanOf('Q2'), loanOf('Q2 2'), loanOf('Q2 3')]).toEqual([{ sector: 'Food' }, { sector: 'Retail' }, { sector: 'Agriculture' }])
+  })
+
+  it('names a search with no name of its own clear of the saved searches, file name and all', async () => {
+    saved('mine', 'Retail')
+    made.push('mine 2')
+    open()
+    importFile('mine.json', { loan: { sector: 'Food' } })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: mine 2.'))
+    expect([loanOf('mine'), loanOf('mine 2')]).toEqual([{ sector: 'Retail' }, { sector: 'Food' }])
+  })
+
+  it('names a pasted search by the name field, which the lender may change', async () => {
+    // The import used the name in the document and replaced "Original".
+    saved('Original', 'Retail')
+    made.push('My copy')
+    open()
+    await paste({ name: 'Original', loan: { sector: 'Food' } })
+    const field = screen.getByPlaceholderText(en.enter_name_ellipsis)
+    expect(field).toHaveValue('Original')
+    fireEvent.change(field, { target: { value: 'My copy' } })
+    fireEvent.click(screen.getByRole('button', { name: en.import }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: My copy.'))
+    expect([loanOf('Original'), loanOf('My copy')]).toEqual([{ sector: 'Retail' }, { sector: 'Food' }])
+  })
+
+  it('reads a backup that holds a search named "loan" as the searches it holds', async () => {
+    // Export All writes searches by name; the import read this one as a single search, "backup".
+    made.push('loan', 'Plan', 'backup')
+    open()
+    importFile('backup.json', { loan: { loan: { sector: 'Agriculture' } }, Plan: { loan: { sector: 'Food' } } })
+    // (The page shows a saved name through the catalog, so "loan" reads "Loan".)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Added 2 searches: Loan, Plan\.$/))
+    expect([loanOf('loan'), loanOf('Plan'), loanOf('backup')]).toEqual([{ sector: 'Agriculture' }, { sector: 'Food' }, undefined])
+  })
+
+  it('shows a search named as every object names something ("constructor")', async () => {
+    // The page threw "templateFor(...).replace is not a function" showing the name.
+    made.push('constructor', 'toString')
+    open()
+    importFile('mine.json', [{ name: 'constructor', loan: { sector: 'Agriculture' } }, { name: 'toString', loan: { sector: 'Food' } }])
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added 2 searches: constructor, toString.'))
+    expect(screen.getAllByText('constructor').length).toBeGreaterThan(0)
+    expect([loanOf('constructor'), loanOf('toString')]).toEqual([{ sector: 'Agriculture' }, { sector: 'Food' }])
+  })
+
+  it('names a search called "__proto__", which cannot be a saved name, as one with no name', async () => {
+    made.push('mine')
+    open()
+    importFile('mine.json', [{ name: '__proto__', loan: { sector: 'Agriculture' } }])
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: mine.'))
+    expect(loanOf('mine')).toEqual({ sector: 'Agriculture' })
+  })
+})
+
+describe('an import the browser will not store (Codex round 5)', () => {
+  it('says which searches the browser would not store, keeps the rest, and keeps the pasted text', async () => {
+    made.push('Room needed', 'Small')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const realSetItem = Storage.prototype.setItem
+    const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'kivalens-criteria' && value.includes('x'.repeat(500))) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      realSetItem.call(this, key, value)
+    })
+    try {
+      open()
+      fireEvent.click(screen.getByRole('button', { name: en.import_json_ellipsis }))
+      const searches = [{ name: 'Room needed', loan: { use: 'x'.repeat(500) } }, { name: 'Small', loan: { sector: 'Agriculture' } }]
+      fireEvent.change(await screen.findByPlaceholderText(en.paste_json_here_ellipsis), { target: { value: JSON.stringify(searches) } })
+      fireEvent.click(screen.getByRole('button', { name: en.import }))
+      await screen.findByText(en.searches_not_saved_storage.replace('{names}', 'Room needed'))
+      expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: Small.')
+      expect(screen.getByRole('status')).not.toHaveTextContent(en.searches_not_added_too_deep.replace('{names}', 'Room needed'))
+      expect(screen.getByPlaceholderText(en.paste_json_here_ellipsis)).toHaveValue(JSON.stringify(searches))
+      expect([loanOf('Room needed'), loanOf('Small')]).toEqual([undefined, { sector: 'Agriculture' }])
+      // A report that names a search not kept is a warning, and stays.
+      expect(screen.getByRole('status')).toHaveClass('alert-warning')
+      act(() => vi.advanceTimersByTime(60_000))
+      expect(screen.getByRole('status')).toHaveTextContent(en.searches_not_saved_storage.replace('{names}', 'Room needed'))
+    } finally {
+      quota.mockRestore()
+    }
+    // With room made, Try again stores exactly the search not stored, and the paste is done.
+    fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: en.try_again }))
+    expect(loanOf('Room needed')).toEqual({ use: 'x'.repeat(500) })
+    expect(screen.getByRole('status')).toHaveTextContent(/^Added 1 search: Room needed\.$/)
+    await waitFor(() => expect(screen.queryByPlaceholderText(en.paste_json_here_ellipsis)).not.toBeInTheDocument())
+  })
+
+  it('offers no Try again for a search too deep to keep, which would fail again', async () => {
+    made.push('File too deep')
+    open()
+    importFile('mine.json', [{ name: 'File too deep', loan: { sector: deep } }])
+    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'File too deep'))
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: en.try_again })).not.toBeInTheDocument()
   })
 })

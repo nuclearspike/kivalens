@@ -162,6 +162,7 @@ describe('what counts as a change', () => {
     expect(changedPaths(crit({ sector: 'Food' }), crit({ sector: 'Retail' }, { partners: '5' }))).toEqual(['loan.sector', 'partner.partners'])
     expect(criteriaKey(crit({ use: ';,', use_all_any_none: 'none' }))).toBe(criteriaKey(crit({})))
     expect(criteriaKey(crit({ name: 'ana maria', name_all_any_none: 'all' }))).toBe(criteriaKey(crit({ name: 'ana maria' })))
+    expect(criteriaKey(crit({ name: 'ana maria', name_all_any_none: 'retired' }))).toBe(criteriaKey(crit({ name: 'ana maria' })))
     expect(criteriaKey(crit({ name: 'ana maria', name_all_any_none: 'any' }))).not.toBe(criteriaKey(crit({ name: 'ana maria' })))
   })
 })
@@ -231,5 +232,34 @@ describe('History reads an object as the filter does (round 5 review)', () => {
     expect(criteriaKey(cap('Country'))).not.toBe(criteriaKey(cap('Sector')))
     const balanced = (percent: number) => ({ ...crit(), portfolio: { pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent } } }) as Criteria
     expect(criteriaKey(balanced(0))).not.toBe(criteriaKey(balanced(5)))
+  })
+})
+
+describe("History reads a list's mode as the filter applies it (Codex round 5)", () => {
+  it('tells apart a list under a mode the filter does not know, which applies no list, and the list alone', () => {
+    // The filter finds every loan for the first and only Agriculture loans for the second.
+    const unknownMode = crit({ sector: 'Agriculture', sector_all_any_none: { retired: true } })
+    expect(criteriaKey(unknownMode)).not.toBe(criteriaKey(crit({ sector: 'Agriculture' })))
+    // Any mode the filter does not know is the same, whatever it holds.
+    expect(criteriaKey(unknownMode)).toBe(criteriaKey(crit({ sector: 'Agriculture', sector_all_any_none: 'retired' })))
+  })
+
+  it('reads a mode left out and its default written out as one search', () => {
+    expect(criteriaKey(crit({ sector: 'Agriculture', sector_all_any_none: 'any' }))).toBe(criteriaKey(crit({ sector: 'Agriculture' })))
+    expect(criteriaKey(crit({ sector: 'Agriculture', sector_all_any_none: 'all' }))).not.toBe(criteriaKey(crit({ sector: 'Agriculture' })))
+    expect(criteriaKey(crit({}, { direct: 'mfi', region: 'af', region_all_any_none: 'none' }))).not.toBe(criteriaKey(crit({}, { direct: 'mfi', region: 'af' })))
+  })
+
+  it('reads as a mode only the mode key of a list, in its group, as the filter does', () => {
+    // A key the filter reads as no mode is kept as written, as History keeps any other value.
+    expect(criteriaKey(crit({ sector: 'Agriculture', fake_all_any_none: 'any' }))).not.toBe(criteriaKey(crit({ sector: 'Agriculture' })))
+    expect(criteriaKey(crit({}, { direct: 'mfi', sector: 'Retail', sector_all_any_none: 'any' }))).not.toBe(criteriaKey(crit({}, { direct: 'mfi', sector: 'Retail' })))
+  })
+
+  it('reads a mode with no list to apply it to as unset, as the filter applies nothing', () => {
+    expect(criteriaKey(crit({ sector: 'Agriculture', tags_all_any_none: 'none' }))).toBe(criteriaKey(crit({ sector: 'Agriculture' })))
+    expect(criteriaKey(crit({ sector_all_any_none: 'all', sector: '' }))).toBe(criteriaKey(crit({})))
+    expect(criteriaKey(crit({}, { direct: 'mfi', partners_all_any_none: 'none', partners: 'x' }))).toBe(criteriaKey(crit({}, { direct: 'mfi' })))
+    expect(criteriaKey(crit({}, { direct: 'mfi', partners_all_any_none: 'none', partners: [12] }))).not.toBe(criteriaKey(crit({}, { direct: 'mfi', partners: [12] })))
   })
 })

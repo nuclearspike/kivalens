@@ -850,4 +850,26 @@ describe('the assistant reads the lender’s search as the page does (Codex roun
     const other = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail' } } }, lender)).result
     expect([other.count, other.applied_to_search]).toEqual([1, false])
   })
+
+  it('reports on the search in force when the model writes out the mode a list has by default (Codex round 5)', async () => {
+    const lender = { loan: { sector: 'Services,Retail' }, partner: {}, portfolio: {} }
+    const analyzed = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail,Services', sector_all_any_none: 'any' } } }, lender)).result
+    expect([analyzed.count, analyzed.applied_to_search]).toEqual([3, true])
+    // Another mode is another search.
+    const all = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail,Services', sector_all_any_none: 'none' } } }, lender)).result
+    expect([all.count, all.applied_to_search]).toEqual([0, false])
+    // A mode with no list to apply it to applies nothing: the same search.
+    const modeOnly = (await on(loaded, 'analyze_loans', { criteria: { loan: { sector: 'Retail,Services', tags_all_any_none: 'none' } } }, lender)).result
+    expect([modeOnly.count, modeOnly.applied_to_search]).toEqual([3, true])
+  })
+
+  it('sends the page an edit of a search holding a value nested too deeply to write (Codex round 5)', async () => {
+    // set_criteria changed its criteria and then threw writing the apply_criteria event, so the
+    // page never received the edit.
+    const lender = { loan: { limit_to: { enabled: true, count: 1, limit_by: deep('Sector') } }, partner: {}, portfolio: {} }
+    const { applied } = await on(loaded, 'set_criteria', { criteria: { loan: { sector: 'Retail' } } }, lender)
+    expect(() => JSON.stringify(applied)).not.toThrow()
+    expect(applied!.loan).toEqual({ sector: 'Retail', limit_to: { enabled: true, count: 1, limit_by: '' } })
+    expect(page(applied)).toEqual(page({ loan: { sector: 'Retail', limit_to: lender.loan.limit_to }, partner: {}, portfolio: {} }))
+  })
 })

@@ -176,10 +176,12 @@ export interface CriteriaActions {
   saveSearch: (name: string, draft?: Criteria) => void
   /**
    * Saves each named search, replacing a saved search of the same name, and says what each came
-   * to: `added` a new name, `replaced` a saved search of the same name, `refused` one the store
-   * could not hold, which is left out. An empty name or an empty search is skipped and is in no list.
+   * to: `added` a new name, `replaced` a saved search of the same name, `refused` one nested too
+   * deeply for the store to copy, `unsaved` one the browser would not store (its storage for the
+   * site full, most often); the last two are left out. An empty name or an empty search is
+   * skipped and is in no list.
    */
-  importSearches: (searches: Record<string, SavedSearch>) => { added: string[]; replaced: string[]; refused: string[] }
+  importSearches: (searches: Record<string, SavedSearch>) => { added: string[]; replaced: string[]; refused: string[]; unsaved: string[] }
   clearLastSwitch: () => void
   deleteSearch: (name: string) => void
   renameSearch: (oldName: string, newName: string) => void
@@ -412,6 +414,20 @@ function withoutListsIn<S>(searches: Record<string, S>): Record<string, S> {
 export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
   persist(
     immer((set, get) => {
+      // Puts the saved searches back as they were before a write that failed. set() changes the
+      // page's copy before it writes the browser's, so the page's copy is back even when the
+      // browser refuses this write too; the browser then keeps what it had.
+      const restoreSavedSearches = (was: Record<string, SavedSearch>) => {
+        if (get().savedSearches === was) return
+        try {
+          set((state) => {
+            state.savedSearches = was as never
+          })
+        } catch (error) {
+          reportProblem(`Restoring saved searches in storage failed: ${reasonOf(error)}`)
+        }
+      }
+
       // LEGACY MIGRATION (added 2026-06; safe to remove ~2027-06 once the long
       // tail of infrequent lenders has loaded at least once): seed from the
       // pre-persist localStorage keys. zustand persist ('kivalens-criteria') wins
@@ -509,37 +525,64 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           })
         },
 
-        // Takes in searches from a file, a pasted document or a shared link, and
-        // returns the names it stored. It goes through set(), which is what makes
-        // the searches outlive the tab: writing into savedSearches directly leaves
-        // the browser's copy untouched until some unrelated action happens to save.
-        // Each is copied as it is kept, as JSON: one that cannot be written so (a value nested
-        // deeper than JSON.stringify follows, though JSON.parse read it) is not added, and is
-        // reported; the names returned are the ones added.
+        // Takes in searches from a file, a pasted document or a shared link, and says what each
+        // came to: added, replaced (a saved search of that name), or not kept. It goes through
+        // set(), which is what makes the searches outlive the tab: writing into savedSearches
+        // directly leaves the browser's copy untouched until some unrelated action happens to save.
         importSearches: (searches: Record<string, SavedSearch>) => {
           const added: string[] = []
           const replaced: string[] = []
           const refused: string[] = []
+          const unsaved: string[] = []
+          // Each search is copied on its own, so one nested too deeply to copy (structuredClone
+          // overflows the stack a few thousand levels deep, which JSON.parse reads from an
+          // imported document) is left out and the others are kept.
+          const kept: Array<[string, SavedSearch]> = []
           for (const name of Object.keys(searches)) {
             if (!name || !searches[name]) continue
-            // Each search is stored on its own, so one the store cannot hold is left out and
-            // reported and the others are kept. structuredClone, and immer's walk of the new
-            // state, overflow the stack on a value nested a few thousand levels deep, which
-            // JSON.parse reads from an imported document.
             try {
               // A list that arrives with a search was worked out from someone else's portfolio.
-              const search = withoutBalancerLists(structuredClone(searches[name]) as SavedSearch)
-              const had = Object.hasOwn(get().savedSearches, name)
+              kept.push([name, withoutBalancerLists(structuredClone(searches[name]) as SavedSearch)])
+            } catch (error) {
+              refused.push(name)
+              reportProblem(`saved searches: an imported search could not be copied: ${reasonOf(error)}`)
+            }
+          }
+          const before = get().savedSearches
+          const outcome = (name: string) => (Object.hasOwn(before, name) ? replaced : added).push(name)
+          // All at once, so the browser's copy is written once: a write per search rewrites every
+          // saved search each time. When that fails, each is stored on its own, so the ones that
+          // can be are kept.
+          try {
+            set((state) => {
+              for (const [name, search] of kept) state.savedSearches[name] = search as never
+            })
+            for (const [name] of kept) outcome(name)
+            return { added, replaced, refused, unsaved }
+          } catch (error) {
+            reportProblem(`Storing imported searches together failed: ${reasonOf(error)}`)
+            restoreSavedSearches(before)
+          }
+          for (const [name, search] of kept) {
+            const was = get().savedSearches
+            try {
               set((state) => {
                 state.savedSearches[name] = search as never
               })
-              ;(had ? replaced : added).push(name)
+              outcome(name)
             } catch (error) {
-              refused.push(name)
+              // immer's walk of the new state overflows the stack on a value nested about 1,400
+              // levels deep, before anything changes. Anything else failed as the browser stored
+              // the searches, after the page's copy took it, so that copy is put back: a search
+              // the browser does not keep would be gone at the next reload, and every later
+              // write would carry it and fail with it.
+              if (error instanceof RangeError) refused.push(name)
+              else unsaved.push(name)
+              restoreSavedSearches(was)
               reportProblem(`saved searches: an imported search could not be kept: ${reasonOf(error)}`)
             }
           }
-          return { added, replaced, refused }
+          return { added, replaced, refused, unsaved }
         },
 
         // The saved-search button names the search the criteria came from. When

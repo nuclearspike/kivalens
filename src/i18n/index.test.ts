@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOCALES, matchLocale, translate, translateData, translateSector } from './index'
+import { LOCALES, hasTranslation, matchLocale, translate, translateData, translateSector } from './index'
 import es from './locales/es'
 import fr from './locales/fr'
 import de from './locales/de'
@@ -28,6 +28,14 @@ describe('KivaLens localization', () => {
     expect(translateData('es', 'Bakery', es)).not.toBe('Bakery')
     expect(translateData('de', 'Monthly', de)).not.toBe('Monthly')
     expect(translateData('fr', 'Uzbekistan', fr)).toBe('Ouzbékistan')
+  })
+
+  it('shows a key no catalog holds as itself, a name every object has included', () => {
+    // A saved search is shown through t(name), and a lender may name one "constructor".
+    expect(translate('en', 'constructor')).toBe('constructor')
+    expect(translate('de', 'toString', {}, de)).toBe('toString')
+    expect(hasTranslation('en', 'constructor')).toBe(false)
+    expect(hasTranslation('en', 'saved_searches')).toBe(true)
   })
 
   it('resolves browser language tags to a supported locale with region fallbacks', () => {

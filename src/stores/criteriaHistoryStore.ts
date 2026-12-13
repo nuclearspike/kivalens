@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import type { Criteria } from '../types'
 import { EMPTY_HISTORY, MAX_ENTRIES, recordChange, recordStart, restoreEntry, type HistoryEntry, type HistoryState } from '../lib/criteriaHistory'
-import { inSavedSearchMode, useCriteriaStore } from './criteriaStore'
+import { asLoaded, useCriteriaStore } from './criteriaStore'
+import { useLoanStore } from './loanStore'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { withoutBalancerLists } from '../../server/loanFilter.mjs'
 import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
@@ -16,6 +18,11 @@ import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 
 const STORAGE_KEY = 'kl_criteria_history'
 const SAVE_DELAY_MS = 400
+
+/** A copy of a search as JSON writes it, the form History keeps it in. */
+function jsonCopy(c: Criteria): Criteria {
+  return JSON.parse(JSON.stringify(c)) as Criteria
+}
 
 /** An entry without a balancer list: the same entry when it had none. */
 function withoutList<E extends { criteria?: unknown }>(e: E): E {
@@ -48,7 +55,8 @@ function load(): HistoryState {
     const kept = entries.slice(0, MAX_ENTRIES).map(withoutList)
     dropStoredBalancerLists(STORAGE_KEY, storedHistoryWithoutLists)
     return { entries: kept, live: null }
-  } catch {
+  } catch (error) {
+    reportProblem(`Reading search history failed: ${reasonOf(error)}`)
     return EMPTY_HISTORY
   }
 }
@@ -62,8 +70,8 @@ function write() {
   if (!pending) return
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, entries: pending.entries }))
-  } catch {
-    // Storage full or blocked: the history still works for this visit.
+  } catch (error) {
+    reportProblem(`Saving search history failed: ${reasonOf(error)}`)
   }
   pending = null
 }
@@ -82,8 +90,11 @@ interface CriteriaHistoryStore {
    * memory only, and dropped at the next change, so an undo never loses a newer entry.
    */
   cleared: HistoryState | null
-  /** Go back to an entry: it becomes the search, and the newest entry. */
-  restore: (id: string) => void
+  /**
+   * Go back to an entry: it becomes the search, and the newest entry. False when it could not
+   * be restored (reported, and the history left as it was), so the menu can say so.
+   */
+  restore: (id: string) => boolean
   clear: () => void
   /** Undo the last Clear. */
   undoClear: () => void
@@ -94,22 +105,46 @@ export const useCriteriaHistory = create<CriteriaHistoryStore>((set, get) => ({
   cleared: null,
   restore: (id) => {
     const entry = get().history.entries.find((e) => e.id === id)
-    if (!entry) return
-    // The search as it runs: recorded in Both with partner criteria or balance by
-    // partner (as entries made before that rule were), it comes back in MFI Only,
-    // like a saved search (inSavedSearchMode; Paul, 2026-09-28).
-    // Without a balancer list: one recorded with the entry was read for whoever was the
-    // lender then, and the filter works the list out from the lender now.
-    const runsAs = inSavedSearchMode(withoutBalancerLists(structuredClone(entry.criteria) as Criteria))
-    const history = restoreEntry(get().history, id, Date.now(), runsAs)
-    noteEvent('history_restore')
-    set({ history, cleared: null })
-    save(history)
-    const criteria = useCriteriaStore.getState()
-    // Criteria from the history are not the saved search the switcher last named;
-    // its Re-save must not write them over that search.
-    criteria.clearLastSwitch()
-    criteria.setCriteria(structuredClone(runsAs))
+    if (!entry) return true
+    const { history: before, cleared } = get()
+    const { lastKnown, lastSwitch } = useCriteriaStore.getState()
+    try {
+      // The search as it runs, as loading a saved search puts it in force (asLoaded): an old
+      // shape upgraded (fixUpgrades: a legacy exclude_portfolio_loans true hides the lender's
+      // loans as the saved search does), and recorded in Both with partner criteria or balance
+      // by partner (as entries made before that rule were), back in MFI Only (Paul, 2026-09-28).
+      // Without a balancer list: one recorded with the entry was read for whoever was the
+      // lender then, and the filter works the list out from the lender now. Copied as JSON, the
+      // form the entry is kept in, which structuredClone refuses a few thousand levels deep.
+      const runsAs = asLoaded(withoutBalancerLists(jsonCopy(entry.criteria)))
+      const history = restoreEntry(before, id, Date.now(), runsAs)
+      set({ history, cleared: null })
+      save(history)
+      const criteria = useCriteriaStore.getState()
+      criteria.setCriteria(jsonCopy(runsAs))
+      // Criteria from the history are not the saved search the switcher last named; its Re-save
+      // must not write them over that search. Cleared once they are the search, so a restore
+      // that fails leaves the switcher as it was.
+      criteria.clearLastSwitch()
+      noteEvent('history_restore')
+      return true
+    } catch (error) {
+      // Persist updates memory before it attempts localStorage. Undo both fields
+      // before restoring History, because the criteria subscription also records changes.
+      const current = useCriteriaStore.getState()
+      if (current.lastKnown !== lastKnown || current.lastSwitch !== lastSwitch) {
+        try {
+          useCriteriaStore.setState({ lastKnown, lastSwitch })
+        } catch (rollbackError) {
+          reportProblem(`Restoring the previous search in storage failed: ${reasonOf(rollbackError)}`)
+        }
+        useLoanStore.getState().filterLoans(lastKnown)
+      }
+      set({ history: before, cleared })
+      save(before)
+      reportProblem(`criteria history: an entry could not be restored: ${reasonOf(error)}`)
+      return false
+    }
   },
   clear: () => {
     // What is on screen stays, as the one entry: clearing the trail is not a reset.
