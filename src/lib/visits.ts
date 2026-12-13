@@ -80,7 +80,12 @@ function startSeenUpdates(store: KeyValueStorage | null): void {
   updating = true
   const touch = () => {
     if (!current) return
-    current = { ...current, seen: Date.now() }
+    // A tab that was hidden across the gap can close after a new visit began.
+    // Its last update must not move the shared visit back to the older one.
+    const latest = read(store)
+    const now = Date.now()
+    if (latest && latest.start > current.start && latest.start <= now) return
+    current = { ...current, seen: now }
     write(store, current)
   }
   try {

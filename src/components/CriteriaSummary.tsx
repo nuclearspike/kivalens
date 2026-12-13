@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { lineText, type CriteriaLine } from '../lib/describeCriteria'
 
@@ -20,7 +21,7 @@ const SUMMARY_GROUPS: ReadonlyArray<{ prefix: string; title: string }> = [
  * surface says a setting the same way. `level` is the sections' heading level,
  * one below the heading the summary sits under.
  */
-export function CriteriaSummary({ lines, level = 5 }: { lines: CriteriaLine[]; level?: 4 | 5 }) {
+export function CriteriaSummary({ lines, level = 5, renderLine }: { lines: CriteriaLine[]; level?: 4 | 5; renderLine?: (line: CriteriaLine) => ReactNode }) {
   const Heading = level === 4 ? 'h4' : 'h5'
   const { t } = useI18n()
   const groups = SUMMARY_GROUPS.map((g) => ({ ...g, lines: lines.filter((l) => l.id.startsWith(g.prefix)) })).filter(
@@ -33,7 +34,7 @@ export function CriteriaSummary({ lines, level = 5 }: { lines: CriteriaLine[]; l
           <Heading className="kl-criteria-summary-title">{t(group.title)}</Heading>
           <ul className="kl-criteria-summary-lines">
             {group.lines.map((line) => (
-              <li key={line.id}>{lineText(line)}</li>
+              <li key={line.id}>{renderLine ? renderLine(line) : lineText(line)}</li>
             ))}
           </ul>
         </section>

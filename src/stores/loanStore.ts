@@ -15,6 +15,7 @@ import { useCriteriaStore } from './criteriaStore'
 import { isFundraising, partnerModeGaps, partnerRangeValues, rangeDistributions, type RangeDistributions } from '../../server/loanFilter.mjs'
 import { DATA_MAX_KEYS, partnerSliderMaxima, rangeBinSpecs } from '../lib/sliderConfig'
 import { afterNextPaint } from '../lib/afterNextPaint'
+import { forgetLoans, markUnavailable, rememberLoans, type BasketSource } from '../lib/replacements'
 import { lendAmountFor } from '../lib/kivaCheckout'
 
 // ---------------------------------------------------------------------------
@@ -69,6 +70,7 @@ export function partitionBasketOrphans(
 export interface LoanState {
   /** All loans loaded from Kiva */
   loans: KivaLoan[]
+  catalogVersion: number
   /** Last filtered result set */
   filteredLoans: KivaLoan[]
   /** Whether a filter pass returned the same result as last time */
@@ -85,6 +87,7 @@ export interface LoanState {
   countGaps: { directNotShown: number; mfiNotShown: number; alreadyLentHidden: number; heldByCaps: number }
   /** Basket items persisted to localStorage */
   basket: BasketItem[]
+  sources: BasketSource[]
   /** Loans that can still be lent to (fundraising, not fully funded): the total in
    *  "Showing X of Y". Also a recompute trigger for option lists. */
   loanCount: number
@@ -121,7 +124,9 @@ export interface LoanState {
 export interface LoanActions {
   // ---- Basket -----------------------------------------------------------
   /** Adds a loan at lendAmountFor what it still needs: KIVA_LEND_AMOUNT, or less for a loan that needs less. There is no amount to choose. */
-  addToBasket: (loanId: number) => void
+  addToBasket: (loanId: number, original?: Criteria) => void
+  closeBasketLoan: (id: number) => void
+  replaceClosedLoan: (closedId: number, choice: KivaLoan) => void
   removeFromBasket: (loanId: number) => void
   batchAddToBasket: (items: BasketItem[]) => void
   batchRemoveFromBasket: (loanIds: number[]) => void
@@ -216,12 +221,14 @@ export const useLoanStore = create<LoanState & LoanActions>()(
     immer((set, get) => ({
       // -- state --
       loans: [],
+      catalogVersion: 0,
       filteredLoans: [],
       filteredSameAsLast: false,
       rangeDistributions: null,
       sliderMaxima: {},
       countGaps: { directNotShown: 0, mfiNotShown: 0, alreadyLentHidden: 0, heldByCaps: 0 },
       basket: lsj.getA<BasketItem>('basket'),
+      sources: [],
       loanCount: 0,
       downloading: true,
       catalogFailed: false,
@@ -242,15 +249,39 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       // Basket actions
       // ---------------------------------------------------------------
 
-      addToBasket: (loanId: number) => {
+      addToBasket: (loanId, original) => {
+        const loan = getKivaLoans()?.getById(loanId)
+        const criteria = original ?? useCriteriaStore.getState().lastKnown
+        const fromResults = original || get().filteredLoans.some(l => l.id === loanId)
         set((state) => {
           if (state.basket.some((bi) => bi.loan_id === loanId)) return
           state.basket.push({ loan_id: loanId, amount: amountFor(loanId) })
+          if (loan && fromResults) rememberLoans(state.sources, criteria, [loan])
+        })
+      },
+
+      replaceClosedLoan: (closedId, choice) => {
+        const source = get().sources.find(g => g.loans.some(l => l.id === closedId && l.removed))
+        if (!source || get().inBasket(choice.id)) return
+        set(state => {
+          forgetLoans(state.sources, new Set([closedId]))
+          rememberLoans(state.sources, source.criteria, [choice])
+          state.basket.push({ loan_id: choice.id, amount: amountFor(choice.id) })
+        })
+      },
+
+      closeBasketLoan: id => {
+        set(state => {
+          if (!state.basket.some(b => b.loan_id === id)) return
+          state.basket = state.basket.filter(b => b.loan_id !== id)
+          state.basketNotice = { funded: 1, lowered: 0 }
+          markUnavailable(state.sources, new Set([id]), state.pendingCheckout?.ids)
         })
       },
 
       removeFromBasket: (loanId: number) => {
         set((state) => {
+          forgetLoans(state.sources, new Set([loanId]))
           state.basket = state.basket.filter((bi) => bi.loan_id !== loanId)
         })
       },
@@ -267,13 +298,19 @@ export const useLoanStore = create<LoanState & LoanActions>()(
             seen.add(it.loan_id)
             toAdd.push(atKivasAmount(it))
           }
-          if (toAdd.length) state.basket = state.basket.concat(toAdd)
+          if (toAdd.length) {
+            state.basket = state.basket.concat(toAdd)
+            const added = new Set(toAdd.map(b => b.loan_id))
+            const loans = get().filteredLoans.filter(l => added.has(l.id))
+            rememberLoans(state.sources, useCriteriaStore.getState().lastKnown, loans)
+          }
         })
       },
 
       batchRemoveFromBasket: (loanIds: number[]) => {
         if (!loanIds.length) return
         set((state) => {
+          forgetLoans(state.sources, new Set(loanIds))
           state.basket = state.basket.filter(
             (bi) => !loanIds.includes(bi.loan_id),
           )
@@ -283,6 +320,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       clearBasket: () => {
         set((state) => {
           state.basket = []
+          state.sources = []
         })
       },
 
@@ -316,6 +354,10 @@ export const useLoanStore = create<LoanState & LoanActions>()(
           // T1.5: tell the user what silently changed. Count removals and
           // amount reductions (among surviving items) and surface a notice.
           const removed = before - state.basket.length
+          if (removed) {
+            const kept = new Set(state.basket.map(b => b.loan_id))
+            markUnavailable(state.sources, new Set([...originalAmounts.keys()].filter(id => !kept.has(id))), state.pendingCheckout?.ids)
+          }
           let reduced = 0
           for (const bi of state.basket) {
             const orig = originalAmounts.get(bi.loan_id)
@@ -391,9 +433,12 @@ export const useLoanStore = create<LoanState & LoanActions>()(
               // Sync the store's reactive loan array with the singleton so basket
               // entries recompute and the newly hydrated loans show.
               s.loans = kl.loansFromKiva as never
+              s.catalogVersion++
               s.loanCount = countFundraising(kl.loansFromKiva)
             }
             if (removeIds.length) {
+              const gone = new Set(removeIds.filter(id => s.basket.some(b => b.loan_id === id)))
+              markUnavailable(s.sources, gone, s.pendingCheckout?.ids)
               s.basket = s.basket.filter((bi) => !removeIds.includes(bi.loan_id))
               s.basketNotice = { unavailable: removeIds.length }
             }
@@ -408,6 +453,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       setLoans: (loans: KivaLoan[]) => {
         set((state) => {
           state.loans = loans as never
+          state.catalogVersion++
           state.loanCount = countFundraising(loans)
           state.downloading = false
         })
@@ -597,7 +643,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       name: 'kivalens-basket',
       // Persist the basket and any in-flight checkout so the outcome can be
       // reconciled after the user returns (even via the checkout tab / a reload).
-      partialize: (state) => ({ basket: state.basket, pendingCheckout: state.pendingCheckout }),
+      partialize: (state) => ({ basket: state.basket, pendingCheckout: state.pendingCheckout, sources: state.sources }),
       // A basket stored while an amount could still be chosen here may hold $50 or
       // $100 against a loan. It is read back at what the loan will go to Kiva at, so
       // the totals on screen are the ones Kiva will show.
@@ -606,6 +652,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
         return {
           ...current,
           ...stored,
+          sources: Array.isArray(stored?.sources) ? stored.sources.filter(g => g?.criteria?.loan && Array.isArray(g.loans)) : [],
           ...(Array.isArray(stored?.basket) ? { basket: stored.basket.map(atKivasAmount) } : {}),
         }
       },

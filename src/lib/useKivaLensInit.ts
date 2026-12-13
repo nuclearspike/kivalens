@@ -137,11 +137,7 @@ export function useKivaLensInit() {
       // the basket (the original app's advertised "Basket Pruning")
       if (msg.loan_not_fundraising) {
         const gone = msg.loan_not_fundraising as { id: number }
-        // T1.5: don't silently drop a basket loan — tell the user why.
-        if (store.inBasket(gone.id)) {
-          store.setBasketNotice('A loan in your basket is no longer accepting contributions and was removed.')
-        }
-        store.removeFromBasket(gone.id)
+        store.closeBasketLoan(gone.id)
         store.setLoans(kl.loansFromKiva)
         store.filterLoans()
       }

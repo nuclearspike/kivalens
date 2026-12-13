@@ -1,0 +1,239 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { getKivaLoans } from '../api/kiva'
+import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
+import { useCompareStore } from '../stores/compareStore'
+import { countVisitMatches, useMatchView } from '../lib/savedMatches'
+import { searchChanges } from '../lib/searchChanges'
+import { basketPlan } from '../lib/basketPlan'
+import { closestLoans } from '../lib/replacements'
+import { freshCriteria } from '../lib/freshCriteria'
+import type { KivaLoan } from '../types'
+import BulkAddModal from './BulkAddModal'
+import SearchHome from './SearchHome'
+import Search from './Search'
+import { currentVisit, resetVisitForTests, VISITS_KEY } from '../lib/visits'
+import Basket from './Basket'
+
+const kl = getKivaLoans()
+const initial = useLoanStore.getState()
+const original = useCriteriaStore.getState()
+const loan = (id: number, country: string, partner: number, months: number) => ({
+  id, name: 'Borrower ' + id, status: 'fundraising', loan_amount: 500, funded_amount: 475, kl_still_needed: 25,
+  location: { country, country_code: country === 'Kenya' ? 'KE' : 'UG' }, image: { id: 1 },
+  borrowers: [], borrower_count: 1, use: 'Seeds', sector: 'Agriculture', activity: 'Farming', partner_id: partner,
+  terms: {}, kls_repaid_in: months, kls_final_repayment: new Date(Date.UTC(2027, months, 1)),
+  kl_posted_date: new Date(2025, 1, 1), kl_repayments: [],
+}) as unknown as KivaLoan
+let loans: KivaLoan[]
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+  resetVisitForTests()
+  localStorage.clear()
+  loans = [loan(1, 'Kenya', 11, 7), loan(2, 'Kenya', 11, 8), loan(3, 'Uganda', 12, 10)]
+  vi.spyOn(kl, 'isReady').mockReturnValue(true)
+  vi.spyOn(kl, 'getById').mockImplementation(id => loans.find(l => l.id === id)!)
+  vi.spyOn(kl, 'fetchDescrAndRepayments').mockResolvedValue(undefined)
+  vi.spyOn(kl, 'filter').mockImplementation(c => loans.filter(l => l.status === 'fundraising' &&
+    (!c.loan?.repaid_in_max || l.kls_repaid_in! <= Number(c.loan.repaid_in_max)) &&
+    (!c.loan?.sector || c.loan.sector === l.sector)))
+  useUtilsStore.setState({ lenderId: '' })
+  useCriteriaStore.setState({ lastKnown: freshCriteria(), savedSearches: {} })
+  useLoanStore.setState({ loans, filteredLoans: loans, loanCount: 3, downloading: false, basket: [] })
+})
+afterEach(() => {
+  cleanup()
+  useCompareStore.getState().clear()
+  useMatchView.setState({ subset: null })
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+  useLoanStore.setState(initial, true)
+  useCriteriaStore.setState(original, true)
+})
+
+it('separates recent posts from older loans that meet the same saved search for the first time', async () => {
+  loans[0].kls_repaid_in = 9
+  const saved = { ...freshCriteria(), loan: { repaid_in_max: 8 } }
+  useCriteriaStore.setState({ savedSearches: { 'My farms': saved } })
+  const first = render(<MemoryRouter><Search /></MemoryRouter>)
+  await screen.findByText('My farms')
+  await screen.findByText('1 loan')
+  first.unmount()
+  const visit = JSON.parse(localStorage.getItem(VISITS_KEY)!)
+  // The same browser next day, after the first loan crossed the threshold.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(visit.seen + 86400000)
+  resetVisitForTests()
+  loans[0].kls_repaid_in = 7
+  loans[2].kls_repaid_in = 7
+  loans[2].kl_posted_date = new Date(visit.seen + 1000)
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  const region = within(screen.getByRole('region', { name: 'Your saved searches' }))
+  expect(await region.findByRole('button', { name: /New posts.*1/ })).toBeInTheDocument()
+  fireEvent.click(await region.findByRole('button', { name: /Newly qualified.*1/ }))
+  expect(screen.getByText('Borrower 1')).toBeInTheDocument()
+  expect(screen.queryByText('Borrower 2')).toBeNull()
+  expect(screen.queryByText('Borrower 3')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show All' }))
+  expect(screen.getByText('Borrower 2')).toBeInTheDocument()
+})
+
+it('previews and commits exactly the country spread the lender selects', () => {
+  render(<BulkAddModal onHide={vi.fn()} />)
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } })
+  expect(screen.getByText('Borrower 2')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('radio', { name: 'More countries' }))
+  expect(screen.getByText('Borrower 3')).toBeInTheDocument()
+  expect(screen.queryByText('Borrower 2')).toBeNull()
+  expect(useLoanStore.getState().basket).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Add a bunch!' }))
+  expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([1, 3])
+})
+
+it('offers the nearest useful bound on an empty search and restores the whole search', async () => {
+  const c = { ...freshCriteria(), loan: { repaid_in_max: 6, sector: 'Agriculture' } }
+  useCriteriaStore.setState({ lastKnown: c })
+  useLoanStore.setState({ filteredLoans: [] })
+  render(<MemoryRouter><SearchHome /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: /Repaid in.*up to 7/ }))
+  expect(useCriteriaStore.getState().lastKnown.loan).toEqual({ repaid_in_max: 7, sector: 'Agriculture' })
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(useCriteriaStore.getState().lastKnown).toEqual(c)
+})
+
+it('removes only the selected summary line and previews the actual difference', async () => {
+  useCriteriaStore.setState({ lastKnown: { ...freshCriteria(), loan: { repaid_in_max: 7, sector: 'Agriculture' } } })
+  useLoanStore.setState({ filteredLoans: [loans[0]] })
+  render(<MemoryRouter><SearchHome /></MemoryRouter>)
+  const summary = within(screen.getByRole('region', { name: 'Your search' }))
+  expect(await summary.findByText('+2')).toBeInTheDocument()
+  fireEvent.click(summary.getByRole('button', { name: /Remove.*Repaid in/ }))
+  expect(useCriteriaStore.getState().lastKnown.loan).toEqual({ sector: 'Agriculture' })
+})
+
+it('compares selected rows without opening a loan or adding anything', async () => {
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  fireEvent.click(await screen.findByLabelText('Compare Borrower 1'))
+  fireEvent.click(screen.getByLabelText('Compare Borrower 3'))
+  fireEvent.click(screen.getByRole('button', { name: /Compare.*2/ }))
+  const table = within(screen.getByRole('dialog')).getByRole('table')
+  expect(table).toHaveTextContent('Borrower 1')
+  expect(table).toHaveTextContent('Borrower 3')
+  expect(table).not.toHaveTextContent('Borrower 2')
+  expect(table.querySelectorAll('.kl-different').length).toBeGreaterThan(0)
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+})
+
+it('offers replacements from the original search and changes the basket only on request', async () => {
+  useCriteriaStore.setState({ lastKnown: { ...freshCriteria(), loan: { repaid_in_max: 8 } } })
+  useLoanStore.getState().addToBasket(1)
+  useCriteriaStore.setState({ lastKnown: freshCriteria() })
+  loans[0].status = 'funded'
+  useLoanStore.getState().adjustBasketAmountsToWhatsLeft()
+  render(<MemoryRouter><Basket /></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('button', { name: /Find a replacement/ }))
+  const box = within(screen.getByRole('dialog'))
+  expect(box.getByText('Borrower 2')).toBeInTheDocument()
+  expect(box.queryByText('Borrower 3')).toBeNull()
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+  fireEvent.click(box.getByRole('button', { name: /Lend/ }))
+  expect(useLoanStore.getState().basket).toEqual([{ loan_id: 2, amount: 25 }])
+})
+
+it('keeps a stable prior visit on reload and never borrows another lender or search baseline', () => {
+  const c = { ...freshCriteria(), loan: { repaid_in_max: 8 } }
+  const first = { start: Date.now() - 7200000, seen: Date.now() - 3600000, previousEnd: null }
+  const next = { start: Date.now(), seen: Date.now(), previousEnd: first.seen }
+  expect(countVisitMatches({ a: c }, loans, 'first', first, []).get('a')?.newly_qualified).toBeNull()
+  loans[2].kls_repaid_in = 8
+  // An old loan absent from the first catalog has no evidence of a status change.
+  const another = loan(4, 'Uganda', 11, 7)
+  loans.push(another)
+  for (let i = 0; i < 2; i++) {
+    expect(countVisitMatches({ a: c }, loans, 'first', next, []).get('a')).toEqual({
+      total: 4, new_posts: [], newly_qualified: [3],
+    })
+  }
+  expect(countVisitMatches({ a: { ...c, loan: { repaid_in_max: 9 } } }, loans, 'first', next, []).get('a')?.newly_qualified).toBeNull()
+  expect(countVisitMatches({ a: c }, loans, 'next', next, []).get('a')?.newly_qualified).toBeNull()
+})
+
+it('does not roll the last visit back when a previously hidden tab closes', () => {
+  const old = currentVisit(Date.now() - 7200000)
+  const recent = { start: Date.now() - 5000, seen: Date.now() - 4000, previousEnd: old.seen }
+  localStorage.setItem(VISITS_KEY, JSON.stringify(recent))
+  window.dispatchEvent(new Event('pagehide'))
+  expect(JSON.parse(localStorage.getItem(VISITS_KEY)!)).toEqual(recent)
+})
+
+it('keeps the newer visit when an old tab refreshes in the background', () => {
+  const saved = { a: { ...freshCriteria(), loan: { repaid_in_max: 8 } } }
+  const old = { start: 1, seen: 2, previousEnd: null }
+  const recent = { start: Date.now() - 5000, seen: Date.now() - 4000, previousEnd: old.seen }
+  countVisitMatches(saved, loans, '', recent, [])
+  loans[2].kls_repaid_in = 8
+  countVisitMatches(saved, loans, '', old, [])
+  const next = { start: Date.now(), seen: Date.now(), previousEnd: recent.seen }
+  expect(countVisitMatches(saved, loans, '', next, []).get('a')?.newly_qualified).toEqual([3])
+})
+
+it('finds the closest fractional stop and respects the opposite end and result cap', () => {
+  const c = { ...freshCriteria(), loan: { limit_results: 3 },
+    partner: { direct: 'mfi', partner_risk_rating_min: 4.15, partner_risk_rating_max: 4.5 } }
+  const count = (next: typeof c | ReturnType<typeof freshCriteria>) => {
+    const min = Number(next.partner.partner_risk_rating_min ?? 0)
+    const max = Number(next.partner.partner_risk_rating_max ?? 5)
+    return Math.min(Number(next.loan.limit_results), [1, 3.5, 4.5, 5].filter(v => v >= min && v <= max).length)
+  }
+  const field = 'partner.partner_risk_rating'
+  const results = [...searchChanges(c, [field], 1, {}, count, true)].filter(result => result?.kind === 'adjust')
+  expect(results[0]?.change.criteria.partner).toMatchObject({ partner_risk_rating_max: 5, partner_risk_rating_min: 4.15 })
+  const limited = { ...c, loan: { limit_results: 1 } }
+  expect([...searchChanges(limited, [field], 1, {}, count, true)].some(r => r?.kind === 'adjust')).toBe(false)
+})
+
+it('uses current basket holdings and original rank for country and partner ties', () => {
+  const existing = [{ id: 1, loan: loans[0], amount: 25 }]
+  const basket = [{ loan_id: 1, amount: 25 }]
+  for (const spread of ['country', 'partner'] as const) {
+    const plan = basketPlan([...loans, loans[2]], basket, existing, 50, spread)
+    expect(plan.map(row => row.id)).toEqual([3, 2])
+  }
+  expect(basketPlan(loans, basket, existing, 50, 'sort').map(r => r.id)).toEqual([2, 3])
+})
+
+it('requires a fresh click after a loan changes in place between preview and submission', () => {
+  const close = vi.fn()
+  render(<BulkAddModal onHide={close} />)
+  loans[1].status = 'funded'
+  fireEvent.click(screen.getByRole('button', { name: 'Add a bunch!' }))
+  expect(close).not.toHaveBeenCalled()
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+  expect(screen.getByRole('alert')).toHaveTextContent('The loans changed')
+  expect(screen.queryByText('Borrower 2')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add a bunch!' }))
+  expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([1, 3])
+})
+
+it('keeps the search across a reload, but never offers replacements for a checkout or a deliberate removal', async () => {
+  const state = useLoanStore.getState()
+  state.batchAddToBasket(loans.map(l => ({ loan_id: l.id, amount: 25 })))
+  await useLoanStore.persist.rehydrate()
+  const [source] = useLoanStore.getState().sources
+  expect(source.loans).toHaveLength(3)
+  expect(closestLoans(source.loans[0], [loans[2], loans[1]], new Set()).map(l => l.id)).toEqual([2, 3])
+  expect(closestLoans(source.loans[0], loans, new Set([2])).map(l => l.id)).toEqual([3])
+  state.removeFromBasket(1)
+  state.beginCheckout([2])
+  state.closeBasketLoan(2)
+  state.closeBasketLoan(3)
+  const updated = useLoanStore.getState()
+  expect(updated.sources.flatMap(s => s.loans)).toMatchObject([{ id: 3, removed: true }])
+  expect(updated.basket).toHaveLength(0)
+  updated.removeFromBasket(3)
+  expect(useLoanStore.getState().sources).toHaveLength(0)
+})

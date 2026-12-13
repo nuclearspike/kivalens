@@ -22,7 +22,7 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { dropdownOptionCounts } from '../lib/optionCounts'
@@ -1065,6 +1065,14 @@ export function LoanCriteriaPanel({
         />
       ))}
 
+      {resultsCap(loan.limit_results) !== null && (
+        <label data-aikl="crit-limit_results" className="kl-imported-cap">
+          {t('result_limit')}
+          <input type="number" className="form-control" min={1} step={1}
+            value={resultsCap(loan.limit_results) ?? ''}
+            onChange={e => onUpdate('loan', 'limit_results', e.target.valueAsNumber || undefined)} />
+        </label>
+      )}
       <LimitResultRow
         value={loan['limit_to'] as { enabled?: boolean; count?: number; limit_by?: string } | undefined}
         onChange={(val) => onUpdate('loan', 'limit_to', val)}
@@ -1157,6 +1165,7 @@ export function PartnerCriteriaPanel({
     [sliderMaxima],
   )
   const partnerOptions = usePartnerOptions()
+  const importedCountries = listEntries(partner.country_code)
 
   const partnerSelects: Array<{
     key: string; label: string; options: SelectOption[]; isMulti: boolean
@@ -1221,6 +1230,13 @@ export function PartnerCriteriaPanel({
 
       <UnavailableSection reason={unavailable} describedBy={noteId} onActivate={() => onRequestMfiOnly()}>
       {partnerSelects.filter((sel) => sel.key !== 'direct').map(renderSelect)}
+      {importedCountries.length > 0 && renderSelect({
+        key: 'country_code', label: 'partner_countries', isMulti: true, hasAan: true, canAll: true,
+        options: Array.from(new Map([
+          ...importedCountries.map(code => [code, code] as const),
+          ...(getKivaLoans()?.activePartners ?? []).flatMap(p => (p.countries ?? []).map(c => [c.iso_code, c.name] as const)),
+        ]), ([value, label]) => ({ value, label })),
+      })}
 
       {partnerSliders
         // The A+ secular/social sliders only filter once A+ data is merged; hide
@@ -1228,6 +1244,7 @@ export function PartnerCriteriaPanel({
         .filter(
           ([key]) =>
             !!getKivaLoans()?.atheistListProcessed ||
+            partner[key + '_min'] != null || partner[key + '_max'] != null ||
             (key !== 'secular_rating' && key !== 'social_rating'),
         )
         .map(([key, config]) => (

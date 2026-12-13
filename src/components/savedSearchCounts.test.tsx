@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import { SearchSwitcher } from './Criteria'
 import { SavedSearches } from './SavedSearches'
-import { useLoanStore } from '../stores'
+import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { getKivaLoans } from '../api/kiva'
 
 /**
@@ -84,6 +84,33 @@ describe('saved-search counts wait for the portfolio', () => {
     arrive()
     await waitFor(() => expect(countOf("Countries I Don't Have")).toBe('3'))
     expect(countOf('Balance Partner Risk')).toBe('3')
+  })
+
+  it('recounts both the list and the selected search when only the lender or saved criteria change', async () => {
+    const savedSearches = useCriteriaStore.getState().savedSearches
+    const lenderId = useUtilsStore.getState().lenderId
+    const mine = { loan: {}, partner: {}, portfolio: {} }
+    const loans = [{ id: 1 }, { id: 2 }, { id: 3 }]
+    kl.filter = ((c: typeof mine) => loans.slice(0, 'sector' in c.loan ? 2 :
+      useUtilsStore.getState().lenderId === 'first' ? 2 : 3)) as never
+    useCriteriaStore.setState({ savedSearches: { mine } })
+    useUtilsStore.setState({ lenderId: 'first' })
+    try {
+      render(<I18nProvider><MemoryRouter><SavedSearches /></MemoryRouter></I18nProvider>)
+      await waitFor(() => expect(countOf('mine')).toBe('2'))
+      fireEvent.click(screen.getByText('mine', { selector: 'span' }))
+      expect(screen.getByText('2 matching loans')).toBeInTheDocument()
+      act(() => useUtilsStore.setState({ lenderId: 'second' }))
+      await waitFor(() => expect(countOf('mine')).toBe('3'))
+      expect(screen.getByText('3 matching loans')).toBeInTheDocument()
+      act(() => useCriteriaStore.setState({ savedSearches: { mine: { ...mine, loan: { sector: 'Retail' } } } }))
+      await waitFor(() => expect(countOf('mine')).toBe('2'))
+      expect(screen.getByText('2 matching loans')).toBeInTheDocument()
+    } finally {
+      cleanup()
+      useCriteriaStore.setState({ savedSearches })
+      useUtilsStore.setState({ lenderId })
+    }
   })
 
   it('on the Saved tab, in the list and for the search chosen', async () => {

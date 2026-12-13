@@ -1,11 +1,13 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
+import { useMatchView, useResultSubset } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { Container, Col, Row, Alert } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
+import { LoanComparison } from './LoanComparison'
 import LoanListItem from './LoanListItem'
 import Loan from './Loan'
 import InfiniteList from './InfiniteList'
@@ -28,14 +30,16 @@ import SearchHome from './SearchHome'
 
 export function Search() {
   const { t, number, locale } = useI18n()
-  const filteredLoans = useLoanStore((s) => s.filteredLoans)
+  const allMatches = useLoanStore((s) => s.filteredLoans)
+  const criteria = useCriteriaStore((s) => s.lastKnown)
+  const subset = useResultSubset(criteria)
+  const filteredLoans = useMemo(() => subset ? allMatches.filter(loan => subset.ids.has(loan.id)) : allMatches, [allMatches, subset])
   const downloading = useLoanStore((s) => s.downloading)
   const secondaryStatus = useLoanStore((s) => s.secondaryStatus)
   const backgroundResyncState = useLoanStore((s) => s.backgroundResyncState)
   const loanCount = filteredLoans.length
   const totalFundraising = useLoanStore((s) => s.loanCount)
   const countGaps = useLoanStore((s) => s.countGaps)
-  const criteria = useCriteriaStore((s) => s.lastKnown)
   // The caps named as the search summary names them; null once the search has none,
   // so a count from the paint before a cap was removed is not said without its cause.
   const capsText = useMemo(() => resultCapsText(criteria, t), [criteria, t])
@@ -102,14 +106,30 @@ export function Search() {
       firstFilterRun.current = false
       if (filteredLoans.length === 0) return
     }
-    setNotification(`${filteredLoans.length} loans`)
+    setNotification(t(pluralCategory(locale, filteredLoans.length) === 'one' ? 'home_loans_one' : 'home_loans', { count: number(filteredLoans.length) }))
     const timer = setTimeout(() => setNotification(''), 5000)
     return () => clearTimeout(timer)
-  }, [filteredLoans])
+  }, [filteredLoans, t, locale, number])
 
   // Track whether we ever had results
   if (loanCount > 0 && !hasHadLoans) {
     setHasHadLoans(true)
+  }
+
+  function editCriterion(id: string) {
+    if (!showCriteria) toggleShowCriteria()
+    const [group, key] = id.split('.')
+    const field = key === 'include' || key === 'exclude' ? 'exclude_portfolio_loans' : key
+    useUtilsStore.getState().setAiCriteriaTab(group === 'loan' ? 'borrower' : group)
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>('.kl-search-criteria-col .tab-pane.active [data-aikl="crit-' + field + '"]')
+      if (!row) return
+      const disabled = row.closest<HTMLElement>('[inert]')?.parentElement
+      const target = disabled ?? row.querySelector<HTMLElement>('input:not([type="hidden"]):not(:disabled), [role="slider"], select')
+        ?? row.querySelector<HTMLElement>('button:not(:disabled)')
+      target?.focus({ preventScroll: true })
+      row.scrollIntoView?.({ block: 'center' })
+    })
   }
 
   const openBulkAdd = useCallback(() => setShowBulkAdd(true), [])
@@ -121,7 +141,7 @@ export function Search() {
 
   return (
     <Container fluid className="px-2">
-      {showBulkAdd ? <BulkAddModal onHide={() => setShowBulkAdd(false)} /> : null}
+      {showBulkAdd ? <BulkAddModal candidates={filteredLoans} onHide={() => setShowBulkAdd(false)} /> : null}
       {notification ? (
         <div className="notification-bar">
           <span className="notification-bar-message">{notification}</span>
@@ -141,6 +161,7 @@ export function Search() {
         <Col md={listCol} data-aikl="results" className="results-col">
           <FilteringProgress />
           <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={openBulkAdd} />
+          <LoanComparison />
           <LenderIdNotice className="d-none d-md-block" />
 
           {secondaryStatus ? (
@@ -155,6 +176,10 @@ export function Search() {
             </Alert>
           ) : null}
 
+          {subset && <div className="kl-subset" role="status">
+            <strong>{t(subset.group)} <span className="badge">{number(loanCount)}</span></strong>
+            <button type="button" className="kl-link-button" onClick={() => useMatchView.setState({ subset: null })}>{t('show_all')}</button>
+          </div>}
           {loanCount > 0 ? (
             <div className="loan-count-bar">
               {t('showing_shown_total_fundraising_loans', {
@@ -167,12 +192,13 @@ export function Search() {
             </div>
           ) : null}
 
-          {hasHadLoans && loanCount === 0 && !downloading ? <NoResultsHelp /> : null}
+          {!subset && (hasHadLoans || totalFundraising > 0) && loanCount === 0 && !downloading ? <NoResultsHelp /> : null}
 
           <LoadingLoansPanel />
           {/* No fixed height: the list flex-fills the column, which is capped to
               the viewport like its neighbours (see .results-col). */}
           <InfiniteList
+            key={subset?.group ?? "all"}
             className="loan_list_container"
             items={filteredLoans}
             itemHeight={82}
@@ -185,7 +211,7 @@ export function Search() {
           {selectedId ? (
             <Loan loanId={selectedId} />
           ) : (
-            <SearchHome />
+            <SearchHome onEdit={editCriterion} />
           )}
         </Col>
       </Row>

@@ -1,4 +1,5 @@
 @use 'variables' as *;
+@use 'decisions';
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 
@@ -2072,7 +2073,8 @@ textarea {
 // The dialog fits its content, and never outgrows the window: the body scrolls
 // while the header and the action bar stay put, so Send is always in reach
 // (definition screens.feedback invariants).
-.kl-support-dialog {
+.kl-support-dialog,
+.kl-decision {
   .modal-content {
     max-height: calc(100vh - 20px);
 

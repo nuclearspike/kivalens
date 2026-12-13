@@ -104,8 +104,8 @@ describe('Bulk Add', () => {
   }
 
   it('asks for a total and nothing per loan, and says each loan goes in at $25', () => {
-    const { container } = open([loan(1), loan(2)])
-    expect(container.querySelectorAll('input[type="range"]')).toHaveLength(1)
+    open([loan(1), loan(2)])
+    expect(screen.getAllByRole('slider')).toHaveLength(1)
     expect(screen.queryByText(/Max per loan/)).toBeNull()
     expect(screen.getByText(/adds each loan not already in your basket at \$25, up to the total below/)).toBeInTheDocument()
   })
@@ -133,8 +133,8 @@ describe('Bulk Add', () => {
   })
 
   it('stops at the total chosen', () => {
-    const { container } = open([1, 2, 3, 4, 5].map((id) => loan(id)))
-    fireEvent.change(container.querySelector('input[type="range"]')!, { target: { value: '50' } })
+    open([1, 2, 3, 4, 5].map((id) => loan(id)))
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add a bunch!' }))
     expect(useLoanStore.getState().basket.map((b) => b.loan_id)).toEqual([1, 2])
   })

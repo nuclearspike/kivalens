@@ -4,6 +4,7 @@ import { Button, Dropdown } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { balancesWhenLoaded, countSavedSearch, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
+import { useMatchView } from '../lib/savedMatches'
 import { SearchInForceTag } from './SearchInForce'
 import { showPrompt, showConfirm } from '../lib/dialog'
 import { getKivaLoans } from '../api/kiva'
@@ -81,6 +82,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
 
   const handleLoad = useCallback(
     (name: string) => {
+      useMatchView.setState({ subset: null })
       loadSearch(name)
       refreshNames()
     },

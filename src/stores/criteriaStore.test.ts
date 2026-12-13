@@ -531,12 +531,11 @@ describe('no search keeps a balancer list: the filter reads the current lenderâ€
     localStorage.removeItem('kivalens-criteria')
   })
 
-  it('reach the Portfolio tab and the Saved tab for the lender they are: each reads again when the lender changes', () => {
+  it('reach the Portfolio tab for the current lender: it reads again when the lender changes', () => {
     const tabs = readFileSync(path.join(process.cwd(), 'src/components/CriteriaTabs.tsx'), 'utf8')
     expect(tabs).toMatch(/const effectDeps = \[[^\]]*\blenderId\b[^\]]*\] as const/)
-    const saved = readFileSync(path.join(process.cwd(), 'src/components/SavedSearches.tsx'), 'utf8')
-    expect(saved).toMatch(/return countSavedSearch\(kl, crit\)\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\bsavedSearches\b[^\]]*\]\)/)
-    expect(saved).toMatch(/return counts\n {2}\}, \[[^\]]*\blenderId\b[^\]]*\]\)/)
+    // savedSearchCounts.test.tsx exercises the Saved tab across a lender switch
+    // and a change to the selected saved search through the rendered controls.
   })
 })
 

@@ -1,0 +1,247 @@
+// Search and basket controls share the runtime theme and the app's modal.
+.kl-choice-row {
+  position: relative;
+
+  .loan_list_item {
+    padding-right: 34px;
+  }
+
+  .kl-choice-toggle {
+    position: absolute;
+    z-index: 13;
+    top: 0;
+    right: 0;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 38px;
+    cursor: pointer;
+
+    input {
+      width: 17px;
+      height: 17px;
+      margin: 0;
+      cursor: inherit;
+      accent-color: var(--kl-green);
+    }
+  }
+}
+
+.kl-compare-bar,
+.kl-subset,
+.kl-summary-action,
+.kl-nearest > button,
+.kl-imported-cap,
+.kl-replacements > div {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.kl-compare-bar,
+.kl-subset {
+  padding: 5px;
+  flex-wrap: wrap;
+  background: var(--kl-green-light);
+  .btn { flex: 1 0 auto; }
+  .btn b, strong span { margin-inline-start: 5px; }
+}
+
+.kl-plan-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+
+  label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px;
+    margin: 0;
+    border-radius: 5px;
+    border: 1px solid var(--kl-border-strong);
+    background: var(--kl-surface-raised);
+    color: var(--kl-green-text);
+    font: inherit;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    text-align: center;
+    &:hover { background: var(--kl-fill-hover); }
+    &:disabled { color: var(--kl-text-muted); cursor: default; background: var(--kl-bg-subtle); }
+  }
+
+  b { font-size: 1.2em; font-variant-numeric: tabular-nums; }
+  small { color: var(--kl-text-muted); grid-column: 1 / -1; }
+}
+
+.kl-plan-options {
+  label:has(:checked) { background: var(--kl-green-light); border-color: var(--kl-green-text); }
+  label span { font-weight: 600; }
+  label small { flex-basis: 100%; }
+  input { margin: 0; accent-color: var(--kl-green); }
+}
+
+.kl-find-search {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 8px;
+  .form-control { height: auto; min-width: 0; }
+}
+.kl-saved-matches {
+  .kl-decision-table {
+    th:first-child { min-width: 8rem; }
+    td, thead th:not(:first-child) { text-align: end; }
+    td button { padding: 4px 8px; font-weight: 600; background: var(--kl-green-light); border-radius: 4px; }
+    thead button:disabled { color: var(--kl-text); text-decoration: none; cursor: default; }
+  }
+}
+
+.kl-home-row-name .kl-link-button { margin-inline-start: 5px; }
+
+.kl-summary-action {
+  min-height: 30px;
+  .kl-link-button { text-align: start; overflow-wrap: anywhere; }
+  .kl-drop-filter {
+    background: transparent;
+    color: var(--kl-text);
+    border: 0;
+    padding: 3px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    &:hover { background: var(--kl-fill-hover); }
+  }
+}
+
+.kl-delta, .kl-nearest b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--kl-green-text);
+  background: var(--kl-green-light);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
+.kl-nearest {
+  margin: 10px 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--kl-border);
+  button { width: 100%; align-items: center; text-align: start; padding-block: 4px; flex-wrap: wrap; }
+}
+
+.kl-imported-cap {
+  align-items: center;
+  input { width: 40%; }
+}
+
+.kl-search-criteria-col [data-aikl^="crit-"]:focus-within {
+  outline: 2px solid var(--kl-focus-ring);
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+
+.kl-decision {
+  .modal-content { min-width: 0; }
+  .modal-header, .modal-footer { flex-shrink: 0; gap: 10px; overflow-wrap: anywhere; }
+  .modal-body { overscroll-behavior: contain; }
+  .modal-title { font-size: 1.3em; }
+  .modal-header .btn-close { flex-shrink: 0; }
+  .kl-plan-budget, .form-range { display: block; width: 100%; }
+  .form-range { accent-color: var(--kl-green); margin: 10px 0; }
+  .kl-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 5px 20px;
+    padding: 10px;
+    margin-bottom: 10px;
+    border-radius: 5px;
+    background: var(--kl-bg-subtle);
+    span { display: flex; justify-content: space-between; gap: 5px; }
+    b { font-variant-numeric: tabular-nums; }
+  }
+}
+
+.kl-decision-scroll {
+  overflow: auto;
+  max-height: 55vh;
+  overscroll-behavior-inline: contain;
+}
+
+.kl-decision-table {
+  width: 100%;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+  border-collapse: separate;
+  border-spacing: 0;
+  th, td {
+    padding: 7px;
+    border-bottom: 1px solid var(--kl-line);
+    text-align: start;
+    background: var(--kl-surface-raised);
+    min-width: 6rem;
+    overflow-wrap: anywhere;
+  }
+  th:last-child, td:last-child { text-align: end; }
+  thead th { top: 0; position: sticky; z-index: 2; background: var(--kl-bg-subtle); }
+}
+
+.kl-compare-table {
+  th, td, th:last-child, td:last-child { text-align: center; min-width: 10rem; }
+  .kl-different > * { background: var(--kl-green-light); }
+  .kl-different > th { box-shadow: inset 3px 0 var(--kl-green); }
+  th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 7rem;
+    max-width: 11rem;
+    text-align: start;
+  }
+  thead th:first-child { z-index: 3; }
+  .KivaImage { display: block; margin-inline: auto; }
+}
+
+.kl-plan-warning {
+  color: var(--kl-danger-text);
+  border-inline-start: 3px solid currentColor;
+  margin: 6px 0;
+  padding-inline-start: 8px;
+}
+
+.kl-alternative {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--kl-line);
+  padding: 12px 0;
+  > div:not(.KivaImage) { flex: 1; overflow-wrap: anywhere; }
+}
+
+.kl-replacements {
+  padding: 8px;
+  background: var(--kl-green-light);
+  margin-bottom: 8px;
+  max-height: 35vh;
+  overflow: auto;
+  > div { align-items: center; flex-wrap: wrap; padding-block: 4px; }
+  strong { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 575px) {
+  .kl-plan-options { grid-template-columns: 1fr; grid-auto-rows: 1fr; }
+  .kl-decision .modal-body { padding: 12px; }
+  .kl-alternative { flex-wrap: wrap; }
+  .kl-alternative .btn { width: 100%; }
+  .kl-nearest b { white-space: normal; }
+}

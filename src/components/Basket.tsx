@@ -36,6 +36,7 @@ import {
 import { useActiveExposure } from '../lib/useActiveExposure'
 import { useMountedRef } from '../lib/useMountedRef'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
+import { ReplacementOffers } from './ReplacementOffers'
 import { basketNoticeText } from '../lib/basketNotice'
 import { kivaHandoff, minutesAtKiva, KIVA_LEND_AMOUNT, KIVA_SIGNED_OUT_LIMIT } from '../lib/kivaCheckout'
 
@@ -802,6 +803,7 @@ export default function Basket() {
 
       {/* Center column: summary + checkout */}
       <div className="col-md-3 px-3">
+        <ReplacementOffers />
         {basketNotice && (
           <div
             className="alert alert-warning d-flex justify-content-between align-items-start mt-2"

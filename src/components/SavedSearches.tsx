@@ -1,11 +1,12 @@
+import { MatchCounts } from './MatchCounts'
+import { showMatches, useSavedMatches } from '../lib/savedMatches'
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Container, Col, Row, Button, ButtonGroup, ListGroup, Card, Modal, Alert, Form } from '../ui'
-import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
+import { useCriteriaStore, useUtilsStore } from '../stores'
 import { showAlert, showConfirm, showPrompt } from '../lib/dialog'
-import { getKivaLoans } from '../api/kiva'
 import type { Criteria } from '../types'
-import { balancesWhenLoaded, countSavedSearch, type SavedSearch } from '../stores/criteriaStore'
+import { balancesWhenLoaded, type SavedSearch } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { showLenderIDModal } from '../lib/showLenderIdModal'
 import { useI18n } from '../i18n'
@@ -146,15 +147,14 @@ export function SavedSearches() {
   const { t, tx, data, number, locale } = useI18n()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const getSavedSearchNames = useCriteriaStore((s) => s.getSavedSearchNames)
   const getSavedSearch = useCriteriaStore((s) => s.getSavedSearch)
   const renameSearch = useCriteriaStore((s) => s.renameSearch)
   const deleteSearch = useCriteriaStore((s) => s.deleteSearch)
-  const loadSearch = useCriteriaStore((s) => s.loadSearch)
+  const matches = useSavedMatches()
   const importSearches = useCriteriaStore((s) => s.importSearches)
   const savedSearches = useCriteriaStore((s) => s.savedSearches)
 
-  const [searches, setSearches] = useState<string[]>(() => getSavedSearchNames())
+  const searches = useMemo(() => Object.keys(savedSearches), [savedSearches])
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameTo, setRenameTo] = useState('')
@@ -170,20 +170,15 @@ export function SavedSearches() {
   // The last import's outcome, said under the import buttons; a search not kept stays said until dismissed.
   const [importReport, setImportReport] = useState<ImportReport | null>(null)
 
-  const refreshList = useCallback(() => {
-    setSearches(getSavedSearchNames())
-  }, [getSavedSearchNames])
-
   /** Saves the searches and says what each came to, as the store reports it. */
   const addSearches = useCallback((incoming: Record<string, SavedSearch>): ImportReport => {
     const stored = importSearches(incoming)
     const report: ImportReport = stored.unsaved.length
       ? { ...stored, retry: Object.fromEntries(stored.unsaved.map((name) => [name, incoming[name]])) }
       : stored
-    refreshList()
     setImportReport(report)
     return report
-  }, [importSearches, refreshList])
+  }, [importSearches])
 
   // Try again stores exactly the searches the browser would not store; once all are kept, a paste
   // that waited for them is done.
@@ -200,45 +195,16 @@ export function SavedSearches() {
     return () => clearTimeout(timer)
   }, [importReport])
 
-  // Refresh when savedSearches changes in the store
-  useEffect(() => {
-    refreshList()
-  }, [savedSearches, refreshList])
-
-  const loanCount = useLoanStore((s) => s.loanCount)
-  const balancerDataVersion = useLoanStore((s) => s.balancerDataVersion)
   const lenderId = useUtilsStore((s) => s.lenderId)
 
   const selectedCrit = selected ? getSavedSearch(selected) : undefined
   // The search as it runs, in the criteria panel's own words, under the tab each belongs to
   // (describeCriteria, as History says it). Worked out on each render, so a balancer's count
-  // appears when the lender's portfolio arrives (balancerDataVersion re-renders the page).
+  // appears when the lender's portfolio arrives (useSavedMatches follows the portfolio).
   const summaryLines = selectedCrit ? describeCriteria(selectedCrit as Criteria, kivaDescribeDeps(t, data, number)) : []
   const checkedNames = useMemo(() => searches.filter((n) => checked[n]), [searches, checked])
 
-  // Undefined while the search waits for part of the lender's portfolio (countSavedSearch);
-  // balancerDataVersion counts it again when that arrives.
-  const matchingCount = useMemo(() => {
-    if (!selected) return 0
-    const kl = getKivaLoans()
-    if (!kl?.isReady()) return 0
-    const crit = getSavedSearch(selected)
-    if (!crit) return 0
-    return countSavedSearch(kl, crit)
-  }, [selected, getSavedSearch, loanCount, balancerDataVersion, lenderId, savedSearches])
-
-  const searchCounts = useMemo(() => {
-    const kl = getKivaLoans()
-    if (!kl?.isReady()) return {} as Record<string, number | undefined>
-    const counts: Record<string, number | undefined> = {}
-    for (const name of searches) {
-      const crit = savedSearches[name]
-      if (crit) {
-        counts[name] = countSavedSearch(kl, crit)
-      }
-    }
-    return counts
-  }, [searches, savedSearches, loanCount, balancerDataVersion, lenderId])
+  const matchingCount = selected ? matches?.get(selected)?.total : undefined
 
   // A shared link (?import=) carries other lenders' searches. It asks first,
   // names what it would add, and is taken out of the address either way, so a
@@ -302,10 +268,10 @@ export function SavedSearches() {
 
   const handleShowLoans = useCallback(
     (name: string) => {
-      loadSearch(name)
+      showMatches(name)
       navigate('/search')
     },
-    [loadSearch, navigate],
+    [navigate],
   )
 
   const handleDelete = useCallback(
@@ -318,10 +284,9 @@ export function SavedSearches() {
       if (ok) {
         deleteSearch(name)
         if (selected === name) setSelected(null)
-        refreshList()
       }
     },
-    [deleteSearch, selected, refreshList, t],
+    [deleteSearch, selected, t],
   )
 
   const handleStartRename = useCallback(() => {
@@ -347,8 +312,7 @@ export function SavedSearches() {
     setChecked(newChecked)
     setSelected(newName)
     setRenaming(false)
-    refreshList()
-  }, [selected, renameTo, renameSearch, checked, refreshList])
+  }, [selected, renameTo, renameSearch, checked])
 
   const handleToggleCheck = useCallback((name: string, e: React.MouseEvent) => {
     e.stopPropagation()
@@ -565,9 +529,7 @@ export function SavedSearches() {
                     onClick={(e) => handleToggleCheck(name, e)}
                     style={{ marginRight: 6 }}
                   />
-                  {name in searchCounts ? (
-                    <span className="saved-search-count">{searchCounts[name] ?? '…'}</span>
-                  ) : null}
+                  <span className="saved-search-count">{matches?.get(name)?.total ?? '…'}</span>
                   {/* The whole name, wrapping: a cut-off name hides which search it is (Paul, 2026-09-28). */}
                   <span className="kl-saved-search-name" style={{ flex: 1, minWidth: 0 }}>
                      {t(name)}
@@ -637,9 +599,11 @@ export function SavedSearches() {
                 )}
               </h3>
 
+              <button type="button" className="kl-link-button" onClick={() => setSelected(null)}>{t('home_new_title')}</button>
               <div style={{ marginBottom: 16 }}>
                 <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--kl-green-text)' }}>
-                  {t('count_matching_loans', { count: matchingCount === undefined ? '…' : number(matchingCount) })}
+                  {matchingCount === 1 ? t('home_loans_one', { count: number(matchingCount) })
+                    : t('count_matching_loans', { count: matchingCount === undefined ? '…' : number(matchingCount) })}
                 </span>
               </div>
 
@@ -677,6 +641,8 @@ export function SavedSearches() {
                 </Card>
               )}
             </div>
+          ) : searches.length ? (
+            <MatchCounts names={searches} matches={matches} onSelect={handleSelect} />
           ) : (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--kl-text-muted)' }}>
               <h3>{t('select_saved_search')}</h3>

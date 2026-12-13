@@ -4,17 +4,18 @@ import { Button } from '../ui'
 import { useI18n } from '../i18n'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
-import { DEFAULT_SAVED_SEARCH_NAMES, asLoaded, balancesWhenLoaded, countSavedSearch, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
+import { DEFAULT_SAVED_SEARCH_NAMES, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
 import { useCriteriaHistory } from '../stores/criteriaHistoryStore'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import type { Criteria, KivaLoan } from '../types'
 import { clearLinkArrival, sameSearch, useLinkArrival } from '../lib/arrival'
+import { postedAt, showMatches, useSavedMatches, useMatchView } from '../lib/savedMatches'
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
-import { criteriaDetails, describeCriteria, labelOf, lineText, partnerLinesNotApplied, valueOf, type DescribeDeps } from '../lib/describeCriteria'
-import { CriteriaSummary } from './CriteriaSummary'
+import { criteriaDetails, describeCriteria, labelOf, partnerLinesNotApplied, valueOf, type DescribeDeps } from '../lib/describeCriteria'
+import { SearchActions } from './SearchActions'
 import { removalSuggestions, type RemovalSuggestion } from '../lib/removalSuggestions'
 import { buildBasketMix, concentrationWarnings, sanitizeLimits } from '../lib/basketMix'
 import { lsj } from '../lib/localStorage'
@@ -53,22 +54,10 @@ const KEEP_ROOM = { visibility: 'hidden' } as const
 const DAY_MS = 86_400_000
 
 interface HomeCounts {
-  /** Loans each named search finds now. */
-  /** Undefined while a search waits for part of the lender's portfolio (countSavedSearch). */
-  searches: Record<string, number | undefined>
-  /** Loans posted since the last visit: all of them, those this search finds, and per saved search. */
   newTotal: number
   newMatch: number
-  newBySearch: Record<string, number>
   /** For a handful of results: the filters whose removal would find more. */
   widen: RemovalSuggestion[]
-}
-
-const postedAt = (loan: KivaLoan): number => {
-  const d = (loan as { kl_posted_date?: Date }).kl_posted_date
-  if (d instanceof Date) return d.getTime()
-  const parsed = Date.parse(String((loan as { posted_date?: string }).posted_date ?? ''))
-  return Number.isNaN(parsed) ? 0 : parsed
 }
 
 function idle(fn: () => void): () => void {
@@ -90,7 +79,7 @@ function Card({ title, tone, children }: { title: ReactNode; tone?: 'attention';
   )
 }
 
-export default function SearchHome() {
+export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void } = {}) {
   const i18n = useI18n()
   const { t, tx, number, currency, relativeTime, locale, data } = i18n
   const navigate = useNavigate()
@@ -109,6 +98,8 @@ export default function SearchHome() {
   const aiWidgetDisabled = useUtilsStore((s) => s.aiWidgetDisabled)
   const history = useCriteriaHistory((s) => s.history)
   const link = useLinkArrival()
+  const matches = useSavedMatches()
+  const subset = useMatchView(s => s.subset)
   const visit = useMemo(() => currentVisit(), [])
   const [now] = useState(() => Date.now())
 
@@ -149,7 +140,7 @@ export default function SearchHome() {
       } catch (e) {
         // Placeholders never hang on "Counting…": the numbers are left out, and the
         // error still reaches the collector as an uncaught one (src/lib/rum/errors.ts).
-        setCounts({ searches: {}, newTotal: 0, newMatch: 0, newBySearch: {}, widen: [] })
+        setCounts({ newTotal: 0, newMatch: 0, widen: [] })
         setTimeout(() => {
           throw e
         })
@@ -158,38 +149,17 @@ export default function SearchHome() {
     function countNow() {
       const kl = getKivaLoans()
       if (!kl?.isReady()) return
-      const names = new Set<string>(ownSaved)
-      if (has('first_visit')) STARTING_POINTS.forEach((n) => names.add(n))
-      if (has('lender')) PORTFOLIO_POINTS.forEach((n) => names.add(n))
-      const searches: Record<string, number | undefined> = {}
-      for (const name of names) {
-        const crit = savedSearches[name]
-        if (crit) searches[name] = countSavedSearch(kl, crit as Criteria)
-      }
       const prev = visit.previousEnd
-      const newBySearch: Record<string, number> = {}
       let newTotal = 0
       let newMatch = 0
       if (prev !== null && has('new_since')) {
         newTotal = allLoans.filter((l) => postedAt(l as KivaLoan) > prev).length
         newMatch = filteredLoans.filter((l) => postedAt(l as KivaLoan) > prev).length
-        for (const name of ownSaved) {
-          const crit = savedSearches[name]
-          // While the search waits for part of the lender's portfolio its total shows "…", and the
-          // loans it finds are not yet its loans: it says nothing new until they are.
-          if (!crit || searches[name] === undefined) continue
-          try {
-            const found = kl.filter(asLoaded(crit as Criteria), false) as KivaLoan[]
-            newBySearch[name] = found.filter((l) => postedAt(l) > prev).length
-          } catch {
-            newBySearch[name] = 0
-          }
-        }
       }
       const widen = has('few_results')
         ? removalSuggestions(lastKnown, lenderId, kl).filter((s) => s.count > filteredLoans.length).slice(0, 3)
         : []
-      setCounts({ searches, newTotal, newMatch, newBySearch, widen })
+      setCounts({ newTotal, newMatch, widen })
     }
     // `has` reads `stages`, which stagesKey stands for.
   }, [loansReady, allLoans, filteredLoans, savedSearches, lastKnown, lenderId, visit.previousEnd, stagesKey, balancerDataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,7 +170,7 @@ export default function SearchHome() {
   const act = (stage: StageId) => noteEvent(`home:${stage}`)
   const openSearch = (stage: StageId, name: string) => {
     act(stage)
-    useCriteriaStore.getState().loadSearch(name)
+    showMatches(name)
   }
   // A built-in starting point that finds nothing right now stays where it is (rows
   // never jump as counts arrive), its Open disabled with the reason on hover. A
@@ -210,7 +180,7 @@ export default function SearchHome() {
   // its room, so choosing a search moves no count, and every row's count lines up.
   const searchRow = (stage: StageId, name: string, count: number | undefined, opts: { extra?: ReactNode; builtIn?: boolean } = {}) => {
     const empty = !!opts.builtIn && count === 0
-    const inForce = isSearchInForce(savedSearches[name], lastKnown)
+    const inForce = !subset && isSearchInForce(savedSearches[name], lastKnown)
     return (
       <li key={name} className="kl-home-row" aria-current={inForce ? 'true' : undefined}>
         <span className="kl-home-row-name" title={t(name)}>
@@ -239,8 +209,20 @@ export default function SearchHome() {
     )
   }
   const newTag = (name: string) => {
-    const k = counts?.newBySearch[name] ?? 0
-    return k > 0 ? <span className="kl-home-new"> {t(one(k) ? 'home_new_in_search_one' : 'home_new_in_search', { count: number(k) })}</span> : null
+    const groups = matches?.get(name)
+    if (!groups?.new_posts) return null
+    const k = groups.new_posts.length
+    const qualified = groups.newly_qualified
+    return <>
+      {k > 0 && <button type="button" className="kl-link-button kl-home-new" title={t('new_posts_hint')}
+        aria-label={t('new_posts') + ' ' + number(k)} onClick={() => showMatches(name, 'new_posts', groups.new_posts!)}>
+        {' '}{t(one(k) ? 'home_new_in_search_one' : 'home_new_in_search', { count: number(k) })}
+      </button>}
+      {!!qualified?.length && <button type="button" className="kl-link-button" title={t('newly_qualified_hint')}
+        onClick={() => showMatches(name, 'newly_qualified', qualified)}>
+        {t('newly_qualified')} <b>{number(qualified.length)}</b>
+      </button>}
+    </>
   }
 
   // --- the basket, read without changing it (the basket page tidies it) ---
@@ -294,20 +276,7 @@ export default function SearchHome() {
       ) : startedFrom ? (
         <p>{t('home_search_from_saved', { name: t(startedFrom) })}</p>
       ) : null}
-      {/* The lines need no label: they are the search's criteria. An empty search reads as the Saved tab says it. */}
-      {lines.length > 0 ? <CriteriaSummary lines={lines} level={4} /> : <p>{t('no_specific_criteria_set_matches')}</p>}
-      {/* A changed sort is one of the lines above; the default one is said here, since it orders what shows. */}
-      {lines.some((l) => l.id === 'loan.sort') ? null : <p className="kl-home-note">{t('home_search_default_sort')}</p>}
-      {notApplied.length > 0 ? (
-        <div className="kl-home-not-applied">
-          <p className="kl-home-note">{t('home_search_partner_not_applied')}</p>
-          <ul className="kl-criteria-summary-lines">
-            {notApplied.map((l) => (
-              <li key={l.id}>{lineText(l)}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <SearchActions lines={lines} kept={notApplied} deps={deps} edit={onEdit} />
     </Card>,
   ]
   for (const stage of stages) {
@@ -467,8 +436,8 @@ export default function SearchHome() {
     } else if (stage === 'saved') {
       cards.push(
         <Card key={stage} title={t('home_saved_title')}>
-          <ul className="kl-home-list">{ownSaved.slice(0, SAVED_SHOWN).map((name) => searchRow(stage, name, counts?.searches[name], { extra: <>{newTag(name)}{!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}</> }))}</ul>
-          {ownSaved.length > SAVED_SHOWN ? (
+          <ul className="kl-home-list">{ownSaved.slice(0, SAVED_SHOWN).map((name) => searchRow(stage, name, matches?.get(name)?.total, { extra: <>{newTag(name)}{!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}</> }))}</ul>
+          {ownSaved.length > 0 ? (
             <p className="kl-home-note">
               <Link to="/saved" onClick={() => act(stage)}>{t('home_saved_all', { count: number(ownSaved.length) })}</Link>
             </p>
@@ -489,7 +458,7 @@ export default function SearchHome() {
           </p>
           <p className="kl-home-note">{t('home_lender_suggest')}</p>
           <ul className="kl-home-list">
-            {PORTFOLIO_POINTS.filter((name) => savedSearches[name]).map((name) => searchRow(stage, name, counts?.searches[name], { builtIn: true }))}
+            {PORTFOLIO_POINTS.filter((name) => savedSearches[name]).map((name) => searchRow(stage, name, matches?.get(name)?.total, { builtIn: true }))}
           </ul>
           <p className="kl-home-note">
             <Link to="/stats" onClick={() => act(stage)}>{t('home_lender_stats_link')}</Link>
@@ -514,7 +483,7 @@ export default function SearchHome() {
         cards.push(
           <Card key={`${stage}-points`} title={t('home_start_title')}>
             <p className="kl-home-note">{t('home_start_body')}</p>
-            <ul className="kl-home-list">{points.map((name) => searchRow(stage, name, counts?.searches[name], { builtIn: true }))}</ul>
+            <ul className="kl-home-list">{points.map((name) => searchRow(stage, name, matches?.get(name)?.total, { builtIn: true }))}</ul>
           </Card>,
         )
       }
