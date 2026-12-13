@@ -93,7 +93,7 @@ export const ALL_BY_DEFAULT_LISTS = ['themes', 'tags', 'social_performance']
 
 /** How a list with no `_all_any_none` of its own combines its values. */
 export function listModeDefault(field) {
-  return ALL_BY_DEFAULT_LISTS.includes(field) ? 'all' : 'any'
+  return LOAN_TEXT_FIELDS.includes(field) || ALL_BY_DEFAULT_LISTS.includes(field) ? 'all' : 'any'
 }
 
 /**

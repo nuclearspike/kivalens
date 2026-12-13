@@ -1025,7 +1025,7 @@ export function LoanCriteriaPanel({
         label={t('use_description')}
         value={textOf(loan['use'])}
         onChange={(val) => onUpdate('loan', 'use', val)}
-        mode={String(loan.use_all_any_none ?? '')}
+        mode={valueText(loan.use_all_any_none)}
         onModeChange={(mode) => onUpdate('loan', 'use_all_any_none', mode === 'all' ? undefined : mode)}
         countModes={(draft) => countAanModes('loan', 'use', true, draft)}
         placeholder={locale !== 'en' ? t('search_english') : undefined}
@@ -1036,7 +1036,7 @@ export function LoanCriteriaPanel({
         label={t('name')}
         value={textOf(loan['name'])}
         onChange={(val) => onUpdate('loan', 'name', val)}
-        mode={String(loan.name_all_any_none ?? '')}
+        mode={valueText(loan.name_all_any_none)}
         onModeChange={(mode) => onUpdate('loan', 'name_all_any_none', mode === 'all' ? undefined : mode)}
         countModes={(draft) => countAanModes('loan', 'name', true, draft)}
         hint={t('separate_search_terms')}

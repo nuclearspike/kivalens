@@ -212,7 +212,7 @@ export class CritTester {
   }
 
   addWordPrefixTester(crit, selector, mode) {
-    const terms = loanSearchTerms(crit).map((term) => term.toUpperCase())
+    const terms = searchTerms(crit).map((term) => term.toUpperCase())
     if (terms.length === 0) return
 
     this.testers.push((e) => {
