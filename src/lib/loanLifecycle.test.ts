@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createState, handleApi, prepareData, rehydrateWarmCache, snapshotOf, startRefresh } from '../../server/klCore.mjs'
+import { createState, handleApi, handleRss, prepareData, processLoan, rehydrateWarmCache, snapshotOf, startRefresh } from '../../server/klCore.mjs'
 import { observeFundedLoans, recentlyFunded, RECENTLY_FUNDED_TTL_MS } from '../../server/loanLifecycle.mjs'
 import { buildSystemPrompt, execTool } from '../../server/aiChat.mjs'
 import { pageMeta, shellLookup } from '../../server/pageMeta.mjs'
 import { configureRuntime, resetRuntime } from '../../server/runtime.mjs'
-import { recorded } from '../test/upstream'
+import { recorded, recordedResponse } from '../test/upstream'
 
 async function graph(state: ReturnType<typeof createState>, ids: number[], refresh = false): Promise<any> {
   const response = await handleApi(state, new Request('http://www.kivalens.org/graphql', {
@@ -112,37 +112,37 @@ describe('selected loan lifecycle', () => {
   })
 })
 
+const listing = recorded('kiva-search-page.json').loans!
+const details = recorded('kiva-loan-details.json').loans!
+// Kiva labels its JSON text/html.
+const kivaJson = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'text/html; charset=utf-8' } })
+const detailIds = (url: string) => /\/v1\/loans\/([\d,]+)\.json/.exec(url)?.[1].split(',').map(Number)
+
+/** A server that published Kiva's recorded loans, and the snapshot it saved for the next start. */
+async function publishedSnapshot() {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    const url = String(input)
+    if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+    const wanted = detailIds(url)
+    if (wanted) return kivaJson({ loans: details.filter((loan) => wanted.includes(loan.id)) })
+    if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+    if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+    if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+    throw new Error(`unexpected request: ${url}`)
+  }))
+  const live = createState()
+  await prepareData(live, () => {})
+  clearTimeout(live.snapshotTimer)
+  expect(live.allLoans.map((loan: { id: number }) => loan.id).sort()).toEqual(details.map((loan) => loan.id).sort())
+  return { live, snapshot: snapshotOf(live)! }
+}
+
 // After a restart the server answers from its warm-start snapshot until its first refresh publishes
 // (about four minutes in production). Until the snapshot's pages are expanded or the refresh stages
 // its own loans, state.allLoans holds each loan's story and schedule alone; the expanded pages carry
 // the snapshot's status and figures, which this process never checked. Neither may be passed off as
 // a checked status.
 describe('a loan asked about right after a restart', () => {
-  const listing = recorded('kiva-search-page.json').loans!
-  const details = recorded('kiva-loan-details.json').loans!
-  // Kiva labels its JSON text/html.
-  const kivaJson = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'text/html; charset=utf-8' } })
-  const detailIds = (url: string) => /\/v1\/loans\/([\d,]+)\.json/.exec(url)?.[1].split(',').map(Number)
-
-  /** A server that published Kiva's recorded loans, and the snapshot it saved for the next start. */
-  async function publishedSnapshot() {
-    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-      const url = String(input)
-      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
-      const wanted = detailIds(url)
-      if (wanted) return kivaJson({ loans: details.filter((loan) => wanted.includes(loan.id)) })
-      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
-      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
-      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
-      throw new Error(`unexpected request: ${url}`)
-    }))
-    const live = createState()
-    await prepareData(live, () => {})
-    clearTimeout(live.snapshotTimer)
-    expect(live.allLoans.map((loan: { id: number }) => loan.id).sort()).toEqual(details.map((loan) => loan.id).sort())
-    return { live, snapshot: snapshotOf(live)! }
-  }
-
   /** The restarted server: warm from the snapshot, its own refresh still downloading. */
   /** Kiva's answer for these ids, as recorded unless a test says what changed since. */
   type Answer = (wanted: number[]) => Response | Promise<Response>
@@ -375,6 +375,17 @@ describe('three-hour ID/timestamp-only funding record', () => {
     expect(state.recentlyFunded).toEqual([{ id: 1, fundedAt: records[0].funded_date }])
   })
 
+  it('forgets the ask behind an entry when the entry expires', () => {
+    const state = createState()
+    const now = Date.parse('2026-09-05T08:00:00Z')
+    observeFundedLoans(state, [{ id: 1, status: 'funded', funded_date: new Date(now - 60_000).toISOString() }], now, 5)
+    expect([...state.recentlyFundedAsks]).toEqual([[1, 5]])
+    expect(state.recentlyFunded).toEqual([{ id: 1, fundedAt: new Date(now - 60_000).toISOString() }])
+    recentlyFunded(state, now + RECENTLY_FUNDED_TTL_MS)
+    expect(state.recentlyFunded).toEqual([])
+    expect(state.recentlyFundedAsks.size).toBe(0)
+  })
+
   it('serves a detached pruned array over the shared endpoint with no HTTP cache', async () => {
     const state = createState()
     state.recentlyFunded = [{ id: 1, fundedAt: new Date().toISOString() }, { id: 2, fundedAt: '2000-01-01' }]
@@ -385,5 +396,1213 @@ describe('three-hour ID/timestamp-only funding record', () => {
     const detached = recentlyFunded(state)
     detached[0].id = 99
     expect(state.recentlyFunded[0].id).toBe(1)
+  })
+})
+
+// The catalog holds a loan as fundraising until the next refresh publishes. A lookup that finds it
+// closed in the meantime is the newer word, and every later answer keeps to it: /graphql asks Kiva
+// again (as it will once the refresh drops the loan) and Ask KivaLens and RSS neither offer nor add it.
+describe('a catalog loan a lookup found closed', () => {
+  // Kiva's answers, as recorded: a loan funded on 2026-11-01 (outside the three-hour funding record)
+  // with its earlier answer from while it raised money, and a loan Kiva reports expired.
+  const closedRecording = recorded('kiva-loan-details-closed.json')
+  const [fundedLater, expiredLater] = closedRecording.loans!
+  const [fundedBefore] = closedRecording.earlier!
+  type Live = ReturnType<typeof createState>
+  const otherLoan = (live: Live) => live.allLoans.find((l: { id: number }) => ![fundedLater.id, expiredLater.id].includes(l.id))
+  const closedAnswers = {
+    funded: { id: () => fundedLater.id, answer: () => kivaJson({ loans: [fundedLater] }) },
+    expired: { id: () => expiredLater.id, answer: () => kivaJson({ loans: [expiredLater] }) },
+    // Kiva's answer for a loan id it does not have: a 404, which a one-loan lookup reads as unavailable.
+    unavailable: { id: (live: Live) => otherLoan(live).id, answer: () => recordedResponse('kiva-loan-unknown-id.json') },
+  }
+  type Closed = keyof typeof closedAnswers
+  const kinds = Object.keys(closedAnswers) as Closed[]
+
+  /**
+   * The published catalog with the two closed loans as a refresh held them while they raised money:
+   * the funded one as Kiva recorded it then, the expired one rebuilt from its later answer.
+   */
+  async function catalog() {
+    const { live } = await publishedSnapshot()
+    expect(fundedBefore).toMatchObject({ id: fundedLater.id, status: 'fundraising' })
+    expect(fundedLater.status).toBe('funded')
+    expect(expiredLater.status).toBe('expired')
+    live.allLoans = live.allLoans.filter((l: { id: number }) => ![fundedLater.id, expiredLater.id].includes(l.id))
+      .concat(processLoan(fundedBefore).loan, processLoan({ ...expiredLater, status: 'fundraising' }).loan)
+    return live
+  }
+
+  /** What every reader is told about the loan (knownClosed): its closed status, or null. */
+  const known = async (live: Live, id: number) => (await import('../../server/loanLifecycle.mjs')).knownClosed(live, id)
+  /** A refresh:false request while Kiva is down: unverified, never the catalog's fundraising. */
+  const askedWhileDown = async (live: Live, id: number) => {
+    kivaDown()
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+  }
+
+  /** Kiva answers every lookup with `answer`; the urls asked are returned. */
+  function kivaAnswers(answer: () => Response | Promise<Response>) {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => { asked.push(String(input)); return answer() }))
+    return asked
+  }
+  const kivaDown = () => kivaAnswers(() => { throw new TypeError('fetch failed') })
+  /** A Kiva answer held back until `release` is called. */
+  function heldBack(answer: () => Response) {
+    let release!: () => void
+    const ready = new Promise<void>((resolve) => (release = resolve))
+    return { answer: async () => { await ready; return answer() }, release }
+  }
+
+  /** A refresh:true lookup of a loan that Kiva reports closed, as a lender opening its page makes. */
+  async function lookUpClosed(live: Live, kind: Closed) {
+    const id = closedAnswers[kind].id(live)
+    kivaAnswers(closedAnswers[kind].answer)
+    const [first] = (await graph(live, [id], true)).data.loans
+    expect(first).toMatchObject({ id, status: kind, kl_status_source: 'kiva' })
+    return first
+  }
+
+  it.each(kinds)('answers %s, not the catalog’s fundraising, when asked again without refresh', async (kind) => {
+    const live = await catalog()
+    const id = closedAnswers[kind].id(live)
+    const [before] = (await graph(live, [id])).data.loans
+    expect(before).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    await lookUpClosed(live, kind)
+    const asked = kivaAnswers(closedAnswers[kind].answer)
+    const [next] = (await graph(live, [id])).data.loans
+    expect(next).toMatchObject({ id, status: kind, kl_status_source: 'kiva' })
+    expect(asked.map(detailIds)).toEqual([[id]])
+    expect(recentlyFunded(live)).toEqual([]) // beyond the three-hour funding record
+  })
+
+  it.each(kinds)('answers a loan found %s unverified, never from the catalog, when Kiva cannot be asked again', async (kind) => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, kind)
+    kivaDown()
+    const [next] = (await graph(live, [first.id])).data.loans
+    expect(next).toMatchObject({ id: first.id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+    const held = live.allLoans.find((loan: { id: number }) => loan.id === first.id)
+    expect(next.description.texts.en).toBe(held.description.texts.en)
+    expect(await known(live, first.id)).toMatchObject({ status: kind, checkedAt: first.kl_status_checked_at })
+  })
+
+  it('keeps only the id, the status, its order and when it was checked; for a loan it does not hold, only until the lookup deadline', async () => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, 'funded')
+    kivaAnswers(() => recordedResponse('kiva-loan-unknown-id.json'))
+    const [gone] = (await graph(live, [999999999], true)).data.loans // not in the catalog
+    expect([...live.lookupStatuses]).toEqual([
+      [first.id, { status: 'funded', ask: expect.any(Number), checkedAt: first.kl_status_checked_at }],
+      [999999999, { status: 'unavailable', ask: expect.any(Number), checkedAt: gone.kl_status_checked_at }],
+    ])
+    vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+    kivaDown()
+    await refreshed(live, (line) => { if (line.startsWith('Fetching partners')) throw new Error('no refresh, only its prune') })
+    expect([...live.lookupStatuses.keys()]).toEqual([first.id])
+  })
+
+  it('forgets a closed status once a later lookup finds the loan fundraising again', async () => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, 'funded')
+    kivaAnswers(() => kivaJson({ loans: [fundedBefore] })) // Kiva's earlier answer, standing in for a reversal
+    expect((await graph(live, [first.id], true)).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'kiva' })
+    const asked = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [first.id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(asked).toEqual([])
+  })
+
+  it('ranks Kiva’s answers by when they were asked: an older lookup arriving later does not undo a newer one', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    // An older request for two loans, its answer (both fundraising, as recorded earlier) held back.
+    const older = heldBack(() => kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }))
+    kivaAnswers(older.answer)
+    const pending = graph(live, [id, other], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // A newer lookup of the one loan, answered at once: funded.
+    await lookUpClosed(live, 'funded')
+    older.release()
+    // The older request's own answer meets the newer word before it is sent.
+    const answers = (await pending).data.loans
+    expect(answers[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'earlier_lookup' })
+    expect(answers[1]).toMatchObject({ id: other, status: 'fundraising', kl_status_source: 'kiva' })
+    await askedWhileDown(live, id)
+    expect(await known(live, id)).toMatchObject({ status: 'funded' })
+  })
+
+  it('does not let a lookup asked for before a refresh\u2019s listing hide the loan once it publishes', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id // a loan the refresh lists again
+    const old = heldBack(() => recordedResponse('kiva-loan-unknown-id.json'))
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    refreshKiva()
+    await refreshed(live) // lists the loan, fundraising, after the lookup was asked for
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'fundraising', kl_status_source: 'catalog' })
+    expect(live.lookupStatuses.has(id)).toBe(false) // nothing newer than the catalog to keep
+    const none = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(none).toEqual([])
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+  })
+
+  it('does not let an older funded answer bring back the funding record after a newer fundraising one', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    const other = otherLoan(live).id
+    const old = heldBack(closedAnswers.funded.answer)
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id], true)
+    await new Promise((resolve) => setImmediate(resolve))
+    // A newer lookup (of two loans, so it is not joined to the one in flight): fundraising, as recorded earlier.
+    kivaAnswers(() => kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }))
+    expect((await graph(live, [id, other], true)).data.loans[0]).toMatchObject({ status: 'fundraising' })
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ status: 'fundraising' })
+    expect(recentlyFunded(live)).toEqual([])
+    expect(await (await handleApi(live, new Request('http://www.kivalens.org/api/recently-funded')))!.json()).toEqual([])
+  })
+
+  it('leaves a loan known closed out of /api/since, which can send a loan only as fundraising', async () => {
+    const live = await catalog()
+    refreshKiva()
+    await refreshed(live) // batch 2: every loan processed after batch 1 was built
+    const since = async () => ((await (await handleApi(live, new Request('http://www.kivalens.org/api/since/1')))!.json()) as Array<{ id: number }>).map((l) => l.id)
+    const id = otherLoan(live).id
+    expect(await since()).toContain(id)
+    await lookUpClosed(live, 'unavailable')
+    expect(await since()).not.toContain(id)
+  })
+
+  it('forgets, when a refresh fails before staging, what it found about loans only that refresh listed', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    live.allLoans = live.allLoans.filter((l: { id: number }) => l.id !== id) // listed by the refresh, not in the catalog
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ details: gate })
+    // It fails once its details are in, before it stages its loans.
+    const refresh = refreshed(live, (line) => { if (line.startsWith('Fetched details for')) throw new Error('failed before staging') })
+    await asked.detailing
+    kivaAnswers(closedAnswers.unavailable.answer)
+    await graph(live, [id], true)
+    expect(live.lookupStatuses.get(id)).toMatchObject({ status: 'unavailable' })
+    refreshKiva()
+    release()
+    await refresh
+    expect(live.batch).toBe(1)
+    expect(live.listingIds).toBeNull()
+    // Kept while a request asked before it could still be waiting on Kiva, then forgotten.
+    expect(live.lookupStatuses.get(id)).toMatchObject({ status: 'unavailable' })
+    vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+    refreshKiva()
+    // This refresh lists the loan again and its details say fundraising, the newer word; it fails too.
+    await refreshed(live, (line) => { if (line.startsWith('Fetched details for')) throw new Error('failed before staging') })
+    expect(live.lookupStatuses.get(id)?.status).not.toBe('unavailable')
+    vi.useFakeTimers({ now: Date.now() + 42_000, toFake: ['Date'] })
+    await refreshed(live, (line) => { if (line.startsWith('Found ')) throw new Error('failed while listing') })
+    expect(live.lookupStatuses.has(id)).toBe(false)
+  })
+
+  it('does not answer from the catalog for a loan another request found closed while this one waited', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const waitedOn = otherLoan(live).id
+    const slow = heldBack(() => kivaJson({ loans: details.filter((l) => l.id === waitedOn) }))
+    kivaAnswers(slow.answer)
+    // The catalog answers for `id` at once; the request then waits on Kiva for a loan the catalog cannot vouch for.
+    live.allLoans = live.allLoans.map((l: { id: number; kl_processed?: unknown }) => (l.id === waitedOn ? { ...l, kl_processed: undefined } : l))
+    const mixed = graph(live, [id, waitedOn])
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await lookUpClosed(live, 'funded')
+    kivaAnswers(slow.answer)
+    slow.release()
+    const [answer] = (await mixed).data.loans
+    expect(answer).toMatchObject({ id, status: 'funded', funded_amount: fundedBefore.loan_amount, kl_status_source: 'earlier_lookup' })
+    expect(answer.kl_lookup_error).toBeUndefined()
+  })
+
+  it('records a loan that enters the catalog while its lookup is answered', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const held = live.allLoans
+    live.allLoans = held.filter((l: { id: number }) => l.id !== id) // a catalog without it, as when the request starts
+    const late = heldBack(closedAnswers.funded.answer)
+    kivaAnswers(late.answer)
+    const pending = graph(live, [id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    live.allLoans = held // a refresh stages a catalog that holds it
+    late.release()
+    expect((await pending).data.loans[0]).toMatchObject({ status: 'funded', kl_status_source: 'kiva' })
+    await askedWhileDown(live, id)
+    expect(await known(live, id)).toMatchObject({ status: 'funded' })
+  })
+
+  /** Kiva's recorded listing and details for a refresh; `listed`/`detailing` resolve as it asks for each, which wait for `release`. */
+  function refreshKiva(gates: { listing?: Promise<void>; details?: Promise<void> } = {}) {
+    let listed!: () => void
+    let detailing!: () => void
+    const asked = { listed: new Promise<void>((resolve) => (listed = resolve)), detailing: new Promise<void>((resolve) => (detailing = resolve)) }
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) { listed(); await gates.listing; return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing }) }
+      const wanted = detailIds(url)
+      if (wanted) { detailing(); await gates.details; return kivaJson({ loans: details.filter((loan) => wanted.includes(loan.id)) }) }
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    return asked
+  }
+  async function refreshed(live: Live, log: (line: string) => void = () => {}) {
+    await prepareData(live, log)
+    clearTimeout(live.snapshotTimer)
+  }
+
+  it('yields to a refresh that listed Kiva’s loans after the check', async () => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, 'unavailable') // a loan the refresh lists again
+    refreshKiva()
+    await refreshed(live)
+    expect(live.lookupStatuses.has(first.id)).toBe(false) // the catalog's own word is newer
+    const asked = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [first.id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(asked).toEqual([])
+  })
+
+  it('yields to a refresh’s details asked for after the check, though its listing came before', async () => {
+    const live = await catalog()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ listing: gate })
+    const refresh = refreshed(live)
+    await asked.listed
+    const first = await lookUpClosed(live, 'unavailable') // a loan the refresh lists again
+    refreshKiva() // its details, asked for after the check, say fundraising
+    release()
+    await refresh
+    const none = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [first.id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(none).toEqual([])
+  })
+
+  it('outlasts a refresh that asked for the loan’s details before the check', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id // a loan the refresh lists again
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ details: gate })
+    const refresh = refreshed(live)
+    await asked.detailing
+    await lookUpClosed(live, 'unavailable')
+    refreshKiva()
+    release() // the details asked for earlier say fundraising
+    await refresh
+    expect(live.batch).toBe(2)
+    expect(live.lookupStatuses.get(id)).toMatchObject({ status: 'unavailable' })
+    const again = kivaAnswers(closedAnswers.unavailable.answer)
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'unavailable', kl_status_source: 'kiva' })
+    expect(again.map(detailIds)).toEqual([[id]])
+  })
+
+  it('keeps a check made while a first refresh lists the loan, against details it asked for earlier', async () => {
+    const live = createState() // a cold start: no catalog until the refresh publishes
+    const id = listing[0].id
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ details: gate })
+    const refresh = refreshed(live)
+    await asked.detailing // the refresh has listed the loan and asked Kiva for its details
+    kivaAnswers(closedAnswers.unavailable.answer)
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'unavailable', kl_status_source: 'kiva' })
+    // A prune while the refresh runs (the minute's upkeep, past the lookup deadline) keeps it: the listing holds the loan.
+    vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+    ;(await import('../../server/loanLifecycle.mjs')).pruneLookups(live)
+    expect(live.lookupStatuses.get(id)).toMatchObject({ status: 'unavailable' })
+    refreshKiva()
+    release() // the details asked for earlier say fundraising
+    await refresh
+    expect(live.allLoans.map((l: { id: number }) => l.id)).toContain(id)
+    await askedWhileDown(live, id)
+    expect(await known(live, id)).toMatchObject({ status: 'unavailable' })
+  })
+
+  it('forgets, at publication, what it found about loans the new catalog no longer holds', async () => {
+    const live = await catalog()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ listing: gate })
+    const refresh = refreshed(live)
+    await asked.listed
+    const first = await lookUpClosed(live, 'expired') // checked after the listing began; not listed
+    expect(live.lookupStatuses.get(first.id)).toMatchObject({ status: 'expired' })
+    refreshKiva()
+    release()
+    await refresh
+    expect(live.allLoans.map((l: { id: number }) => l.id)).not.toContain(first.id)
+    // Kept while a request asked before it could still be waiting on Kiva, then forgotten.
+    expect(live.lookupStatuses.get(first.id)).toMatchObject({ status: 'expired' })
+    vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+    refreshKiva()
+    await refreshed(live)
+    expect(live.lookupStatuses.has(first.id)).toBe(false)
+  })
+
+  it('keeps what lookups found for the warm pages when a first refresh fails after staging its loans', async () => {
+    const { snapshot } = await publishedSnapshot()
+    const id = details[1].id
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => snapshot } })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let listed!: () => void
+    const listing$ = new Promise<void>((resolve) => (listed = resolve))
+    // Kiva no longer lists the loan, and leaves it out of its details as it leaves out an id it does not have.
+    const refreshAnswers = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) { listed(); await gate; return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing.filter((l) => l.id !== id) }) }
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id) && l.id !== id) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', refreshAnswers)
+    const state = createState()
+    // The refresh fails once its loans are staged and compressed, before it publishes.
+    const run = startRefresh(state, (line) => { if (line.includes('after compress')) throw new Error('failed after staging') })
+    try {
+      await vi.waitFor(() => expect(state.ready).toBe(true))
+      await listing$
+      kivaAnswers(() => recordedResponse('kiva-loan-unknown-id.json'))
+      expect((await graph(state, [id], true)).data.loans[0]).toMatchObject({ status: 'unavailable', kl_status_source: 'kiva' })
+      vi.stubGlobal('fetch', refreshAnswers)
+      // Past the lookup deadline: the record stays because the warm snapshot holds the loan.
+      vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+      release()
+      await vi.waitFor(() => expect(state.building).toBe(false))
+      expect(state.batch).toBe(snapshot.batch) // never published
+      expect(state.allLoans.map((l: { id: number }) => l.id)).not.toContain(id)
+      expect(state.lookupStatuses.get(id)).toMatchObject({ status: 'unavailable' })
+      // An Ask KivaLens question expands the warm pages again, which still hold the loan as fundraising.
+      expect(rehydrateWarmCache(state)).toBe(true)
+      expect(state.allLoans.find((l: { id: number }) => l.id === id)).toMatchObject({ status: 'fundraising' })
+      const sctx = { state, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+      expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'unavailable' })
+    } finally { run.stop(); resetRuntime() }
+  })
+
+  it('takes a funding reversal from a refresh’s details: the three-hour record no longer says funded', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    // The refresh's details for the loan, whether it lists the loan or looks it up as gone from the
+    // listing, are Kiva's earlier answer for it: fundraising.
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: [...details.filter((l) => l.id !== id), fundedBefore].filter((l) => wanted.includes(l.id)) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    await refreshed(live)
+    expect(live.batch).toBe(2)
+    expect(recentlyFunded(live)).toEqual([])
+    expect(await (await handleApi(live, new Request('http://www.kivalens.org/api/recently-funded')))!.json()).toEqual([])
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect((await execTool('get_selected_loan', {}, sctx, () => {})).status).not.toBe('funded')
+  })
+
+  it('tells a failed check by the funding record, and every other reader by a newer lookup, both closed', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    kivaAnswers(() => recordedResponse('kiva-loan-unknown-id.json'))
+    await graph(live, [id], true)
+    // As this site always told a failed check, which the page acts on: the funding record.
+    kivaDown()
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'funded', kl_status_source: 'recently_funded', kl_lookup_error: 'upstream_unavailable' })
+    expect(await known(live, id)).toMatchObject({ status: 'unavailable' })
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'unavailable' })
+  })
+
+  it('yields to a catalog staged from a later listing even before the refresh ends', async () => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, 'unavailable')
+    // What a refresh stages, before it finishes and prunes: the same loans, from a listing asked for later.
+    const listedAsk = live.kivaAsks + 1
+    live.allLoans = live.allLoans.map((l: Record<string, unknown>) => ({ ...l, kl_ask: listedAsk }))
+    const none = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [first.id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(none).toEqual([])
+  })
+
+  it('keeps a funding a lookup found against a refresh\u2019s details asked for before it', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    // The refresh's details for the loan, asked for first, are Kiva's earlier answer: fundraising.
+    let detailing!: () => void
+    const asking = new Promise<void>((resolve) => (detailing = resolve))
+    const refreshAnswers = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted) { detailing(); await gate; return kivaJson({ loans: [...details.filter((l) => l.id !== id), fundedBefore].filter((l) => wanted.includes(l.id)) }) }
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', refreshAnswers)
+    const refresh = refreshed(live)
+    await asking
+    await lookUpClosed(live, 'funded') // asked for after those details
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    vi.stubGlobal('fetch', refreshAnswers)
+    release()
+    await refresh
+    expect(await (await handleApi(live, new Request('http://www.kivalens.org/api/recently-funded')))!.json()).toEqual([{ id, fundedAt: new Date(String(fundedLater.funded_date)).toISOString() }])
+  })
+
+  it('checks a catalog answer against a funding the server learned while the request waited', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const waitedOn = otherLoan(live).id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    live.allLoans = live.allLoans.map((l: { id: number; kl_processed?: unknown }) => (l.id === waitedOn ? { ...l, kl_processed: undefined } : l))
+    const slow = heldBack(() => kivaJson({ loans: details.filter((l) => l.id === waitedOn) }))
+    kivaAnswers(slow.answer)
+    const mixed = graph(live, [id, waitedOn])
+    await new Promise((resolve) => setImmediate(resolve))
+    // A refresh's detail for a loan it no longer lists, as it records a funding: no lookup record.
+    observeFundedLoans(live, [fundedLater])
+    slow.release()
+    const [answer] = (await mixed).data.loans
+    expect(answer).toMatchObject({ id, status: 'funded', kl_status_source: 'recently_funded', funded_amount: fundedBefore.loan_amount })
+  })
+
+  it('takes a refresh\u2019s newer details at once, before the refresh stages its loans', async () => {
+    const live = await catalog()
+    const first = await lookUpClosed(live, 'unavailable') // a loan the refresh lists again
+    // The refresh's details for the listed loans arrive (fundraising); its other batch, for the
+    // loans gone from the listing, is held back, so nothing is staged yet.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let listedDetails!: () => void
+    const arrived = new Promise<void>((resolve) => (listedDetails = resolve))
+    const listed = new Set(listing.map((l) => l.id))
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted?.every((id) => listed.has(id))) { setTimeout(listedDetails, 0); return kivaJson({ loans: details.filter((l) => wanted.includes(l.id)) }) }
+      if (wanted) { await gate; return kivaJson({ loans: [] }) }
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    const refresh = refreshed(live)
+    await arrived
+    const before = live.batch
+    const none = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [first.id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(none).toEqual([])
+    expect(live.batch).toBe(before) // still the old catalog
+    release()
+    await refresh
+  })
+
+  it('keeps a check made while the listing was read for a loan the refresh carries over without details', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let listed!: () => void
+    const listing$ = new Promise<void>((resolve) => (listed = resolve))
+    // Kiva's details leave the loan out, so the refresh carries it over with the listing's figures.
+    const refreshAnswers = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) { listed(); await gate; return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing }) }
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id) && l.id !== id) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', refreshAnswers)
+    const refresh = refreshed(live)
+    await listing$
+    await lookUpClosed(live, 'unavailable') // asked for after the listing began
+    vi.stubGlobal('fetch', refreshAnswers)
+    release()
+    await refresh
+    expect(live.batch).toBe(2)
+    expect(live.allLoans.map((l: { id: number }) => l.id)).toContain(id) // carried over
+    await askedWhileDown(live, id)
+    expect(await known(live, id)).toMatchObject({ status: 'unavailable' })
+  })
+
+  it('never passes a failed check off as fundraising, even after a lookup found the loan fundraising', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    kivaAnswers(() => kivaJson({ loans: details.filter((l) => l.id === id) }))
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'kiva' })
+    kivaDown()
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('does not let a lookup asked for while the listing was read beat the refresh\u2019s details asked for after it', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id // a loan the refresh lists again
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const asked = refreshKiva({ listing: gate })
+    const refresh = refreshed(live)
+    await asked.listed
+    const old = heldBack(() => recordedResponse('kiva-loan-unknown-id.json'))
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id], true) // asked for after the listing began
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    refreshKiva() // the details, asked for after the lookup, say fundraising
+    release()
+    await refresh
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'fundraising', kl_status_source: 'catalog' })
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+  })
+
+  it('still knows a loan closed when a refresh drops it while an older request is out', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    const old = heldBack(() => kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }))
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id, other], true) // older: will say fundraising
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    await lookUpClosed(live, 'funded') // newer: funded, outside the three-hour record
+    // A refresh that no longer lists the loan, and whose details leave it out.
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing.filter((l) => l.id !== id) })
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id) && l.id !== id) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    await refreshed(live)
+    expect(live.allLoans.map((l: { id: number }) => l.id)).not.toContain(id)
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'earlier_lookup' })
+  })
+
+  it('records a lookup made after a first refresh failed, for the warm pages expanded again', async () => {
+    const { snapshot } = await publishedSnapshot()
+    const id = details[1].id
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => snapshot } })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing.filter((l) => l.id !== id) })
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id) && l.id !== id) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    const state = createState()
+    const run = startRefresh(state, (line) => { if (line.includes('after compress')) throw new Error('failed after staging') })
+    try {
+      await vi.waitFor(() => expect(state.ready).toBe(true))
+      await vi.waitFor(() => expect(state.building).toBe(false))
+      expect(state.allLoans.map((l: { id: number }) => l.id)).not.toContain(id)
+      kivaAnswers(() => recordedResponse('kiva-loan-unknown-id.json'))
+      expect((await graph(state, [id], true)).data.loans[0]).toMatchObject({ status: 'unavailable', kl_status_source: 'kiva' })
+      expect(rehydrateWarmCache(state)).toBe(true)
+      const sctx = { state, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+      expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'unavailable' })
+    } finally { run.stop(); resetRuntime() }
+  })
+
+  it('sends an older closed answer as unverified when a newer lookup found the loan fundraising and nothing checked holds it', async () => {
+    const { snapshot } = await publishedSnapshot()
+    const id = details[0].id
+    const other = details[1].id
+    const old = heldBack(() => recordedResponse('kiva-loan-unknown-id.json'))
+    // A warm start whose own refresh never finishes downloading: no loan here was checked by this process.
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => snapshot } })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const wanted = detailIds(String(input))
+      if (!wanted) return new Promise<Response>(() => {})
+      return wanted.length === 1 ? old.answer() : kivaJson({ loans: details.filter((l) => wanted.includes(l.id)) })
+    }))
+    const state = createState()
+    const run = startRefresh(state, () => {})
+    const stop = () => { run.stop(); resetRuntime() }
+    await vi.waitFor(() => expect(state.ready).toBe(true))
+    try {
+      const pending = graph(state, [id], true) // older: Kiva's 404
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect((await graph(state, [id, other], true)).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'kiva' }) // newer
+      old.release()
+      expect((await pending).data.loans[0]).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'newer_lookup_disagrees' })
+    } finally { stop() }
+  })
+
+  it('keeps an answer Kiva left the loan out of unverified, even after a newer lookup found it fundraising', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    const other = fundedLater.id
+    const old = heldBack(() => kivaJson({ loans: [] })) // Kiva's batch answer without the loan
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    kivaAnswers(() => kivaJson({ loans: [...details.filter((l) => l.id === id), fundedBefore] }))
+    expect((await graph(live, [id, other], true)).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'kiva' })
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'missing_kiva_loan' })
+  })
+
+  it('stops waiting on a joined request at its own deadline', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    kivaAnswers(() => new Promise<Response>(() => {})) // Kiva never answers this batch
+    let first: any
+    graph(live, [id], true).then((r) => (first = r))
+    await vi.advanceTimersByTimeAsync(5_000)
+    let answered: any
+    graph(live, [id], true).then((r) => (answered = r)) // joins the first request's batch, 5 s later
+    await vi.advanceTimersByTimeAsync(15_000 + 100) // the first request's deadline
+    expect(first?.data.loans[0]).toMatchObject({ id, status: 'unknown', kl_lookup_error: 'upstream_unavailable' })
+    expect(answered).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(5_000) // the joining request's own deadline
+    expect(answered?.data.loans[0]).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('sweeps records about loans it does not hold as they grow, once the lookup deadline has passed', async () => {
+    const live = await catalog()
+    kivaAnswers(() => recordedResponse('kiva-loan-unknown-id.json'))
+    const start = Date.now()
+    vi.useFakeTimers({ now: start, toFake: ['Date'] })
+    for (let i = 0; i < 1024; i++) await graph(live, [10_000_000 + i], true)
+    expect(live.lookupStatuses.size).toBe(1024)
+    vi.setSystemTime(start + 21_000)
+    await graph(live, [20_000_000], true) // past the floor: the sweep runs
+    expect([...live.lookupStatuses.keys()]).toEqual([20_000_000])
+  })
+
+  /** A catalog without the funded loan, as after a refresh it was dropped from. */
+  async function catalogWithoutFunded() {
+    const live = await catalog()
+    live.allLoans = live.allLoans.filter((l: { id: number }) => l.id !== fundedLater.id)
+    return live
+  }
+
+  it('orders racing answers for a loan the catalog does not hold: an older fundraising one does not undo a newer funding', async () => {
+    const live = await catalogWithoutFunded()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    const old = heldBack(() => kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }))
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id, other], true)
+    await new Promise((resolve) => setImmediate(resolve))
+    kivaAnswers(closedAnswers.funded.answer)
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'funded' })
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'funded' })
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    kivaDown()
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'funded', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('orders racing answers for a loan the catalog does not hold: an older funding does not undo a newer fundraising one', async () => {
+    const live = await catalogWithoutFunded()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    const old = heldBack(closedAnswers.funded.answer)
+    kivaAnswers(old.answer)
+    const pending = graph(live, [id], true)
+    await new Promise((resolve) => setImmediate(resolve))
+    kivaAnswers(() => kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }))
+    expect((await graph(live, [id, other], true)).data.loans[0]).toMatchObject({ status: 'fundraising' })
+    old.release()
+    await pending
+    expect(recentlyFunded(live)).toEqual([])
+    const sctx = { state: live, lenderId: null, selectedLoanId: null, criteria: null, basket: [{ loanId: id, amount: 25 }] }
+    expect((await execTool('get_basket', {}, sctx, () => {})).items[0]).not.toHaveProperty('status')
+    kivaDown()
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'unknown', kl_status_source: 'unverified' })
+  })
+
+  it('takes a newer answer for a loan after the catalog dropped it', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    await lookUpClosed(live, 'funded')
+    live.allLoans = live.allLoans.filter((l: { id: number }) => l.id !== id) // a refresh dropped it
+    kivaAnswers(() => kivaJson({ loans: [fundedBefore] })) // a newer lookup: fundraising
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'kiva' })
+    kivaDown()
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'unknown', kl_status_source: 'unverified' })
+  })
+
+  it('checks each batch\u2019s answers as they arrive, so a request holding one keeps the newer word after its record goes', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    const fillers = Array.from({ length: 50 }, (_, i) => 50_000_000 + i)
+    const oldBatch = heldBack(() => kivaJson({ loans: [fundedBefore] })) // asked for first: fundraising
+    const fillerBatch = heldBack(() => kivaJson({ loans: [] }))
+    kivaAnswers(() => { throw new Error('every batch here is answered by the router below') })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const wanted = detailIds(String(input))!
+      if (wanted.length === 1 && wanted[0] === id) return oldBatch.answer()
+      if (wanted.includes(fillers[0])) return fillerBatch.answer()
+      return kivaJson({ loans: [fundedLater, ...details.filter((l) => l.id === other)] }) // the newer lookup: funded
+    }))
+    const older = graph(live, [id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect((await graph(live, [id, other], true)).data.loans[0]).toMatchObject({ status: 'funded' })
+    const holding = graph(live, [...fillers, id], true) // joins the older batch for the loan, and waits on its fillers
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    oldBatch.release()
+    await older
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // A refresh drops the loan, and past the lookup deadline its record goes.
+    live.allLoans = live.allLoans.filter((l: { id: number }) => l.id !== id)
+    vi.useFakeTimers({ now: Date.now() + 21_000, toFake: ['Date'] })
+    ;(await import('../../server/loanLifecycle.mjs')).pruneLookups(live)
+    expect(live.lookupStatuses.has(id)).toBe(false)
+    fillerBatch.release()
+    const answer = (await holding).data.loans.find((l: { id: number }) => l.id === id)
+    expect(answer).toMatchObject({ id, status: 'funded', kl_status_source: 'earlier_lookup' })
+  })
+
+  it('keeps a failed refresh\u2019s place in the order when the warm pages are expanded again', async () => {
+    const { snapshot } = await publishedSnapshot()
+    const id = details[1].id
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => snapshot } })
+    let releaseListing!: () => void
+    const listingGate = new Promise<void>((resolve) => (releaseListing = resolve))
+    let listed!: () => void
+    const listing$ = new Promise<void>((resolve) => (listed = resolve))
+    const old = heldBack(() => recordedResponse('kiva-loan-unknown-id.json'))
+    let lookupOut = false
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) { listed(); await listingGate; return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing }) }
+      const wanted = detailIds(url)
+      if (wanted && wanted.length === 1 && wanted[0] === id && !lookupOut) { lookupOut = true; return old.answer() }
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id)) }) // the refresh's details: fundraising
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    const state = createState()
+    const run = startRefresh(state, (line) => { if (line.includes('after compress')) throw new Error('failed after staging') })
+    try {
+      await vi.waitFor(() => expect(state.ready).toBe(true))
+      await listing$
+      const pending = graph(state, [id], true) // asked for before the refresh's details
+      await vi.waitFor(() => expect(lookupOut).toBe(true))
+      releaseListing()
+      await vi.waitFor(() => expect(state.building).toBe(false))
+      expect(state.batch).toBe(snapshot.batch) // never published
+      expect(rehydrateWarmCache(state)).toBe(true)
+      old.release() // the older 404 arrives last
+      expect((await pending).data.loans[0]).toMatchObject({ id, status: 'unknown', kl_lookup_error: 'newer_lookup_disagrees' })
+      expect(state.lookupStatuses.has(id)).toBe(false)
+      const sctx = { state, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+      expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+    } finally { run.stop(); resetRuntime() }
+  })
+
+  it('does not take a status Kiva\u2019s answer flags as unrecognised for a verified closure', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    // A malformed answer: a recorded loan whose status field says "unavailable", which Kiva's API never sends.
+    kivaAnswers(() => kivaJson({ loans: details.filter((l) => l.id === id).map((l) => ({ ...l, status: 'unavailable' })) }))
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ kl_lookup_error: 'unknown_status' })
+    expect(live.lookupStatuses.has(id)).toBe(false)
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+  })
+
+  it('leaves no deadline timer behind once a lookup has answered', async () => {
+    const live = await catalog()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    kivaAnswers(closedAnswers.unavailable.answer)
+    await graph(live, [otherLoan(live).id], true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('prunes, every minute, records about loans it does not hold once the lookup deadline has passed', async () => {
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => null } })
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) =>
+      detailIds(String(input)) ? recordedResponse('kiva-loan-unknown-id.json') : new Promise<Response>(() => {})))
+    const state = createState()
+    const run = startRefresh(state, () => {}) // its own refresh never finishes
+    try {
+      await graph(state, [999999999], true)
+      expect(state.lookupStatuses.has(999999999)).toBe(true)
+      vi.setSystemTime(Date.now() + 21_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(state.lookupStatuses.has(999999999)).toBe(false)
+    } finally { run.stop(); resetRuntime() }
+  })
+
+  it('keeps a closure a refresh\u2019s details found, for an older lookup still out', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const old = heldBack(() => kivaJson({ loans: [fundedBefore] })) // asked for first: fundraising
+    let lookupOut = false
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted && wanted.length === 1 && wanted[0] === id && !lookupOut) { lookupOut = true; return old.answer() }
+      // The refresh's details, asked for after the lookup: Kiva's funded answer for the loan.
+      if (wanted) return kivaJson({ loans: [...details.filter((l) => l.id !== id), fundedLater].filter((l) => wanted.includes(l.id)) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    const pending = graph(live, [id], true)
+    await vi.waitFor(() => expect(lookupOut).toBe(true))
+    await refreshed(live)
+    expect(live.allLoans.map((l: { id: number }) => l.id)).not.toContain(id) // left out: funded
+    old.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'earlier_lookup' })
+  })
+
+  it('does not let an older closed answer beat a refresh\u2019s fundraising details before the refresh stages', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id // a loan the refresh lists again
+    const old = heldBack(() => recordedResponse('kiva-loan-unknown-id.json'))
+    let lookupOut = false
+    let releaseMissing!: () => void
+    const missingGate = new Promise<void>((resolve) => (releaseMissing = resolve))
+    let detailsIn!: () => void
+    const listedDetails = new Promise<void>((resolve) => (detailsIn = resolve))
+    const listed = new Set(listing.map((l) => l.id))
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted && wanted.length === 1 && wanted[0] === id && !lookupOut) { lookupOut = true; return old.answer() }
+      if (wanted?.every((w) => listed.has(w))) { setTimeout(detailsIn, 0); return kivaJson({ loans: details.filter((l) => wanted.includes(l.id)) }) }
+      if (wanted) { await missingGate; return kivaJson({ loans: [] }) } // the loans gone from the listing: held, so nothing is staged
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    const pending = graph(live, [id], true) // asked for before the refresh's details
+    await vi.waitFor(() => expect(lookupOut).toBe(true))
+    const refresh = refreshed(live)
+    await listedDetails // its details for the loan say fundraising; it has not staged
+    const before = live.batch
+    old.release() // the older 404 arrives
+    expect((await pending).data.loans[0].status).not.toBe('unavailable')
+    expect(live.lookupStatuses.get(id)?.status).toBe('fundraising')
+    const none = kivaAnswers(() => { throw new Error('the catalog answers this') })
+    expect((await graph(live, [id])).data.loans[0]).toMatchObject({ status: 'fundraising', kl_status_source: 'catalog' })
+    expect(none).toEqual([])
+    expect(live.batch).toBe(before)
+    releaseMissing()
+    await refresh
+  })
+
+  it('takes back a closure it gave a failed check when a newer lookup finds the loan fundraising', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const other = otherLoan(live).id
+    await lookUpClosed(live, 'funded') // a closure the server knows
+    const fillers = Array.from({ length: 50 }, (_, i) => 60_000_000 + i)
+    const fillerBatch = heldBack(() => kivaJson({ loans: [] }))
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const wanted = detailIds(String(input))!
+      if (wanted.length === 1 && wanted[0] === id) throw new TypeError('fetch failed') // this request's check fails
+      if (wanted.includes(fillers[0])) return fillerBatch.answer()
+      return kivaJson({ loans: [fundedBefore, ...details.filter((l) => l.id === other)] }) // a newer lookup: fundraising
+    }))
+    const holding = graph(live, [...fillers, id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect((await graph(live, [id, other], true)).data.loans[0]).toMatchObject({ status: 'fundraising' })
+    fillerBatch.release()
+    const answer = (await holding).data.loans.find((l: { id: number }) => l.id === id)
+    expect(answer).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('records a lookup before it leaves the requests in flight, so a refresh\u2019s details arriving then meet it', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    const { nextAsk, noteRefreshDetails } = await import('../../server/loanLifecycle.mjs')
+    const requests = live.loanDetailRequests
+    const remove = requests.delete.bind(requests)
+    // The refresh's details for the loan (fundraising, asked for later) arrive just as the lookup leaves.
+    requests.delete = (key: string) => { const done = remove(key); noteRefreshDetails(live, details.filter((l) => l.id === id), nextAsk(live)); return done }
+    try {
+      kivaAnswers(closedAnswers.unavailable.answer)
+      const [answer] = (await graph(live, [id], true)).data.loans
+      expect(answer).toMatchObject({ id, status: 'fundraising', kl_status_source: 'catalog' })
+      expect(live.lookupStatuses.get(id)?.status).toBe('fundraising')
+    } finally { requests.delete = remove }
+  })
+
+  it('does not answer from the catalog for a loan a refresh found funded while the request waited', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const waitedOn = otherLoan(live).id
+    live.allLoans = live.allLoans.map((l: { id: number; kl_processed?: unknown }) => (l.id === waitedOn ? { ...l, kl_processed: undefined } : l))
+    const slow = heldBack(() => kivaJson({ loans: details.filter((l) => l.id === waitedOn) }))
+    kivaAnswers(slow.answer)
+    const mixed = graph(live, [id, waitedOn]) // `id` from the catalog; waits on Kiva for the other
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // A refresh whose details for the loan are Kiva's funded answer (outside the three-hour record).
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: [...details.filter((l) => l.id !== id), fundedLater].filter((l) => wanted.includes(l.id)) })
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    await refreshed(live)
+    expect(live.allLoans.map((l: { id: number }) => l.id)).not.toContain(id)
+    slow.release()
+    expect((await mixed).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'earlier_lookup' })
+  })
+
+  it('ranks a loan carried over without details by its own listing page', async () => {
+    const live = await catalog()
+    const id = listing[listing.length - 1].id // on the listing's last page below
+    let releasePage1!: () => void
+    const page1Gate = new Promise<void>((resolve) => (releasePage1 = resolve))
+    let page1Asked!: () => void
+    const page1$ = new Promise<void>((resolve) => (page1Asked = resolve))
+    const refreshAnswers = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/loans/search.json')) {
+        // The recorded listing, served as two pages; the loan is on the second.
+        if (/[?&]page=1(&|$)/.test(url)) { page1Asked(); await page1Gate; return kivaJson({ paging: { pages: 2, page: 1 }, loans: listing.slice(0, -1) }) }
+        return kivaJson({ paging: { pages: 2, page: 2 }, loans: listing.slice(-1) })
+      }
+      const wanted = detailIds(url)
+      if (wanted) return kivaJson({ loans: details.filter((l) => wanted.includes(l.id) && l.id !== id) }) // its details do not arrive
+      if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
+      if (url.includes('api.kivaws.org/graphql')) return kivaJson({ data: { lend: { sector: [], activity: [], tag: [], loanThemeFilter: [] } } })
+      if (url.includes('docs.google.com')) return new Response('', { status: 404 })
+      throw new Error(`unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', refreshAnswers)
+    const refresh = refreshed(live)
+    await page1$
+    kivaAnswers(closedAnswers.unavailable.answer) // asked for after page 1, before page 2
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ id, status: 'unavailable', kl_status_source: 'kiva' })
+    vi.stubGlobal('fetch', refreshAnswers)
+    releasePage1()
+    await refresh
+    expect(live.batch).toBe(2)
+    expect(live.allLoans.map((l: { id: number }) => l.id)).toContain(id) // carried over, listed fundraising on page 2
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+  })
+
+  it('takes back a closure it gave a failed check once a newer catalog says fundraising', async () => {
+    const live = await catalog()
+    const id = otherLoan(live).id
+    await lookUpClosed(live, 'unavailable')
+    const fillers = Array.from({ length: 50 }, (_, i) => 70_000_000 + i)
+    const fillerBatch = heldBack(() => kivaJson({ loans: [] }))
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const wanted = detailIds(String(input))!
+      if (wanted.includes(fillers[0])) return fillerBatch.answer()
+      throw new TypeError('fetch failed') // this request's check for the loan fails
+    }))
+    const holding = graph(live, [...fillers, id], true)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // A catalog built from a later answer, staged meanwhile: it says fundraising.
+    const later = live.kivaAsks + 1
+    live.allLoans = live.allLoans.map((l: Record<string, unknown>) => ({ ...l, kl_ask: later }))
+    fillerBatch.release()
+    const answer = (await holding).data.loans.find((l: { id: number }) => l.id === id)
+    expect(answer).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('records a Kiva answer before it leaves the requests in flight, on the ordinary path too', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const { nextAsk, noteRefreshDetails } = await import('../../server/loanLifecycle.mjs')
+    const requests = live.loanDetailRequests
+    const remove = requests.delete.bind(requests)
+    // The refresh's details for the loan (Kiva's earlier answer: fundraising, asked for later) arrive just as the lookup leaves.
+    requests.delete = (key: string) => { const done = remove(key); noteRefreshDetails(live, [fundedBefore], nextAsk(live)); return done }
+    try {
+      kivaAnswers(closedAnswers.funded.answer)
+      const [answer] = (await graph(live, [id], true)).data.loans
+      expect(answer).toMatchObject({ id, status: 'fundraising', kl_status_source: 'catalog' })
+    } finally { requests.delete = remove }
+  })
+
+  it('lets a catalog built from a newer answer outrank the three-hour funding record for every reader but a failed check', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    // A refresh lists the loan fundraising on a page asked for later and carries it over without details.
+    const later = live.kivaAsks + 1
+    live.allLoans = live.allLoans.map((l: Record<string, unknown>) => (l.id === id ? { ...l, kl_ask: later } : l))
+    ;(await import('../../server/loanLifecycle.mjs')).pruneLookups(live)
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'fundraising' })
+    // A failed check is still told by the record, as this site always told it; every other reader yields to the catalog.
+    kivaDown()
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ status: 'funded', kl_status_source: 'recently_funded' })
+  })
+
+  it('tells a failed check of a recent funding as the three-hour record, which the page takes', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded') // the lookup's record and the funding record both hold it
+    expect(live.lookupStatuses.get(id)).toMatchObject({ status: 'funded' })
+    kivaDown()
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'recently_funded',
+      funded_date: new Date(String(fundedLater.funded_date)).toISOString(), kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it('never upgrades an answer Kiva left the loan out of, even by the funding record', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    expect(recentlyFunded(live).map((m) => m.id)).toEqual([id])
+    kivaAnswers(() => kivaJson({ loans: details.filter((l) => l.id === otherLoan(live).id) })) // a batch answer without the loan
+    const answers = (await graph(live, [id, otherLoan(live).id], true)).data.loans
+    expect(answers[0]).toMatchObject({ id, status: 'unknown', kl_status_source: 'unverified', kl_lookup_error: 'missing_kiva_loan' })
+  })
+
+  it('reads the funding record for a failed check as the request began, as this site always has', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const fundedAt = Date.parse(String(fundedLater.funded_date))
+    vi.useFakeTimers({ now: fundedAt + RECENTLY_FUNDED_TTL_MS - 10_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    vi.setSystemTime(fundedAt + RECENTLY_FUNDED_TTL_MS - 10)
+    const failing = heldBack(() => { throw new TypeError('fetch failed') })
+    kivaAnswers(failing.answer)
+    const pending = graph(live, [id], true) // starts just before the record expires
+    await new Promise((resolve) => setImmediate(resolve))
+    vi.setSystemTime(fundedAt + RECENTLY_FUNDED_TTL_MS + 10) // fails just after
+    failing.release()
+    expect((await pending).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'recently_funded', kl_lookup_error: 'upstream_unavailable' })
+  })
+
+  it.each(kinds)('Ask KivaLens presents a loan found %s as closed and does not add it', async (kind) => {
+    const live = await catalog()
+    const id = closedAnswers[kind].id(live)
+    const held = live.allLoans.find((loan: { id: number }) => loan.id === id)
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [{ loanId: id, amount: 25 }] }
+    const ids = async () => (await execTool('list_results', { limit: 20 }, sctx, () => {})).loans.map((l: { id: number }) => l.id).sort()
+    const total = async () => (await execTool('analyze_loans', {}, sctx, () => {})).total_fundraising
+    const before = await ids()
+    const totalBefore = await total()
+    const mfi = (prompt: string) => Number(/and (\d+) MFI loans loaded/.exec(prompt)?.[1])
+    const mfiBefore = mfi(buildSystemPrompt(live, null, null, {}))
+    expect(Number.isInteger(mfiBefore)).toBe(true)
+    expect(before).toContain(id)
+    await lookUpClosed(live, kind)
+    kivaDown() // nothing below may need Kiva
+    for (const name of ['get_selected_loan', 'get_loan_details']) {
+      const brief = await execTool(name, { loanId: id }, sctx, () => {})
+      expect(brief).toMatchObject({ id, name: held.name, status: kind, still_needed: 0 })
+      expect(brief.status_note).toContain('can no longer be lent to')
+    }
+    const events: unknown[] = []
+    expect(await execTool('add_to_basket', { loanId: id }, sctx, (e: unknown) => events.push(e))).toMatchObject({ error: 'not_fundraising', status: kind })
+    expect(await execTool('add_to_basket', { name: String(held.name) }, sctx, (e: unknown) => events.push(e))).toMatchObject({ error: 'not_found' })
+    expect(events).toEqual([])
+    expect(await ids()).toEqual(before.filter((other: number) => other !== id))
+    expect(await total()).toBe(totalBefore - 1)
+    const basket = await execTool('get_basket', {}, sctx, () => {})
+    expect(basket.items[0]).toMatchObject({ loanId: id, status: kind })
+    expect(basket.note).toContain('can no longer be lent to')
+    const prompt = buildSystemPrompt(live, null, null, { selectedLoanId: id, basket: sctx.basket })
+    expect(mfi(prompt)).toBe(mfiBefore - (held.partner_id == null ? 0 : 1))
+    expect(prompt).toContain(`"status":"${kind}"`)
+    expect(prompt).toContain(`${kind} at Kiva: cannot be lent to`)
+  })
+
+  it('leaves a loan found closed out of RSS feeds while the catalog holds it', async () => {
+    const live = await catalog()
+    const feed = async () => (await (await handleRss(live, new Request(`http://www.kivalens.org/rss/${encodeURIComponent(JSON.stringify({ feed: { name: 'F', link_to: 'kiva' } }))}`)))!.text())
+    expect(await feed()).toContain(`/rss_click/kiva/${fundedLater.id}`)
+    await lookUpClosed(live, 'funded')
+    expect(await feed()).not.toContain(`/rss_click/kiva/${fundedLater.id}`)
+  })
+
+  it('Ask KivaLens keeps to the three-hour funding record that /graphql keeps to', async () => {
+    const live = await catalog()
+    const id = fundedLater.id
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    const listed = async () => (await execTool('list_results', { limit: 20 }, sctx, () => {})).loans.map((l: { id: number }) => l.id)
+    expect(await listed()).toContain(id)
+    vi.useFakeTimers({ now: Date.parse(String(fundedLater.funded_date)) + 60_000, toFake: ['Date'] })
+    await lookUpClosed(live, 'funded')
+    expect(recentlyFunded(live).map((entry) => entry.id)).toEqual([id])
+    live.lookupStatuses.clear() // the funding record alone
+    expect(await listed()).not.toContain(id)
+    kivaDown()
+    expect((await graph(live, [id], true)).data.loans[0]).toMatchObject({ id, status: 'funded', kl_status_source: 'recently_funded', kl_lookup_error: 'upstream_unavailable' })
+    expect(await execTool('get_selected_loan', {}, sctx, () => {})).toMatchObject({ id, status: 'funded', still_needed: 0, percent_funded: 100 })
+    const events: unknown[] = []
+    expect(await execTool('add_to_basket', { loanId: id }, sctx, (e: unknown) => events.push(e))).toMatchObject({ error: 'not_fundraising', status: 'funded' })
+    expect(events).toEqual([])
+  })
+
+  it('leaves Ask KivaLens’s other loans as they were', async () => {
+    const live = await catalog()
+    await lookUpClosed(live, 'expired')
+    kivaDown()
+    const id = otherLoan(live).id
+    const sctx = { state: live, lenderId: null, selectedLoanId: id, criteria: null, basket: [] }
+    const brief = await execTool('get_selected_loan', {}, sctx, () => {})
+    expect(brief).toMatchObject({ id, status: 'fundraising' })
+    expect(brief).not.toHaveProperty('status_note')
+    const events: unknown[] = []
+    expect(await execTool('add_to_basket', { loanId: id }, sctx, (e: unknown) => events.push(e))).toMatchObject({ ok: true })
+    expect(events).toEqual([{ type: 'add_to_basket', loanId: id }])
   })
 })

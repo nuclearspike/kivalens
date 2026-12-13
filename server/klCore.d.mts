@@ -11,6 +11,10 @@ export interface KLState {
   optionsGz: Buffer | null
   allLoans: unknown[]
   recentlyFunded: Array<{ id: number; fundedAt: string }>
+  recentlyFundedAsks: Map<number, number>
+  lookupStatuses: Map<number, { status: 'fundraising' | 'funded' | 'expired' | 'unavailable'; ask: number; checkedAt: string }>
+  kivaAsks: number
+  listingIds: Set<number> | null
   loanDetailRequests: Map<string, Promise<unknown>>
   partners: unknown[]
   activePartners: unknown[]

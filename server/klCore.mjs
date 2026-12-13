@@ -27,7 +27,7 @@ import { applyAtheistData, csvToPartnerScores } from './aplus.mjs'
 import { appliedPortfolio, filterLoans, needsAplusData, valueText } from './loanFilter.mjs'
 import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
-import { recentlyFunded, observeFundedLoans, resolveLoanDetails } from './loanLifecycle.mjs'
+import { recentlyFunded, observeFundedLoans, resolveLoanDetails, nextAsk, noteRefreshDetails, pruneLookups, withoutKnownClosed } from './loanLifecycle.mjs'
 import { sweepOnTimer, sweepTranslations } from './translations.mjs'
 import { criteriaFromParams } from './criteriaUrl.mjs'
 import { DEFAULT_FEED_NAME, RSS_RESULT_CAP } from './criteriaFields.mjs'
@@ -219,7 +219,7 @@ export function carryOver(previous, listed) {
  * of those were carried over, and how many were left out for want of details
  * (withheld, and their ids: Kiva lists them as raising money all the same).
  */
-export function processListed(searchLoans, details, previous = () => undefined) {
+export function processListed(searchLoans, details, previous = () => undefined, asks = undefined) {
   const byId = new Map(details.map((d) => [d.id, d]))
   const kept = []
   let processed = 0
@@ -269,12 +269,16 @@ export function processListed(searchLoans, details, previous = () => undefined) 
     }
     processed++
     if (stoodIn) carried++
+    // The order of the Kiva answer this loan was built from (server/loanLifecycle.mjs ranks by it): its
+    // details', or its listing page's for a loan the earlier copy stood in for.
+    if (asks) p.loan.kl_ask = stoodIn ? asks.listing(searchLoan.id) : asks.detail
     if (p.loan.status === 'fundraising' && p.loan.funded_amount < p.loan.loan_amount) kept.push(p)
   }
   return { kept, processed, carried, withheld, withheldIds }
 }
 
-async function fetchAllSearchLoans(state, log) {
+/** Kiva's whole fundraising listing. `asks`, when given, gets each loan's place in the order of requests (nextAsk): its page's. */
+async function fetchAllSearchLoans(state, log, asks = undefined) {
   const all = []
   // Kiva's listing is live and paging is offset-based, so a loan funding out
   // mid-pull shifts the window and can serve the same loan on two consecutive
@@ -288,6 +292,7 @@ async function fetchAllSearchLoans(state, log) {
   let totalPages = 1
   while (page <= totalPages) {
     checkStopped(state)
+    const pageAsk = nextAsk(state)
     const data = await fetchSearchPage(page)
     totalPages = data.pages
     for (const loan of data.loans) {
@@ -295,6 +300,7 @@ async function fetchAllSearchLoans(state, log) {
       if (seen.has(loan.id)) { duplicates++; continue }
       seen.add(loan.id)
       all.push(loan)
+      asks?.set(loan.id, pageAsk)
     }
     log(`  search loans: page ${page}/${totalPages} (${all.length} loans)`)
     page++
@@ -364,7 +370,7 @@ async function fetchTaxonomy() {
  * served as the previous batch held them, or left out (processListed); the
  * counts come back as `carried` and `withheld`.
  */
-async function fetchAndProcess(state, listing, missingIds, log) {
+async function fetchAndProcess(state, listing, missingIds, log, listedAsks = new Map()) {
   const batchSize = 50
   const batches = []
   for (let i = 0; i < listing.length; i += batchSize) batches.push({ loans: listing.slice(i, i + batchSize) })
@@ -396,18 +402,27 @@ async function fetchAndProcess(state, listing, missingIds, log) {
     return previousById.get(id)
   }
 
+  // Each request is ranked among the lookups' (nextAsk), so its answer updates the funding record
+  // and what a lookup asked earlier found, and never what one asked later found.
+  const askFor = async (ids) => {
+    const ask = nextAsk(state)
+    const details = await fetchDetailBatch(ids)
+    observeFundedLoans(state, details, Date.now(), ask)
+    noteRefreshDetails(state, details, ask)
+    return { details, ask }
+  }
   const detailsFor = async (ids) => {
     try {
-      return await fetchDetailBatch(ids)
+      return await askFor(ids)
     } catch {
-      if (retriesLeft <= 0 || state.stopped) return []
+      if (retriesLeft <= 0 || state.stopped) return { details: [] }
       retriesLeft--
       await pause(DETAIL_RETRY_PAUSE_MS)
       try {
-        return await fetchDetailBatch(ids)
+        return await askFor(ids)
       } catch {
         // Not fatal: the previous batch's details serve these loans.
-        return []
+        return { details: [] }
       }
     }
   }
@@ -424,11 +439,10 @@ async function fetchAndProcess(state, listing, missingIds, log) {
       const i = next++
       const batch = batches[i]
       try {
-        const details = await detailsFor(batch.loans ? batch.loans.map((l) => l.id) : batch.ids)
+        const { details, ask } = await detailsFor(batch.loans ? batch.loans.map((l) => l.id) : batch.ids)
         detailed += details.length
-        observeFundedLoans(state, details)
         if (batch.loans) {
-          const r = processListed(batch.loans, details, previous)
+          const r = processListed(batch.loans, details, previous, { detail: ask, listing: (id) => listedAsks.get(id) ?? 0 })
           results[i] = r.kept
           processed += r.processed
           carried += r.carried
@@ -839,6 +853,11 @@ export function rehydrateWarmCache(state, log = () => {}) {
       state.partners = partners
       state.activePartners = partners.filter((p) => p.status === 'active')
     }
+    // A loan the replaced loans also held (staged by a refresh that then failed) keeps their place in
+    // the order of Kiva's answers (kl_ask, server/loanLifecycle.mjs): both say fundraising, and
+    // theirs is the newer word, which a lookup asked for earlier must not outrank.
+    const staged = new Map((state.allLoans || []).filter((l) => Number.isFinite(l.kl_ask)).map((l) => [l.id, l.kl_ask]))
+    for (const l of loans) if (staged.has(l.id)) l.kl_ask = staged.get(l.id)
     state.allLoans = loans
     state.warmDetails = null // freed: merged into the loans above
     state.filterableLoans = true
@@ -931,6 +950,10 @@ export function createState() {
     optionsGz: null, // gzipped facet taxonomy from Kiva GraphQL
     allLoans: [],
     recentlyFunded: [], // Only { id, fundedAt }; no closed borrower content.
+    recentlyFundedAsks: new Map(), // id → the ask of the answer behind each entry above (server/loanLifecycle.mjs).
+    lookupStatuses: new Map(), // What lookups found for catalog loans: id → { status, ask, checkedAt } only.
+    kivaAsks: 0, // The order of requests to Kiva (nextAsk in server/loanLifecycle.mjs).
+    listingIds: null, // The ids a refresh in progress has listed, until it publishes or fails.
     loanDetailRequests: new Map(), // In-flight only; removed on every outcome.
     newestTime: 0,
     building: false,
@@ -1012,13 +1035,15 @@ export async function prepareData(state, log = console.log) {
     log(`[mem] refresh start rss=${memMB()}MB heapUsed=${heapMB()}MB`)
     log('Fetching loans from search...')
     const listedAt = Date.now()
-    let searchLoans = await fetchAllSearchLoans(state, log)
+    const listedAsks = new Map()
+    let searchLoans = await fetchAllSearchLoans(state, log, listedAsks)
     log(`Found ${searchLoans.length} fundraising loans`)
 
     log('Fetching and processing full loan details...')
     const listedIds = new Set(searchLoans.map((loan) => loan.id))
+    state.listingIds = listedIds
     const missingIds = state.allLoans.filter((loan) => !listedIds.has(loan.id)).map((loan) => loan.id)
-    let { kept: fundable, processed, detailed, carried, withheld, withheldIds } = await fetchAndProcess(state, searchLoans, missingIds, log)
+    let { kept: fundable, processed, detailed, carried, withheld, withheldIds } = await fetchAndProcess(state, searchLoans, missingIds, log, listedAsks)
     searchLoans = null
     log(`Fetched details for ${detailed} loans`)
     if (carried || withheld) {
@@ -1097,6 +1122,7 @@ export async function prepareData(state, log = console.log) {
     state.batch = batch
     state.klStart = klStart
     state.ready = true
+    state.listingIds = null
     // Live data supersedes anything expanded from the warm cache.
     state.filterableLoans = true
     state.warmDetails = null
@@ -1132,6 +1158,8 @@ export async function prepareData(state, log = console.log) {
     else logSafely(log, `Data preparation failed: ${describeError(e)}`)
   } finally {
     state.building = false
+    state.listingIds = null
+    pruneLookups(state)
     // A failed refresh must not leave the staged flag latched, or the warm
     // expand would be refused until the next successful publication.
     state.liveStaged = false
@@ -1282,6 +1310,7 @@ export function startRefresh(state, log = console.log) {
   // that --max-old-space-size can bind, vs. external/buffer memory it can't).
   every(60_000, () => {
     recentlyFunded(state)
+    pruneLookups(state)
     const m = process.memoryUsage()
     const mb = (n) => Math.round(n / 1048576)
     log(
@@ -1499,6 +1528,9 @@ async function serveRssFeed(state, request, url) {
     }
   }
 
+  // Read after the lender's data arrives: a loan a lookup found closed meanwhile is not offered,
+  // though the catalog holds it until its next refresh.
+  ctx.loans = withoutKnownClosed(state, state.allLoans)
   const loans = filterLoans(criteria, ctx)
   const host = new URL(request.url).host
   const selfUrl = host ? `https://${host}${url}` : ''
@@ -1549,7 +1581,8 @@ export async function handleApi(state, request) {
   if (sinceMatch) {
     const served = state.batches.get(parseInt(sinceMatch[1], 10))
     if (!served) return notReady()
-    const changed = state.allLoans.filter((l) => new Date(l.kl_processed).getTime() > served.newestTime)
+    // A compressed loan carries no status, so a loan known closed is left out rather than sent as fundraising.
+    const changed = withoutKnownClosed(state, state.allLoans).filter((l) => new Date(l.kl_processed).getTime() > served.newestTime)
     return json(changed.length > 500 ? [] : changed.map((l) => compressLoan(l)))
   }
 

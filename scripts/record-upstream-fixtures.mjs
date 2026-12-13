@@ -15,11 +15,13 @@
 // It asks the way the app itself asks: the proxy's own headers for Kiva's graph calls, the server's own
 // fetchSearchPage and fetchDetailBatch for Kiva's loan API (their bodies only), plain requests for Google.
 // Nothing here is paid. A file whose source answered with an error status is not written: the run stops and
-// says so, because an error page is not what the tests are meant to know.
+// says so, because an error page is not what the tests are meant to know. The one exception is
+// kiva-loan-unknown-id.json, which records Kiva's 404 on purpose: that error is the answer the server reads.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { KIVA_AJAX_HEADERS, RESEARCH_SHEET_ID, fetchSearchPage, fetchDetailBatch } from '../server/klCore.mjs'
+import { KIVA_LOOKUP_HEADERS, RECENTLY_FUNDED_TTL_MS } from '../server/loanLifecycle.mjs'
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'test', 'fixtures', 'upstream')
 const opt = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback }
@@ -30,6 +32,11 @@ const ONLY = process.argv.includes('--only') ? String(opt('--only', '') ?? '').s
 const wanted = (name) => ONLY.length === 0 || ONLY.includes(name)
 const recordedAt = new Date().toISOString()
 const written = []
+// Read before anything is written: kiva-loan-details.json is recorded again below, and the closed loans are
+// looked for among the loans it held until now.
+const earlierDetails = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(OUT, 'kiva-loan-details.json'), 'utf8')) } catch { return null }
+})()
 
 function save(name, record) {
   fs.mkdirSync(OUT, { recursive: true })
@@ -145,6 +152,41 @@ recordsEnd.count = (csv) => {
     else if (ch === '\n' && !quoted) records++
   }
   return records + (csv.endsWith('\n') ? 0 : 1)
+}
+
+// Loans that have closed, as the server's lookup (server/loanLifecycle.mjs) receives them: a loan the earlier
+// kiva-loan-details.json held fundraising that Kiva reports funded more than three hours ago (outside the
+// server's recent-funding record), kept beside that earlier answer, and the newest loan Kiva reports expired.
+// Until one of those loans has funded, the closed recording stays as it is.
+if (wanted('kiva-loan-details-closed.json')) {
+  // Only an earlier answer that said fundraising can stand for the loan before it closed.
+  const held = (earlierDetails?.loans ?? []).filter((l) => l.status === 'fundraising')
+  const funded = (held.length ? await fetchDetailBatch(held.map((l) => l.id)) : [])
+    .find((l) => l.status === 'funded' && Date.parse(l.funded_date) < Date.now() - RECENTLY_FUNDED_TTL_MS)
+  if (!funded) {
+    console.log(`kiva-loan-details-closed.json kept: none of ${held.map((l) => l.id).join(', ') || 'the held loans'} has funded more than three hours ago`)
+  } else {
+    const search = await fetch('https://api.kivaws.org/v1/loans/search.json?status=expired&sort_by=newest&per_page=1&app_id=org.kiva.kivalens',
+      { headers: KIVA_LOOKUP_HEADERS, signal: AbortSignal.timeout(20_000) })
+    if (!search.ok) throw new Error(`Kiva's search for expired loans answered ${search.status}: not recorded`)
+    const expiredId = (await search.json()).loans?.[0]?.id
+    const [expired] = expiredId ? await fetchDetailBatch([expiredId]) : []
+    if (expired?.status !== 'expired') throw new Error(`loan ${expiredId} is not expired at Kiva: kiva-loan-details-closed.json not recorded`)
+    save('kiva-loan-details-closed.json', {
+      source: 'https://api.kivaws.org/v1/loans/<ids>.json',
+      how: `the server's fetchDetailBatch for ${funded.id} (fundraising in kiva-loan-details.json as recorded ${earlierDetails.recordedAt}, kept as \`earlier\`; funded since) and ${expired.id} (the newest loan Kiva's search lists as expired); bodies only`,
+      loans: [funded, expired],
+      earlier: held.filter((l) => l.id === funded.id),
+    })
+  }
+}
+
+// What Kiva answers the lookup for a loan id it does not have. Recorded whatever its status, since this
+// answer is the error the server reads as unavailable.
+if (wanted('kiva-loan-unknown-id.json')) {
+  const url = 'https://api.kivaws.org/v1/loans/999999999.json?app_id=org.kiva.kivalens'
+  const res = await fetch(url, { headers: KIVA_LOOKUP_HEADERS, signal: AbortSignal.timeout(20_000) })
+  save('kiva-loan-unknown-id.json', { source: url, how: 'one id far beyond any loan Kiva has issued, with the lookup\'s own request headers (KIVA_LOOKUP_HEADERS)', status: res.status, headers: headersOf(res), body: await res.text() })
 }
 
 // The research sheet: Google redirects to a content host, which sends CSV.

@@ -1,0 +1,11 @@
+{
+  "recordedAt": "2026-11-13T09:05:49.029Z",
+  "source": "https://api.kivaws.org/v1/loans/999999999.json?app_id=org.kiva.kivalens",
+  "how": "one id far beyond any loan Kiva has issued, with the lookup's own request headers (KIVA_LOOKUP_HEADERS)",
+  "status": 404,
+  "headers": {
+    "content-type": "application/json; charset=UTF-8",
+    "cache-control": "private, no-store, no-cache, must-revalidate, max-age=0, post-check=0, pre-check=0, proxy-revalidate, no-transform"
+  },
+  "body": "{ \"code\" : \"org.kiva.InvalidIdentifier\"\n, \"message\" : \"Invalid loan ID\" }"
+}
