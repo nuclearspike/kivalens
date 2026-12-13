@@ -258,6 +258,42 @@ export class Loans {
   // reads, and so does a paged read of Kiva already under way (the catalog's search, a lender's
   // loans): those classes have no way to be stopped.
   private killed = false
+
+  // Order overlapping reads by when the page asked, not by the arrival time or
+  // by a server clock. Only a successful answer supersedes an earlier request.
+  // Keep the marks through eviction, but never beyond the last pending read.
+  private readNumber = 0
+  private pendingReads = 0
+  private lastReset = 0
+  private appliedReads = new Map<number, number>()
+
+  private beginLoanRead(): number {
+    this.pendingReads++
+    return ++this.readNumber
+  }
+
+  private endLoanRead(): void {
+    if (--this.pendingReads === 0) this.appliedReads.clear()
+  }
+
+  async withLoanRead<T>(run: (read: number) => Promise<T>): Promise<T> {
+    const read = this.beginLoanRead()
+    try {
+      return await run(read)
+    } finally {
+      this.endLoanRead()
+    }
+  }
+
+  private currentLoanRead(id: number, read: number): boolean {
+    return !this.killed && read >= this.lastReset && read >= (this.appliedReads.get(id) ?? 0)
+  }
+
+  acceptLoanRead(id: number, read: number): boolean {
+    if (!this.currentLoanRead(id, read)) return false
+    if (this.pendingReads) this.appliedReads.set(id, read)
+    return true
+  }
   // Set once init() starts. A catalog made before that (getKivaLoans before the app's startup
   // effect) is the one startup replaces, and the portfolio reads made through it are kept.
   private initStarted = false
@@ -371,9 +407,11 @@ export class Loans {
     }
 
     // Wire the loan-download promise to setKivaLoans
+    const initialRead = ++this.readNumber
     this.loanDownloadPromise
       .then(async (loans) => {
-        this.setKivaLoans(loans, true, true)
+        if (this.killed || this.isReadyFlag) return
+        this.setKivaLoans(loans, true, true, initialRead)
         this.resolveLoansProcessed()
         this.partnerDownloadPromise.then(() => {
           this.notify({ loans_loaded: true, loan_load_progress: { complete: true } })
@@ -446,13 +484,14 @@ export class Loans {
       }
 
       const kivaParams = this.convertCriteriaToKivaParams(crit) ?? {}
+      const read = this.beginLoanRead()
       try {
         const searchInstance = new LoansSearch(kivaParams, true, maxRepaymentDate)
         const loans = await searchInstance.start((progress: ProgressEvent) => {
           this.notify({ loan_load_progress: progress })
         })
         if (this.killed) return
-        this.setKivaLoans(loans)
+        this.setKivaLoans(loans, true, false, read)
         this.notify({ loans_loaded: true })
         mark('kl:catalog:done', { source: 'kiva' })
         this.allDescriptionsLoaded = true
@@ -466,6 +505,8 @@ export class Loans {
       } catch (e) {
         this.catalogFailed = !this.isReadyFlag
         this.fail('Loading the catalog from Kiva', e)
+      } finally {
+        this.endLoanRead()
       }
     }
 
@@ -499,6 +540,7 @@ export class Loans {
       window.clearInterval(this.partnerRefreshHandle)
       this.partnerRefreshHandle = window.setInterval(fetchPartners, 24 * 60 * 60_000)
 
+      const read = this.beginLoanRead()
       try {
         let receivedPages = 0
         const allLoans: KivaLoan[] = []
@@ -532,13 +574,14 @@ export class Loans {
         if (!allLoans.length) throw new Error('The server batch held no loan this page could use')
 
         // Resolve the loan download with all loans
-        this.setKivaLoans(allLoans, true, true)
+        this.setKivaLoans(allLoans, true, true, read)
         this.resolveLoansProcessed()
 
         // Fetch incremental updates since this batch
         try {
+          const deltaRead = ++this.readNumber
           const sinceLast: KivaLoan[] = await req.kl.get(`since/${batch}`)
-          if (sinceLast?.length) this.setKivaLoans(sinceLast, false)
+          if (sinceLast?.length) this.setKivaLoans(sinceLast, false, false, deltaRead)
         } catch (e) {
           cl('since-batch fetch failed (non-fatal)', e)
           reportProblem(`Reading the loans changed since the batch from this site failed: ${reasonOf(e)}`)
@@ -564,6 +607,8 @@ export class Loans {
         cl('KL loan load failed, falling back to Kiva', e)
         reportProblem(`Loading the catalog from this site failed, so it was loaded from Kiva: ${reasonOf(e)}`)
         return loadFromKiva()
+      } finally {
+        this.endLoanRead()
       }
 
       // ---- KL descriptions / keywords ----
@@ -687,6 +732,10 @@ export class Loans {
   // ---- GraphQL description + repayment fetch ----
 
   async fetchDescrAndRepayments(loans: KivaLoan | KivaLoan[]): Promise<void> {
+    return this.withLoanRead(read => this.readDetails(loans, read))
+  }
+
+  private async readDetails(loans: KivaLoan | KivaLoan[], read: number): Promise<void> {
     const loanArr = Array.isArray(loans) ? loans : [loans]
     const ids = loanArr.map((l) => l.id).join(',')
     let data: { loans?: Array<Partial<KivaLoan> & { id: number; kl_lookup_error?: string }> } | undefined
@@ -696,7 +745,9 @@ export class Loans {
         description{texts{en}}
         kl_repayments:repayments {date display amount percent}
       }}`,
-    ) } catch { /* An unavailable KL cache does not establish Kiva's status. */ }
+    ) } catch (error) {
+      reportProblem(`Reading loan details from this site failed: ${reasonOf(error)}`)
+    }
     const found = new Map((Array.isArray(data?.loans) ? data.loans : []).map(loan => [loan.id, loan]))
     const queue = [...loanArr]
     const failures: unknown[] = []
@@ -704,7 +755,9 @@ export class Loans {
     await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
       // A killed catalog's workers take no further loan.
       while (queue.length && !this.killed) {
-        const existing = queue.shift()!
+        const target = queue.shift()!
+        if (!this.currentLoanRead(target.id, read)) continue
+        const existing = this.getById(target.id) ?? target
         let detail = found.get(existing.id)
         try {
           if (!detail || detail.kl_lookup_error || !['fundraising', 'funded', 'expired', 'unavailable'].includes(detail.status ?? '')) {
@@ -717,15 +770,17 @@ export class Loans {
           }
           if (detail.id !== existing.id || !['fundraising', 'funded', 'expired', 'unavailable'].includes(detail.status ?? ''))
             throw new Error('Unverified loan details')
+          if (!this.currentLoanRead(existing.id, read)) continue
           const before = scheduleKey(existing)
-          this.mergeLoanAndNotify(existing, reviveRepaymentFacts(detail), undefined, true)
+          this.mergeLoanAndNotify(existing, reviveRepaymentFacts(detail), undefined, true, read)
           if (scheduleKey(existing) !== before) schedulesChanged++
         } catch (error) {
           // An ID/timestamp-only recent-funding marker can still explain why a
           // loan closed, even if Kiva is temporarily unable to return its story.
+          if (!this.currentLoanRead(existing.id, read)) continue
           const known = found.get(existing.id)
           if (known?.status === 'funded')
-            this.mergeLoanAndNotify(existing, { status: 'funded', funded_amount: existing.loan_amount, basket_amount: 0 })
+            this.mergeLoanAndNotify(existing, { status: 'funded', funded_amount: existing.loan_amount, basket_amount: 0 }, undefined, false, read)
           failures.push(error)
         }
       }
@@ -733,7 +788,7 @@ export class Loans {
     // A killed catalog checked nothing, so it announces nothing.
     // One loan's refresh always tells the page; a basket's only when a schedule it holds
     // changed, which can move a loan in or out of a repayment search or along its sort.
-    if (!this.killed && (!Array.isArray(loans) || schedulesChanged))
+    if (!this.killed && (schedulesChanged || (!Array.isArray(loans) && this.currentLoanRead(loans.id, read))))
       this.notify({ background_updated: Array.isArray(loans) ? schedulesChanged : loanArr.length })
     if (failures.length) {
       // Reported here and rethrown, so its callers do not report it again.
@@ -791,7 +846,8 @@ export class Loans {
         ...partner,
         balancing: portfolio.pb_partner,
       })
-    } catch {
+    } catch (error) {
+      reportProblem(`Building the partner search cache key failed: ${reasonOf(error)}`)
       cacheKey = null
     }
 
@@ -916,13 +972,14 @@ export class Loans {
 
   mergeExtraLoanData(data: { id: number; [key: string]: any }): void {
     const loan = this.getById(data.id)
-    if (loan) {
-      Object.assign(loan, data)
+    if (loan && !this.killed) {
+      if (data.status !== undefined) this.mergeLoanAndNotify(loan, data)
+      else Object.assign(loan, data)
     }
   }
 
-  setKivaLoans(loans: KivaLoan[], reset = true, trustNoDupes = false): void {
-    if (!loans.length) return
+  setKivaLoans(loans: KivaLoan[], reset = true, trustNoDupes = false, read = ++this.readNumber): void {
+    if (!loans.length || this.killed || read < this.lastReset) return
     if (!(loans[0] as any)?.kl_processed) {
       // Only the loans that could be processed go in (ResultProcessors.processLoans).
       loans = ResultProcessors.processLoans(loans)
@@ -930,6 +987,13 @@ export class Loans {
     }
 
     if (reset) {
+      // A newer per-loan check can finish while an older full list is in flight.
+      // Retain its object even if the list omitted it. Never reinsert a pruned one.
+      if (this.appliedReads.size) {
+        const retained = this.loansFromKiva.filter(l => !this.currentLoanRead(l.id, read))
+        loans = loans.filter(l => this.currentLoanRead(l.id, read)).concat(retained)
+      }
+      this.lastReset = read
       this.loansFromKiva = []
       this.indexedLoans = {}
     }
@@ -942,10 +1006,11 @@ export class Loans {
     } else {
       for (const loan of loans) {
         if (!this.hasLoan(loan.id)) {
+          if (!reset && !this.acceptLoanRead(loan.id, read)) continue
           this.loansFromKiva.push(loan)
           this.indexedLoans[loan.id] = loan
         } else {
-          this.mergeLoanAndNotify(this.getById(loan.id)!, loan)
+          this.mergeLoanAndNotify(this.getById(loan.id)!, loan, undefined, false, read)
         }
       }
     }
@@ -1248,13 +1313,16 @@ export class Loans {
   // ---- Kiva search ----
 
   async searchKiva(kivaParams?: Record<string, any> | null, maxRepaymentDate?: Date | null): Promise<void> {
+    const read = this.beginLoanRead()
     const params = kivaParams || this.baseKivaParams
     try {
       const searchInstance = new LoansSearch(params, true, maxRepaymentDate ?? undefined)
       const loans = await searchInstance.start()
-      this.setKivaLoans(loans)
+      this.setKivaLoans(loans, true, false, read)
     } catch (e) {
       this.fail('Searching Kiva', e)
+    } finally {
+      this.endLoanRead()
     }
   }
 
@@ -1374,16 +1442,20 @@ export class Loans {
   // ---- Single-loan refresh ----
 
   async refreshLoan(loan: KivaLoan): Promise<KivaLoan> {
-    const freshLoan = await this.getLoanFromKiva(loan.id)
-    this.mergeLoanAndNotify(loan, freshLoan)
-    return loan
+    return this.withLoanRead(async read => {
+      const freshLoan = await this.getLoanFromKiva(loan.id)
+      const current = this.getById(loan.id) ?? loan
+      this.mergeLoanAndNotify(current, freshLoan, undefined, false, read)
+      return current
+    })
   }
 
   /**
    * CRITICAL: After merging dynamic fields, recalculate computed fields
    * (fix for stale kl_still_needed after sync).
    */
-  mergeLoanAndNotify(existing: KivaLoan, refreshed: Partial<KivaLoan>, extra?: Partial<KivaLoan>, authoritative = false): void {
+  mergeLoanAndNotify(existing: KivaLoan, refreshed: Partial<KivaLoan>, extra?: Partial<KivaLoan>, authoritative = false, read = ++this.readNumber): void {
+    if (!this.acceptLoanRead(existing.id, read)) return
     if (existing.status === 'fundraising') {
       if (existing.funded_amount !== refreshed.funded_amount && refreshed.funded_amount !== undefined) {
         this.runningTotals.funded_amount += refreshed.funded_amount - existing.funded_amount
@@ -1445,16 +1517,18 @@ export class Loans {
 
   async refreshLoans(loanIdArr: number[]): Promise<void> {
     if (!loanIdArr.length) return
+    const read = this.beginLoanRead()
     try {
       const batchInstance = new LoanBatch(loanIdArr)
       const loans = await batchInstance.start()
       const newLoans: KivaLoan[] = []
       let schedulesChanged = 0
       for (const loan of loans as KivaLoan[]) {
+        if (!this.currentLoanRead(loan.id, read)) continue
         const existing = this.indexedLoans[loan.id]
         if (existing) {
           const before = scheduleKey(existing)
-          this.mergeLoanAndNotify(existing, loan)
+          this.mergeLoanAndNotify(existing, loan, undefined, false, read)
           if (scheduleKey(existing) !== before) schedulesChanged++
         } else {
           this.runningTotals.funded_amount += 25
@@ -1463,12 +1537,14 @@ export class Loans {
         }
       }
       if (newLoans.length) {
-        this.setKivaLoans(newLoans, false)
+        this.setKivaLoans(newLoans, false, false, read)
       }
       // A changed schedule can move a loan in or out of a repayment search or along its sort.
       if (schedulesChanged && !this.killed) this.notify({ background_updated: schedulesChanged })
     } catch (e) {
       this.fail('Refreshing loans from Kiva', e)
+    } finally {
+      this.endLoanRead()
     }
   }
 
@@ -1486,10 +1562,11 @@ export class Loans {
 
   async newLoanNotice(idArr: number[]): Promise<void> {
     if (!this.isReady() || !idArr.length) return
+    const read = this.beginLoanRead()
     try {
       const batchInstance = new LoanBatch(idArr)
       const raw = await batchInstance.start()
-      const loans = (raw as KivaLoan[]).filter((l) => l.status === 'fundraising')
+      const loans = (raw as KivaLoan[]).filter((l) => l.status === 'fundraising' && this.currentLoanRead(l.id, read))
       if (!loans.length) return
 
       cl('newLoanNotice:', loans)
@@ -1502,11 +1579,13 @@ export class Loans {
       }
       // In the catalog first, then announced: whoever hears new_loans reads the
       // catalog, and would not find loans that were only on their way in.
-      this.setKivaLoans(loans, false)
+      this.setKivaLoans(loans, false, false, read)
       this.notify({ new_loans: loans })
       this.notify({ running_totals_change: this.runningTotals })
     } catch (e) {
       this.fail('Fetching new loans from Kiva', e)
+    } finally {
+      this.endLoanRead()
     }
   }
 
@@ -1535,6 +1614,7 @@ export class Loans {
   async backgroundResync(shouldNotify = false): Promise<void> {
     // The catch-up after a load and the resync interval both come here.
     if (this.killed) return
+    const read = this.beginLoanRead()
     this.backgroundResyncCount++
     const resyncNum = this.backgroundResyncCount
 
@@ -1550,6 +1630,7 @@ export class Loans {
       const loansAdded: number[] = []
 
       for (const loan of loans) {
+        if (!this.currentLoanRead(loan.id, read)) continue
         const existing = this.indexedLoans[loan.id]
         if (existing) {
           if (
@@ -1559,7 +1640,7 @@ export class Loans {
           ) {
             loansUpdated++
           }
-          this.mergeLoanAndNotify(existing, loan, { kl_background_resync: resyncNum } as any)
+          this.mergeLoanAndNotify(existing, loan, { kl_background_resync: resyncNum } as any, false, read)
         } else {
           loansAdded.push(loan.id)
         }
@@ -1570,7 +1651,7 @@ export class Loans {
 
       // Find loans that are still fundraising but weren't in the resync results
       const miaLoanIds = this.loansFromKiva
-        .filter((l) => l.status === 'fundraising' && (l as any).kl_background_resync !== resyncNum)
+        .filter((l) => this.currentLoanRead(l.id, read) && l.status === 'fundraising' && (l as any).kl_background_resync !== resyncNum)
         .map((l) => l.id)
 
       // Refresh the missing loans
@@ -1583,6 +1664,8 @@ export class Loans {
       if (shouldNotify) this.notify({ backgroundResync: { state: 'done' } })
     } catch (e) {
       this.fail('Catching up from Kiva', e)
+    } finally {
+      this.endLoanRead()
     }
   }
 

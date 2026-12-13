@@ -354,45 +354,50 @@ export const useLoanStore = create<LoanState & LoanActions>()(
         // Verify each orphan independently. Kiva's batch loans() endpoint 404s
         // the WHOLE request if any single id is invalid, so one dead id would
         // mask the status of the others. Per-id isolates each outcome.
-        const probes: OrphanProbe[] = await Promise.all(
-          orphanIds.map(async (id): Promise<OrphanProbe> => {
-            try {
-              const loans = await kl.fetchLoansByIds([id])
-              const loan = loans.find((l) => l.id === id)
-              // Only act on the loan we actually asked for. A success that
-              // didn't return it is ambiguous — keep rather than destroy.
-              return loan ? { id, loan } : { id, transientError: true }
-            } catch (e) {
-              const msg = e instanceof Error ? e.message : String(e)
-              // "Invalid loan ID" => the loan is gone (removable). Anything
-              // else (network / 5xx) is transient => keep and retry later.
-              const gone = /InvalidIdentifier|Invalid loan ID/i.test(msg)
-              return { id, loan: gone ? null : undefined, transientError: !gone }
+        await kl.withLoanRead(async read => {
+          const answers: OrphanProbe[] = await Promise.all(
+            orphanIds.map(async (id): Promise<OrphanProbe> => {
+              try {
+                const loans = await kl.fetchLoansByIds([id])
+                const loan = loans.find((l) => l.id === id)
+                // Only act on the loan we actually asked for. A success that
+                // didn't return it is ambiguous — keep rather than destroy.
+                return loan ? { id, loan } : { id, transientError: true }
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e)
+                // "Invalid loan ID" => the loan is gone (removable). Anything
+                // else (network / 5xx) is transient => keep and retry later.
+                const gone = /InvalidIdentifier|Invalid loan ID/i.test(msg)
+                return { id, loan: gone ? null : undefined, transientError: !gone }
+              }
+            }),
+          )
+          // Recheck after the entire group settles. Another lookup may have
+          // verified a loan while a slower orphan was still in flight.
+          const probes = answers.filter(p => !p.transientError && kl.acceptLoanRead(p.id, read))
+          const { removeIds, fundraising } = partitionBasketOrphans(probes)
+          // Still-fundraising orphans were merely absent from the local set;
+          // hydrate them so they display instead of vanishing from the basket.
+          const loanById = new Map(
+            probes.filter((p) => p.loan).map((p) => [p.id, p.loan as unknown as KivaLoan]),
+          )
+          const fundraisingLoans = fundraising
+            .map((id) => loanById.get(id))
+            .filter((l): l is KivaLoan => Boolean(l))
+          if (fundraisingLoans.length) kl.setKivaLoans(fundraisingLoans, false, false, read)
+          if (!fundraisingLoans.length && !removeIds.length) return
+          set((s) => {
+            if (fundraisingLoans.length) {
+              // Sync the store's reactive loan array with the singleton so basket
+              // entries recompute and the newly hydrated loans show.
+              s.loans = kl.loansFromKiva as never
+              s.loanCount = countFundraising(kl.loansFromKiva)
             }
-          }),
-        )
-        const { removeIds, fundraising } = partitionBasketOrphans(probes)
-        // Still-fundraising orphans were merely absent from the local set;
-        // hydrate them so they display instead of vanishing from the basket.
-        const loanById = new Map(
-          probes.filter((p) => p.loan).map((p) => [p.id, p.loan as unknown as KivaLoan]),
-        )
-        const fundraisingLoans = fundraising
-          .map((id) => loanById.get(id))
-          .filter((l): l is KivaLoan => Boolean(l))
-        if (fundraisingLoans.length) kl.setKivaLoans(fundraisingLoans, false)
-        if (!fundraisingLoans.length && !removeIds.length) return
-        set((s) => {
-          if (fundraisingLoans.length) {
-            // Sync the store's reactive loan array with the singleton so basket
-            // entries recompute and the newly hydrated loans show.
-            s.loans = kl.loansFromKiva as never
-            s.loanCount = countFundraising(kl.loansFromKiva)
-          }
-          if (removeIds.length) {
-            s.basket = s.basket.filter((bi) => !removeIds.includes(bi.loan_id))
-            s.basketNotice = { unavailable: removeIds.length }
-          }
+            if (removeIds.length) {
+              s.basket = s.basket.filter((bi) => !removeIds.includes(bi.loan_id))
+              s.basketNotice = { unavailable: removeIds.length }
+            }
+          })
         })
       },
 

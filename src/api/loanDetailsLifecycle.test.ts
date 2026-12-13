@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Loans } from './kiva'
+import { Loans, LoanBatch, LoansSearch } from './kiva'
+import { recorded } from '../test/upstream'
 import { req } from './kivajs/req'
 import type { KivaLoan } from '../types'
 import { held } from '../test/lateWork'
@@ -21,6 +22,100 @@ const catalog = () => {
 afterEach(() => {
   vi.restoreAllMocks()
   for (const loans of made.splice(0)) loans.kill()
+})
+
+describe('overlapping loan reads', () => {
+  function example() {
+    const answers = recorded('kiva-loan-details-closed.json')
+    const open = answers.earlier![0] as unknown as KivaLoan
+    const closed = answers.loans!.find(l => l.id === open.id)! as unknown as KivaLoan
+    const loan = { ...open, kl_processed: new Date() } as KivaLoan
+    const kl = catalog()
+    kl.setKivaLoans([loan])
+    return { kl, loan, open, closed }
+  }
+
+  it.each(['basket', 'selection', 'single', 'batch', 'resync', 'notice', 'reset'])(
+    'an older %s reply cannot reopen a loan after a confirmed closure', async (path) => {
+      const { kl, loan, open, closed } = example()
+      const late = held<KivaLoan[]>()
+      const graph = vi.spyOn(req.kl, 'graph')
+      if (path === 'basket' || path === 'selection')
+        graph.mockReturnValueOnce(late.promise.then(loans => ({ loans })))
+      graph.mockResolvedValue({ loans: [closed] })
+      vi.spyOn(kl, 'getLoanFromKiva').mockReturnValue(late.promise.then(rows => rows[0]))
+      vi.spyOn(LoanBatch.prototype, 'start').mockReturnValue(late.promise)
+      vi.spyOn(LoansSearch.prototype, 'start').mockReturnValue(late.promise)
+      const first = path === 'single' ? kl.refreshLoan(loan)
+        : path === 'batch' ? kl.refreshLoans([loan.id])
+        : path === 'resync' ? kl.backgroundResync()
+        : path === 'notice' ? kl.newLoanNotice([loan.id])
+        : path === 'reset' ? kl.searchKiva()
+        : kl.fetchDescrAndRepayments(path === 'basket' ? [loan] : loan)
+      await kl.fetchDescrAndRepayments(loan)
+      expect(loan.status).toBe('funded')
+      const updates: unknown[] = []
+      kl.onNotify(m => { if (m.loan_updated || m.new_loans) updates.push(m) })
+      late.resolve([{ ...open, kl_processed: new Date() } as KivaLoan])
+      await first
+      expect(kl.getById(loan.id)).toMatchObject({ status: 'funded', funded_amount: closed.funded_amount, kl_still_needed: 0 })
+      expect(updates).toEqual([])
+    },
+  )
+
+  it('a late closed reply cannot erase a more recent verified open status', async () => {
+    const { kl, loan, open, closed } = example()
+    const late = held<KivaLoan>()
+    vi.spyOn(kl, 'getLoanFromKiva').mockReturnValueOnce(late.promise)
+    const first = kl.refreshLoan(loan)
+    vi.spyOn(req.kl, 'graph').mockResolvedValue({ loans: [open] })
+    await kl.fetchDescrAndRepayments(loan)
+    late.resolve(closed)
+    await first
+    expect(loan.status).toBe('fundraising')
+    expect(kl.runningTotals.funded_loans).toBe(0)
+  })
+
+  it('a failed newer request does not suppress a valid reply', async () => {
+    const { kl, loan, closed } = example()
+    const late = held<KivaLoan>()
+    vi.spyOn(kl, 'getLoanFromKiva').mockReturnValueOnce(late.promise).mockRejectedValueOnce(new Error('offline'))
+    const first = kl.refreshLoan(loan)
+    await expect(kl.refreshLoan(loan)).rejects.toThrow('offline')
+    late.resolve(closed)
+    await first
+    expect(loan.status).toBe('funded')
+  })
+
+  it('applies the other loan in a late basket reply and skips the obsolete fallback', async () => {
+    const { kl, loan, closed } = example()
+    const expired = recorded('kiva-loan-details-closed.json').loans!.find(l => l.status === 'expired')! as unknown as KivaLoan
+    const other = { ...expired, status: 'fundraising', kl_processed: new Date() } as KivaLoan
+    kl.setKivaLoans([other], false)
+    const late = held<{ loans: KivaLoan[] }>()
+    vi.spyOn(req.kl, 'graph').mockReturnValueOnce(late.promise).mockResolvedValue({ loans: [closed] })
+    const fallback = vi.spyOn(kl, 'getLoanFromKiva').mockRejectedValue(new Error('obsolete'))
+    const first = kl.fetchDescrAndRepayments([loan, other])
+    await kl.fetchDescrAndRepayments(loan)
+    late.resolve({ loans: [expired] })
+    await first
+    expect(fallback).not.toHaveBeenCalled()
+    expect(loan.status).toBe('funded')
+    expect(other.status).toBe('expired')
+  })
+
+  it('a late batch cannot insert a loan again after the page removes it', async () => {
+    const { kl, loan, open, closed } = example()
+    const late = held<KivaLoan[]>()
+    vi.spyOn(LoanBatch.prototype, 'start').mockReturnValue(late.promise)
+    const first = kl.refreshLoans([loan.id])
+    vi.spyOn(req.kl, 'graph').mockResolvedValue({ loans: [closed] })
+    await kl.fetchDescrAndRepayments(loan)
+    kl.pruneNonFundraising()
+    late.resolve([{ ...open, kl_processed: new Date() } as KivaLoan])
+    await first
+    expect(kl.getById(loan.id)).toBeUndefined()
+  })
 })
 
 describe('web borrower selection lifecycle', () => {
