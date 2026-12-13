@@ -12,7 +12,7 @@ describe('the month a schedule row belongs to', () => {
     // The time handed to a formatter is in February here, wherever here is.
     // Read from `date` instead, it is 31 January anywhere west of Greenwich.
     const when = new Date(repaymentMonthDate(fromServer)!)
-    expect([when.getFullYear(), when.getMonth()]).toEqual([2027, 1])
+    expect([when.getUTCFullYear(), when.getUTCMonth()]).toEqual([2027, 1])
   })
 
   it('does not take the month from the timestamp when the row names one', () => {
@@ -41,7 +41,7 @@ describe('the month a schedule row belongs to', () => {
   it('gives a formatter a time in the month asked for', () => {
     for (const index of [2027 * 12, 2027 * 12 + 11, 2031 * 12 + 3]) {
       const when = new Date(monthIndexToDate(index))
-      expect(when.getFullYear() * 12 + when.getMonth()).toBe(index)
+      expect(when.getUTCFullYear() * 12 + when.getUTCMonth()).toBe(index)
     }
   })
 

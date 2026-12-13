@@ -32,9 +32,8 @@ export declare const BALANCER_SETTINGS: ReadonlyArray<{
   absent: string | number
 }>
 export declare const LIMIT_BY_VALUES: readonly string[]
+/** The longest value an address may give one field: room for every list the panel can write. */
 export declare const MAX_STRING_LENGTH: number
-export declare const MIN_NUMBER: number
-export declare const MAX_NUMBER: number
 export declare const FEED_FIELDS: readonly ['name', 'link_to', 'lender_id']
 export type FeedField = (typeof FEED_FIELDS)[number]
 export declare const DEFAULT_FEED_NAME: string

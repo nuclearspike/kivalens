@@ -4,6 +4,7 @@ import { filterLoans, filterPartners, sortLoans } from '../../server/loanFilter.
 import { criteriaFromParams, criteriaToSearch } from '../../server/criteriaUrl.mjs'
 import { activeCriteria } from './criteriaActive'
 import type { Criteria } from '../types'
+import * as options from './criteriaOptions'
 
 // Minimal but representative fixtures exercising the criteria the filter reads.
 const mkLoan = (o: Record<string, unknown>) => ({
@@ -322,9 +323,9 @@ describe('a list applies the entries its address carries', () => {
   // chip, counting one value, dropped "All". The filter, the chip and the address read a list
   // as the same entries (listEntries; partner ids as partnerIds).
   const tagged = [
-    mkLoan({ id: 1, sector: 'Retail', partner_id: 10, kls_tags: ['Women'] }),
-    mkLoan({ id: 2, sector: 'Food', partner_id: 20, kls_tags: ['Women', 'Repeat'] }),
-    mkLoan({ id: 5, sector: 'Agriculture', partner_id: 10, kls_tags: [] }),
+    mkLoan({ id: 1, sector: 'Retail', partner_id: 10, kls_tags: ['Women'], themes: ['any:Group'], terms: { repayment_interval: 'Monthly', loss_liability: { currency_exchange: 'lender' } } }),
+    mkLoan({ id: 2, sector: 'Food', partner_id: 20, kls_tags: ['Women', 'Repeat'], themes: ['Group'], terms: { repayment_interval: 'Irregularly', loss_liability: { currency_exchange: 'shared' } } }),
+    mkLoan({ id: 5, sector: 'Agriculture', partner_id: 10, kls_tags: [], terms: { repayment_interval: 'At end of term', loss_liability: { currency_exchange: 'partner' } } }),
   ]
   const ids = (c: Record<string, unknown>) =>
     filterLoans(c, { loans: tagged, activePartners, atheistListProcessed: false })
@@ -348,6 +349,17 @@ describe('a list applies the entries its address carries', () => {
     ['blank entry beside a sector, Any', search({ sector: ['Retail', ' '] }), 'loan.sector', [1], { value: 'Retail' }],
     ['blank entry beside a region, All', search({}, { direct: 'mfi', region: ['af', ' '], region_all_any_none: 'all' }), 'partner.region', [1, 5], { value: 'af' }],
     ['a partner id beside one that is not, All', search({}, { direct: 'mfi', partners: 'abc,10', partners_all_any_none: 'all' }), 'partner.partners', [1, 5], { value: '10' }],
+    // Codex round 13: repayment interval and currency-loss liability compared the list as
+    // given, so one entry holding two choices matched no loan on the page while the address,
+    // written as its text, matched both; a numeric partners value applied on the page and was
+    // left out of the address; and a value written like a mode was read back as that mode.
+    ['repayment intervals in a nested list', search({ repayment_interval: [['Monthly', 'Irregularly']] }), 'loan.repayment_interval', [1, 2], { value: 'Monthly, Irregularly' }],
+    ['currency-loss liability, one entry holding two', search({ currency_exchange_loss_liability: ['lender,shared'] }), 'loan.currency_exchange_loss_liability', [1, 2], { value: 'lender, shared' }],
+    ['currency-loss liability beside an unreadable entry', search({ currency_exchange_loss_liability: [odd, 'partner'] }), 'loan.currency_exchange_loss_liability', [5], { value: 'partner' }],
+    ['only a blank repayment interval', search({ repayment_interval: [' '] }), 'loan.repayment_interval', [1, 2, 5], null],
+    ['a partner id given as a number', search({}, { direct: 'mfi', partners: 10 }), 'partner.partners', [1, 5], { value: '10' }],
+    ['a theme named like a mode', search({ themes: 'any:Group' }), 'loan.themes', [1], { value: 'any:Group' }],
+    ['a sector named like a mode, Any', search({ sector: 'all:Retail' }), 'loan.sector', [], { value: 'all:Retail' }],
   ]
   it.each(cases)('%s: the page, the address and the chip agree', (_name, c, id, expected, chip) => {
     const read = viaAddress(c)
@@ -358,5 +370,27 @@ describe('a list applies the entries its address carries', () => {
       if (chip === null) expect(found).toBeUndefined()
       else expect({ value: found?.value, modifier: found?.modifier }).toEqual({ value: chip.value, modifier: chip.modifier })
     }
+  })
+})
+
+describe('list entries are read without the spaces around them', () => {
+  it('applies every choice of a list written with spaces after its commas, as the summary names them', () => {
+    // Codex review of fe74044c: the filter kept " Irregularly" and matched Monthly loans only.
+    const byTerms = [
+      mkLoan({ id: 1, sector: 'Agriculture', terms: { repayment_interval: 'Monthly' } }),
+      mkLoan({ id: 2, sector: 'Retail', terms: { repayment_interval: 'Irregularly' } }),
+      mkLoan({ id: 3, sector: 'Food', terms: { repayment_interval: 'At end of term' } }),
+    ]
+    const ids = (loan: Record<string, unknown>) =>
+      filterLoans({ loan }, { loans: byTerms, activePartners, atheistListProcessed: false }).map((l: { id: number }) => l.id).sort()
+    expect(ids({ repayment_interval: 'Monthly, Irregularly' })).toEqual([1, 2])
+    expect(ids({ sector: 'Agriculture, Retail' })).toEqual([1, 2])
+    expect(ids({ sector: ' Food ', sector_all_any_none: 'none' })).toEqual([1, 2])
+  })
+
+  it('changes no choice a control writes: none begins or ends with a space', () => {
+    const lists = Object.entries(options).filter(([, v]) => Array.isArray(v)) as Array<[string, Array<{ value: string }>]>
+    expect(lists.length).toBeGreaterThan(10)
+    expect(lists.flatMap(([name, opts]) => opts.filter((o) => o.value !== o.value.trim()).map((o) => `${name}: "${o.value}"`))).toEqual([])
   })
 })

@@ -4,7 +4,7 @@ import { Button } from '../ui'
 import { useI18n } from '../i18n'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
-import { DEFAULT_SAVED_SEARCH_NAMES, balancesWhenLoaded, countSavedSearch, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
+import { DEFAULT_SAVED_SEARCH_NAMES, asLoaded, balancesWhenLoaded, countSavedSearch, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
 import { useCriteriaHistory } from '../stores/criteriaHistoryStore'
@@ -177,7 +177,7 @@ export default function SearchHome() {
           const crit = savedSearches[name]
           if (!crit) continue
           try {
-            const found = kl.filter(inSavedSearchMode(crit as Criteria), false) as KivaLoan[]
+            const found = kl.filter(asLoaded(crit as Criteria), false) as KivaLoan[]
             newBySearch[name] = found.filter((l) => postedAt(l) > prev).length
           } catch {
             newBySearch[name] = 0

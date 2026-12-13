@@ -22,11 +22,11 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, partnerCriteriaSet, rangeBound, resolvePartnerMode, type RangeTotal } from '../../server/loanFilter.mjs'
+import { appliedPortfolio, balancerSettings, limitToCount, listEntries, partnerCriteriaSet, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
-import { RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
+import { LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { dropdownOptionCounts } from '../lib/optionCounts'
-import { LIMIT_BY_LABEL_KEY } from '../lib/criteriaActive'
+import { LIMIT_BY_LABEL_KEY, partnerTerms } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
 import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, activatesRefusedBalancer } from '../lib/mfiOnlyPrompt'
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
@@ -114,10 +114,16 @@ const BALANCER_OPTIONS: Record<PortfolioBalancerKey, BalancerMeta> = {
 // Utility: parse comma-separated string to multi-select values and back
 // ---------------------------------------------------------------------------
 
-function csvToOptions(csv: unknown, optionsList: SelectOption[]): SelectOption[] {
-  if (!csv) return []
-  const values = String(csv).split(',').filter(Boolean)
-  return values
+// A single value as the filter reads it: text only, so a control shows no choice for a value
+// the filter ignores (a number, true, an imported object), never one it does not apply.
+function textOf(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+
+// A list's chosen options are the entries the filter applies: listEntries, or on the Partner
+// tab partnerTerms, which reads partner ids from a number too, as the partner tester does.
+function csvToOptions(entries: string[], optionsList: SelectOption[]): SelectOption[] {
+  return entries
     .map((v) => optionsList.find((o) => o.value === v))
     .filter((o): o is SelectOption => o !== undefined)
 }
@@ -228,6 +234,7 @@ function SelectRow({
   onInspect,
   onInspectEnd,
   fieldKey,
+  partnerField,
   distribution,
   distributionNote,
   sortMode,
@@ -250,6 +257,8 @@ function SelectRow({
   onInspectEnd?: () => void
   /** criteria field key — exposes data-aikl="crit-<key>" so the AI can point here */
   fieldKey?: string
+  /** a Partner tab list, whose entries are read as the partner tester reads them (partnerTerms) */
+  partnerField?: boolean
   /** option label -> count; draws in-list distribution bars + the sort tabs */
   distribution?: Record<string, number>
   /** The result caps the counts apply (resultCapsText); said under the sort tabs. */
@@ -267,10 +276,10 @@ function SelectRow({
 
   const selectedOptions = useMemo(() => {
     if (!isMulti) {
-      return localizedOptions.find((o) => o.value === String(value ?? '')) ?? null
+      return localizedOptions.find((o) => o.value === textOf(value)) ?? null
     }
-    return csvToOptions(value, localizedOptions)
-  }, [value, localizedOptions, isMulti])
+    return csvToOptions(partnerField ? partnerTerms(fieldKey ?? '', value) : listEntries(value), localizedOptions)
+  }, [value, localizedOptions, isMulti, partnerField, fieldKey])
 
   const handleChange = useCallback(
     (newVal: MultiValue<SelectOption> | SingleValue<SelectOption>) => {
@@ -363,6 +372,7 @@ export function RangeExactControl({
   const { t } = useI18n()
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
+
 
   const cMin = rangeBound(minVal)
   const cMax = rangeBound(maxVal)
@@ -555,6 +565,8 @@ function LimitResultRow({
 }) {
   const { t } = useI18n()
   const v = value ?? { enabled: false, count: 1, limit_by: 'Partner' }
+  const by = v.limit_by ?? 'Partner'
+  const limitBy = typeof by === 'string' && LIMIT_BY_VALUES.includes(by) ? by : null
 
   return (
     <Row className="mb-2" data-aikl="crit-limit_to">
@@ -573,7 +585,8 @@ function LimitResultRow({
             size="sm"
             style={{ width: 60 }}
             min={1}
-            value={v.count ?? 1}
+            // The count the filter keeps (limitToCount): an imported one it cannot read is 1.
+            value={limitToCount(v)}
             disabled={!v.enabled}
             // A whole number of at least 1, as the filter reads it (limitToCount).
             onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
@@ -587,7 +600,8 @@ function LimitResultRow({
                 { value: 'Sector', label: t('sector_2') },
                 { value: 'Activity', label: t('activity_2') },
               ]}
-              value={{ value: v.limit_by ?? 'Partner', label: t(LIMIT_BY_LABEL_KEY[v.limit_by ?? 'Partner'] ?? 'partner_2') }}
+              // The group the filter limits by; one it does not know (an imported value) shows none.
+              value={limitBy ? { value: limitBy, label: t(LIMIT_BY_LABEL_KEY[limitBy]) } : null}
               isDisabled={!v.enabled}
               isClearable={false}
               onChange={(opt) => onChange({ ...v, limit_by: opt?.value ?? 'Partner' })}
@@ -987,7 +1001,7 @@ export function LoanCriteriaPanel({
       <InputRow
         fieldKey="use"
         label={t('use_description')}
-        value={String(loan['use'] ?? '')}
+        value={textOf(loan['use'])}
         onChange={(val) => onUpdate('loan', 'use', val)}
         placeholder={locale !== 'en' ? t('search_english') : undefined}
         // Kiva's loan text is English whatever language KivaLens is shown in, so
@@ -997,7 +1011,7 @@ export function LoanCriteriaPanel({
       <InputRow
         fieldKey="name"
         label={t('name')}
-        value={String(loan['name'] ?? '')}
+        value={textOf(loan['name'])}
         onChange={(val) => onUpdate('loan', 'name', val)}
       />
 
@@ -1009,7 +1023,7 @@ export function LoanCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={loan[sel.key]}
-          aanValue={sel.hasAan ? String(loan[`${sel.key}_all_any_none`] ?? '') : undefined}
+          aanValue={sel.hasAan ? valueText(loan[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('loan', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('loan', `${sel.key}_all_any_none`, val) : undefined}
           helpText={sel.helpText}
@@ -1140,7 +1154,8 @@ export function PartnerCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={partner[sel.key]}
-          aanValue={sel.hasAan ? String(partner[`${sel.key}_all_any_none`] ?? '') : undefined}
+          partnerField
+          aanValue={sel.hasAan ? valueText(partner[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('partner', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('partner', `${sel.key}_all_any_none`, val) : undefined}
           helpText={sel.helpText}

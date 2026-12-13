@@ -54,6 +54,18 @@ function isSingleSearch(obj: unknown): boolean {
   return !!(o.loan || o.partner || o.portfolio)
 }
 
+/** An imported search's name: text or a number as written, or the fallback when it has none (blank, or a list or object, which names nothing). */
+function nameOf(name: unknown, fallback: string): string {
+  return (typeof name === 'string' || typeof name === 'number' ? String(name) : '') || fallback
+}
+
+/** What an import came to, search by search: new, replacing a saved search of the same name, or not kept. */
+interface ImportReport {
+  added: string[]
+  replaced: string[]
+  refused: string[]
+}
+
 function stripName(obj: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...obj }
   delete copy.name
@@ -71,15 +83,23 @@ function collectSearches(
 ): Record<string, SavedSearch> {
   const out: Record<string, SavedSearch> = {}
   if (Array.isArray(obj)) {
+    // A name given in the document stays with its search. A second search with that name, and
+    // a search with no name, take the next number no other search in the document has, so no
+    // search in it replaces another.
+    const given = new Set(obj.map((item: Record<string, unknown>) => nameOf(item?.name, '')).filter(Boolean))
     obj.forEach((item: Record<string, unknown>, i) => {
-      const name = String(item?.name ?? (i === 0 ? fallbackName : `${fallbackName} ${i + 1}`))
+      const own = nameOf(item?.name, '')
+      let name = own || (i === 0 ? fallbackName : `${fallbackName} ${i + 1}`)
+      for (let n = 2; Object.hasOwn(out, name) || (name !== own && given.has(name)); n++) {
+        name = `${own || fallbackName} ${n}`
+      }
       out[name] = stripName(item) as unknown as SavedSearch
     })
     return out
   }
   if (isSingleSearch(obj)) {
     const o = obj as Record<string, unknown>
-    out[String(o.name ?? fallbackName)] = stripName(o) as unknown as SavedSearch
+    out[nameOf(o.name, fallbackName)] = stripName(o) as unknown as SavedSearch
     return out
   }
   for (const [name, value] of Object.entries((obj ?? {}) as Record<string, unknown>)) {
@@ -118,9 +138,27 @@ export function SavedSearches() {
   const [importError, setImportError] = useState<string | null>(null)
   const [importValid, setImportValid] = useState(false)
 
+  // The last import's outcome, said under the import buttons; a search not kept stays said until dismissed.
+  const [importReport, setImportReport] = useState<ImportReport | null>(null)
+
   const refreshList = useCallback(() => {
     setSearches(getSavedSearchNames())
   }, [getSavedSearchNames])
+
+  /** Saves the searches and says what each came to, as the store reports it. */
+  const addSearches = useCallback((incoming: Record<string, SavedSearch>): ImportReport => {
+    const report = importSearches(incoming)
+    refreshList()
+    setImportReport(report)
+    return report
+  }, [importSearches, refreshList])
+
+  // A report of searches all kept is a brief acknowledgement; one that names a search not kept stays.
+  useEffect(() => {
+    if (!importReport || importReport.refused.length) return
+    const timer = setTimeout(() => setImportReport(null), 8000)
+    return () => clearTimeout(timer)
+  }, [importReport])
 
   // Refresh when savedSearches changes in the store
   useEffect(() => {
@@ -209,12 +247,13 @@ export function SavedSearches() {
         { title: t('shared_searches'), confirmLabel: t('add_them'), cancelLabel: t('cancel') },
       )
       if (ok) {
-        const added = importSearches(incoming)
-        refreshList()
-        if (added.length) setSelected(added[0])
+        const { added, replaced } = addSearches(incoming)
+        const kept = new Set([...added, ...replaced])
+        const first = Object.keys(incoming).find((name) => kept.has(name))
+        if (first) setSelected(first)
       }
     })()
-  }, [searchParams, setSearchParams, savedSearches, importSearches, refreshList, t, locale, number])
+  }, [searchParams, setSearchParams, savedSearches, addSearches, t, locale, number])
 
   const handleSelect = useCallback((name: string) => {
     setSelected(name)
@@ -365,9 +404,7 @@ export function SavedSearches() {
           const obj = JSON.parse(ev.target?.result as string) as unknown
           const err = validateCriteria(obj, t)
           if (err) { void showAlert(err); return }
-          importSearches(collectSearches(obj, file.name.replace('.json', '')))
-          refreshList()
-           void showAlert(t('import_successful'))
+          addSearches(collectSearches(obj, file.name.replace('.json', '')))
         } catch (ex) {
           void showAlert(t('invalid_json_file_message', { message: ex instanceof Error ? ex.message : String(ex) }))
         }
@@ -375,7 +412,7 @@ export function SavedSearches() {
       reader.readAsText(file)
       e.target.value = ''
     },
-    [importSearches, refreshList, t],
+    [addSearches, t],
   )
 
   const handleImportJSONChange = useCallback((text: string) => {
@@ -410,13 +447,35 @@ export function SavedSearches() {
         void showAlert(t('please_enter_name_search'))
         return
       }
-      importSearches(collectSearches(obj, importName.trim() || 'Imported'))
-      refreshList()
-      setShowImportModal(false)
+      const { refused } = addSearches(collectSearches(obj, importName.trim() || 'Imported'))
+      // A search not kept leaves the pasted text open, with the report, to be changed or closed.
+      if (!refused.length) setShowImportModal(false)
     } catch (ex) {
       void showAlert(t('error_message', { message: ex instanceof Error ? ex.message : String(ex) }))
     }
-  }, [importJSON, importName, importSearches, refreshList, t])
+  }, [importJSON, importName, addSearches, t])
+
+  const one = (n: number) => pluralCategory(locale, n) === 'one'
+  const shownNames = (names: string[]) => names.map((n) => t(n)).join(', ')
+  const reportLines = (r: ImportReport): string[] => {
+    const lines: string[] = []
+    if (r.added.length) lines.push(t(one(r.added.length) ? 'import_added_one' : 'import_added', { count: number(r.added.length), names: shownNames(r.added) }))
+    if (r.replaced.length) lines.push(t(one(r.replaced.length) ? 'import_replaced_one' : 'import_replaced', { count: number(r.replaced.length), names: shownNames(r.replaced) }))
+    if (r.refused.length) lines.push(t('searches_not_added_too_deep', { names: r.refused.join(', ') }))
+    return lines.length ? lines : [t('import_nothing_added')]
+  }
+  const reportAlert = (r: ImportReport, className: string, style?: React.CSSProperties) => (
+    <Alert
+      variant={r.refused.length ? 'warning' : 'success'}
+      className={className}
+      style={style}
+      role="status"
+      dismissible
+      onClose={() => setImportReport(null)}
+    >
+      {reportLines(r).map((line) => <div key={line}>{line}</div>)}
+    </Alert>
+  )
 
   // Parse import for preview
   let parsedImport: unknown = null
@@ -436,7 +495,9 @@ export function SavedSearches() {
               <Button onClick={handleSelectNone}>{t('select_none')}</Button>
             </ButtonGroup>
           </div>
-          <div style={{ height: 'calc(100vh - 230px)', overflowY: 'auto' }}>
+          {/* The import report lies over the foot of the list, so it moves nothing as it comes and goes. */}
+          <div style={{ position: 'relative' }}>
+          <div style={{ height: 'calc(100vh - 230px)', overflowY: 'auto', isolation: 'isolate' }}>
             <ListGroup>
               {searches.map((name) => (
                 <ListGroup.Item
@@ -468,8 +529,14 @@ export function SavedSearches() {
               <p style={{ color: 'var(--kl-text-muted)', padding: 12 }}>{t('no_saved_searches_yet')}</p>
             ) : null}
           </div>
-          <div style={{ paddingTop: 8, borderTop: '1px solid var(--kl-border)' }}>
-            <ButtonGroup size="sm" className="mb-1">
+          {importReport && !showImportModal ? (
+            <div style={{ position: 'absolute', left: 8, right: 8, bottom: 8, zIndex: 1, pointerEvents: 'none' }}>
+              {reportAlert(importReport, 'mb-0 kl-import-report', { pointerEvents: 'auto', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)' })}
+            </div>
+          ) : null}
+          </div>
+          <div className="d-flex flex-column align-items-start gap-1" style={{ paddingTop: 8, borderTop: '1px solid var(--kl-border)' }}>
+            <ButtonGroup size="sm">
               <Button onClick={handleExportAll}>{t('export_all')}</Button>
               <Button onClick={handleExportSelected} disabled={checkedNames.length === 0}>
                 {t('export_checked_count', { count: checkedNames.length })}
@@ -489,7 +556,7 @@ export function SavedSearches() {
                     style={{ position: 'absolute', top: 0, right: 0, opacity: 0, width: '100%', height: '100%', cursor: 'pointer' }}
                   />
                 </Button>
-                <Button onClick={() => setShowImportModal(true)}>
+                <Button onClick={() => { setImportReport(null); setShowImportModal(true) }}>
                    {t('import_json_ellipsis')}
                 </Button>
               </ButtonGroup>
@@ -573,10 +640,10 @@ export function SavedSearches() {
         <Modal.Header closeButton>
           <Modal.Title>{t('import_saved_search_json')}</Modal.Title>
         </Modal.Header>
-        <Modal.Body>
-          <p>{t('paste_saved_search_json_below')}</p>
+        <Modal.Body className="d-flex flex-column gap-2">
+          <p className="mb-0">{t('paste_saved_search_json_below')}</p>
           {isSingle ? (
-            <div className="mb-2">
+            <div>
               <Form.Label>{t('name_search')}</Form.Label>
               <Form.Control
                 type="text"
@@ -595,15 +662,16 @@ export function SavedSearches() {
             style={{ fontFamily: 'monospace', fontSize: 12 }}
           />
           {importValid ? (
-            <Alert variant="success" className="mt-2 mb-0">
+            <Alert variant="success" className="mb-0">
                {t('valid_criteria_detected')}
             </Alert>
           ) : null}
           {importError ? (
-            <Alert variant="danger" className="mt-2 mb-0">
+            <Alert variant="danger" className="mb-0">
               {importError}
             </Alert>
           ) : null}
+          {importReport ? reportAlert(importReport, 'mb-0') : null}
         </Modal.Body>
         <Modal.Footer>
           <Button

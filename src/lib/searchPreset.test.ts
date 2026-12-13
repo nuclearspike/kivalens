@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 import { parseSearchPreset, parseSearchPresetTab } from './searchPreset'
 
 describe('KivaLens Lite search handoff presets', () => {
@@ -67,7 +68,12 @@ describe('KivaLens Lite search handoff presets', () => {
   it('bounds nested controls and numbers', () => {
     expect(parseSearchPreset('{"loan":{"limit_to":{"enabled":true,"count":0,"limit_by":"Country"}}}')).toBeNull()
     expect(parseSearchPreset('{"portfolio":{"pb_country":{"enabled":true,"values":["private"]}}}')).toBeNull()
-    expect(parseSearchPreset('{"partner":{"profit_min":1e99}}')).toBeNull()
+    expect(parseSearchPreset('{"portfolio":{"pb_country":{"enabled":true,"percent":101}}}')).toBeNull()
+    // A range end, a limit per group and a text field are held to what a search address may
+    // carry (criteriaUrl.mjs), so a link and a preset can set the same search.
+    expect(parseSearchPreset('{"partner":{"profit_min":1e99}}')?.partner).toEqual({ profit_min: 1e99 })
+    expect(parseSearchPreset('{"loan":{"limit_to":{"enabled":true,"count":150,"limit_by":"Country"}}}')?.loan.limit_to).toEqual({ enabled: true, count: 150, limit_by: 'Country' })
+    expect(parseSearchPreset(JSON.stringify({ loan: { use: 'x'.repeat(MAX_STRING_LENGTH + 1) } }))).toBeNull()
   })
 
   it('accepts the three MFI/Direct modes and nothing else', () => {

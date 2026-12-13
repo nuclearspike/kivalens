@@ -86,16 +86,18 @@ export class CritTester {
       fn.rangeKey = critName
       this.testers.push(fn)
     }
-    // A bound left blank is no bound, as the summary and a search address read it.
-    const min = this.critGroup[`${critName}_min`]
-    if (min != null && min !== '') {
+    // Each bound as rangeBound reads it, as the chips, the summary and a search address do:
+    // a blank or unreadable one is no bound. Not compared as stored: an object compares as
+    // NaN and would keep out every entity while nothing says a range is set.
+    const min = rangeBound(this.critGroup[`${critName}_min`])
+    if (min != null) {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return min <= selector(entity)
       })
     }
-    const max = this.critGroup[`${critName}_max`]
-    if (max != null && max !== '') {
+    const max = rangeBound(this.critGroup[`${critName}_max`])
+    if (max != null) {
       tag((entity) => {
         if (overrideIf && overrideIf(entity)) return overrideFunc ? overrideFunc(this.critGroup, entity) : true
         return selector(entity) <= max
@@ -208,9 +210,9 @@ export class CritTester {
   }
 
   addArrayAllStartWithTester(crit, selector) {
-    if (crit && crit.trim().length > 0) {
-      const raw = Array.isArray(crit) ? crit : searchTerms(crit)
-      const termsArr = (raw || []).map((t) => t.toUpperCase())
+    // The words searchTerms reads, from text only; anything else searches for nothing.
+    const termsArr = searchTerms(crit).map((t) => t.toUpperCase())
+    if (termsArr.length > 0) {
       this.testers.push((e) =>
         termsArr.every((searchTerm) => selector(e).some((w) => w.startsWith(searchTerm))),
       )
@@ -387,7 +389,7 @@ export function resolveBalancerValues(config, slices, sliceBy) {
  * (criteriaActive.ts) and by the address it is written to (criteriaUrl.mjs).
  */
 export function limitToCount(limitTo) {
-  const n = Number(limitTo?.count)
+  const n = toNumber(limitTo?.count)
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
 }
 
@@ -487,7 +489,7 @@ function buildPartnerTester(c, ctx) {
 
   const codes = listEntries(partner.country_code)
   if (codes.length > 0) {
-    const mode = partner.country_code_all_any_none || 'any'
+    const mode = partnerCountryMode(partner.country_code_all_any_none)
     if (mode === 'none') ct.testers.push((p) => !(p.countries || []).some((c2) => codes.includes(c2.iso_code)))
     else if (mode === 'all') ct.testers.push((p) => codes.every((code) => (p.countries || []).some((c2) => c2.iso_code === code)))
     else ct.testers.push((p) => (p.countries || []).some((c2) => codes.includes(c2.iso_code)))
@@ -534,7 +536,7 @@ function buildPartnerTester(c, ctx) {
     (p) => p.rating,
     (p) => Number.isNaN(parseFloat(String(p.rating))),
     // An unrated partner passes when no minimum is set, a blank one included (no bound).
-    (crit) => crit.partner_risk_rating_min == null || crit.partner_risk_rating_min === '',
+    (crit) => rangeBound(crit.partner_risk_rating_min) == null,
   )
 
   return ct
@@ -646,35 +648,83 @@ export function listText(v) {
   return Array.isArray(v) ? entryTexts(v).join(',') : v
 }
 
-/** The entries of a list given as comma-separated text or an array (listText) that are not blank. */
+/**
+ * The entries of a list given as comma-separated text or an array (listText), each without
+ * the spaces around it, leaving out blank ones: "Monthly, Irregularly" is two choices, as the
+ * summary reads it.
+ */
 export function listEntries(v) {
   const text = listText(v)
-  return typeof text === 'string' ? text.split(',').filter((e) => e.trim() !== '') : []
+  return typeof text === 'string' ? text.split(',').map((e) => e.trim()).filter((e) => e !== '') : []
 }
 
 /**
- * The partner ids a partners filter names: the entries that read as numbers, as text or an
- * array (listText); blank or unreadable entries name none.
+ * The partner-country list's mode as the partner tester reads it: "all" and "none" as given,
+ * anything else "any". This list is the Partners page's filter and is read apart from listModeOf,
+ * which applies a list under a mode it does not know as nothing; this one it applies as Any.
+ */
+export function partnerCountryMode(raw) {
+  return raw === 'all' || raw === 'none' ? raw : 'any'
+}
+
+/** A value as text (String), and '' for one that cannot be read as text (an object whose toString throws). */
+export function valueText(v) {
+  return entryTexts([v])[0] ?? ''
+}
+
+/**
+ * The partner ids a partners filter names: comma-separated text, a number, or a list of
+ * either (nested lists included, however deep: read with a stack of its own, not recursion,
+ * which a JSON nesting of a few thousand levels overflows). A number is the id it holds, whole
+ * part only; text is read entry by entry with parseInt. Blank or unreadable entries name none.
+ * A number is not read through its text: 1e21 is written "1e+21", which parseInt reads as 1.
  */
 export function partnerIds(v) {
   if (!v) return []
-  let text
-  try {
-    text = String(listText(v))
-  } catch {
-    return []
+  const ids = []
+  const pending = [v]
+  while (pending.length > 0) {
+    const e = pending.pop()
+    if (typeof e === 'number') {
+      if (Number.isFinite(e)) ids.push(Math.trunc(e))
+    } else if (Array.isArray(e)) {
+      for (let i = e.length - 1; i >= 0; i--) pending.push(e[i])
+    } else {
+      for (const id of valueText(e).split(',')) {
+        const n = parseInt(id, 10)
+        if (Number.isFinite(n)) ids.push(n)
+      }
+    }
   }
-  return text.split(',').map((id) => parseInt(id, 10)).filter(Number.isFinite)
+  return ids
 }
 
-/** The social performance ids a filter names: read from text only, entries that are numbers. */
+/** Ids written in digits (BigInt), which parseInt reads back as the same id; String(1e21) is "1e+21". */
+const idTexts = (ids) => ids.map((id) => BigInt(id).toString())
+
+/** The partner ids a partners filter names (partnerIds), each written in digits. */
+export function partnerIdTexts(v) {
+  return idTexts(partnerIds(v))
+}
+
+/**
+ * The social performance ids a filter names: the entries of comma-separated text, or of a list
+ * read as the text it joins to (listText, as fixUpgrades upgrades a search saved with one), that
+ * are numbers. A number alone names none.
+ */
 export function socialPerformanceIds(v) {
-  if (typeof v !== 'string') return []
-  return v
+  const text = listText(v)
+  if (typeof text !== 'string') return []
+  return text
     .split(',')
     .filter((sp) => sp.trim() !== '' && !Number.isNaN(Number(sp)))
     .map((sp) => parseInt(sp, 10))
     .filter(Number.isFinite)
+}
+
+/** The social performance ids a filter names (socialPerformanceIds), each written in digits. */
+export function socialPerformanceIdTexts(v) {
+  return idTexts(socialPerformanceIds(v))
 }
 
 /**
@@ -689,12 +739,29 @@ export function searchTerms(text) {
 /** A range bound as the filter reads it; an absent, empty or unreadable one leaves that end open. */
 export function rangeBound(v) {
   if (v === undefined || v === null || v === '') return null
-  const n = Number(v)
+  const n = toNumber(v)
   return Number.isFinite(n) ? n : null
+}
+
+/**
+ * How many results a cap keeps: a whole number of at least 1 (floored); anything else
+ * (none, 0, -1, text) caps nothing (null). The filter, the chips and the assistant read it so.
+ */
+export function resultsCap(v) {
+  if (v === undefined || v === null || v === '') return null
+  const n = toNumber(v)
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : null
+}
+
+/** Whether a yes/no filter (addThreeStateTester) applies: only 'true' and 'false' do. */
+export function threeStateSet(v) {
+  return v === 'true' || v === 'false'
 }
 
 const LOAN_LISTS = ['sector', 'activity', 'country_code', 'themes', 'tags']
 const LOAN_SINGLES = ['bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability']
+// Of those, the lists with no Any/All/None of their own: a loan matches any one entry.
+export const LOAN_ANY_LISTS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
 const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 'charges_fees_and_interest']
 
 /**
@@ -715,14 +782,14 @@ export function activeFilterIds(c) {
   for (const base of LOAN_RANGE_FIELDS) {
     if (rangeBound(loan[`${base}_min`]) != null || rangeBound(loan[`${base}_max`]) != null) out.push(`loan.${base}`)
   }
-  for (const k of LOAN_SINGLES) if (loan[k] != null && loan[k] !== '') out.push(`loan.${k}`)
+  for (const k of LOAN_SINGLES) {
+    if (LOAN_ANY_LISTS.has(k) ? listHasValues(loan[k]) : threeStateSet(loan[k])) out.push(`loan.${k}`)
+  }
   for (const k of ['name', 'use']) if (searchTerms(loan[k]).length > 0) out.push(`loan.${k}`)
   // Unset, the group is Partner, as the panel shows it; a group the filter does not know limits nothing.
   const lt = loan.limit_to
   if (lt && lt.enabled && LIMIT_BY_VALUES.includes(lt.limit_by ?? 'Partner')) out.push('loan.limit_to')
-  // A whole number of at least 1, as the filter reads it; anything else caps nothing.
-  const limitResults = Number(loan.limit_results)
-  if (loan.limit_results != null && loan.limit_results !== '' && Number.isFinite(limitResults) && limitResults >= 1) out.push('loan.limit_results')
+  if (resultsCap(loan.limit_results) != null) out.push('loan.limit_results')
   // Both is no filter at all; MFI Only and Direct Only are.
   const mode = resolvePartnerMode(c)
   if (mode !== 'both') out.push('partner.direct')
@@ -735,7 +802,7 @@ export function activeFilterIds(c) {
     const isList = FIELD_GROUP.get(`${k}_all_any_none`) === 'partner'
     const hasValues =
       k === 'partners' ? partnerIds(v).length > 0 : k === 'social_performance' ? socialPerformanceIds(v).length > 0 : listHasValues(v)
-    const applies = !isList ? v != null && v !== '' : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
+    const applies = !isList ? threeStateSet(v) : hasValues && listModeOf(k, partner[`${k}_all_any_none`]) !== null
     if (applies) out.push(`partner.${k}`)
   }
   // The countries a partner works in: the Partners page's filter, which reaches a search only in an imported one.
@@ -812,8 +879,7 @@ export function resultCaps(c) {
   // A group the filter does not know limits nothing.
   const groupOf = limitTo?.enabled ? LIMIT_GROUP_OF.get(limitTo.limit_by ?? 'Partner') : undefined
   // A cap is a whole number of at least 1; anything else (0, -1, text) caps nothing.
-  const cap = Number(loan.limit_results)
-  const first = Number.isFinite(cap) && cap >= 1 ? Math.floor(cap) : null
+  const first = resultsCap(loan.limit_results)
   if (!groupOf && first == null) return null
   return { perGroup: groupOf ? { count: limitToCount(limitTo), groupOf } : null, first }
 }
@@ -897,8 +963,11 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   ct.addAnyAllNoneTester('tags', null, listModeDefault('tags'), (l) => l.kls_tags, true)
   ct.addAnyAllNoneTester('themes', null, listModeDefault('themes'), (l) => l.themes, true)
 
-  ct.addFieldContainsOneOfArrayTester(criteria.loan.repayment_interval, (l) => l.terms.repayment_interval ?? 'unknown')
-  ct.addFieldContainsOneOfArrayTester(criteria.loan.currency_exchange_loss_liability, (l) => l.terms.loss_liability?.currency_exchange)
+  // Read as every other list is (listEntries), so the page and a feed read from its address
+  // apply one list. Not compared as given: an entry holding two choices ("lender,shared")
+  // would match no loan while the address, written as text, names both.
+  ct.addFieldContainsOneOfArrayTester(listEntries(criteria.loan.repayment_interval), (l) => l.terms.repayment_interval ?? 'unknown')
+  ct.addFieldContainsOneOfArrayTester(listEntries(criteria.loan.currency_exchange_loss_liability), (l) => l.terms.loss_liability?.currency_exchange)
 
   ct.addRangeTesters('repaid_in', (l) => l.kls_repaid_in)
   // Loans from the KivaLens server carry borrower_count; loans read straight

@@ -43,6 +43,7 @@ function flatCriteria(raw) {
   if (!raw) return {}
   let o = raw
   if (typeof o === 'string') { try { o = JSON.parse(o) } catch { return {} } }
+  if (!o || typeof o !== 'object') return {}
   const out = {}
   for (const sec of ['loan', 'partner', 'portfolio']) {
     const g = o[sec] || {}

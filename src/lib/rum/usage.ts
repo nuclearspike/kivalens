@@ -1,6 +1,6 @@
 import { criteriaToParams } from '../../../server/criteriaUrl.mjs'
 import { FIELD_GROUP, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
-import { resolvePartnerMode } from '../../../server/loanFilter.mjs'
+import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap, searchTerms } from '../../../server/loanFilter.mjs'
 import { useCriteriaHistory } from '../../stores/criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/criteriaStore'
 import { useLoanStore } from '../../stores/loanStore'
@@ -77,6 +77,8 @@ export function criteriaTokens(criteria: Criteria): string[] {
   }
   for (const [name, value] of params ?? []) {
     if (name === 'direct' || !FIELD_GROUP.has(name) || isResetDefault(name, value)) continue
+    // A name or a use with no word in it ("---") searches for nothing (searchTerms), as the filter reads it.
+    if ((name === 'name' || name === 'use') && searchTerms(value).length === 0) continue
     out.add(name)
     if (name === 'sort') {
       if (SORT_VALUES.has(value)) out.add(`sort:${value}`)
@@ -89,6 +91,18 @@ export function criteriaTokens(criteria: Criteria): string[] {
       const listMode = /^(all|none):/.exec(value)
       if (listMode) out.add(`${name}:${listMode[1]}`)
     }
+  }
+  // The two criteria an address does not carry (ENGINE_ONLY_FIELDS), as the filter applies them:
+  // an imported search's cap on results, and in MFI Only its partner-country list.
+  try {
+    if (resultsCap(criteria.loan?.limit_results) != null) out.add('limit_results')
+    if (mode === 'mfi' && listEntries(criteria.partner?.country_code).length > 0) {
+      out.add('partner_country_code')
+      const listMode = partnerCountryMode(criteria.partner?.country_code_all_any_none)
+      if (listMode !== 'any') out.add(`partner_country_code:${listMode}`)
+    }
+  } catch {
+    // an unreadable search reports what was read before it
   }
   const tokens = [...out].sort()
   tokenCache.set(criteria, tokens)

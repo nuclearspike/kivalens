@@ -26,16 +26,12 @@ export function repaymentMonthIndex(row: RepaymentRow): number | null {
   if (row.date === undefined || row.date === null) return null
   const when = new Date(row.date)
   if (Number.isNaN(when.getTime())) return null
-  return when.getFullYear() * 12 + when.getMonth()
+  return when.getUTCFullYear() * 12 + when.getUTCMonth()
 }
 
-/**
- * A time inside that month in the reader's own clock, for formatting its name.
- * The 1st at local midnight: a date formatter working in local time names the
- * month it was asked about.
- */
+/** Match MONTH_FORMAT and the server schedule at UTC midnight. */
 export function monthIndexToDate(index: number): number {
-  return new Date(Math.floor(index / 12), index % 12, 1).getTime()
+  return Date.UTC(Math.floor(index / 12), index % 12, 1)
 }
 
 /** The time to format a schedule row's month from; null when the row names no month. */

@@ -161,7 +161,7 @@ describe('months in which nothing is repaid', () => {
     })
   const monthName = (when: number) => {
     const d = new Date(when)
-    return `${names[d.getMonth()]} ${d.getFullYear()}`
+    return `${names[d.getUTCMonth()]} ${d.getUTCFullYear()}`
   }
 
   // The basket of the report: three months in 2027, then two years from April 2031.

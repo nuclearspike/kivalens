@@ -1,9 +1,14 @@
 import type { Criteria } from '../types'
+// The field length the search address reader allows, so a link's search and a preset are held to one bound.
+import { MAX_STRING_LENGTH } from '../../server/criteriaFields.mjs'
 
-const MAX_PRESET_LENGTH = 8_000
-const MAX_STRING_LENGTH = 1_000
-const MIN_NUMBER = -1_000_000
-const MAX_NUMBER = 1_000_000
+/**
+ * The longest preset a link can bring. Heroku's router refuses a request line over 8,192 bytes
+ * (devcenter.heroku.com/articles/http-routing), and the preset arrives percent-encoded inside one,
+ * so a preset a link delivers is shorter than this once decoded: the total never refuses one
+ * whose fields each pass. It bounds what JSON.parse is handed from anywhere else.
+ */
+const MAX_PRESET_LENGTH = 8_192
 
 const LOAN_STRING_KEYS = new Set([
   'sort',
@@ -98,12 +103,8 @@ function safeString(value: unknown): string | null {
 }
 
 function safeNumber(value: unknown): number | null {
-  return typeof value === 'number'
-    && Number.isFinite(value)
-    && value >= MIN_NUMBER
-    && value <= MAX_NUMBER
-    ? value
-    : null
+  // Any finite number, as the search address reader takes one (criteriaUrl.mjs).
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function sanitizeLimitTo(value: unknown): PlainRecord | null {
@@ -117,11 +118,12 @@ function sanitizeLimitTo(value: unknown): PlainRecord | null {
     result.enabled = value.enabled
   }
   if ('count' in value) {
-    if (!Number.isInteger(value.count) || (value.count as number) < 1 || (value.count as number) > 100) return null
+    // Any whole number of at least 1, as the panel sets it and the address reader takes it.
+    if (!Number.isInteger(value.count) || (value.count as number) < 1) return null
     result.count = value.count
   }
   if ('limit_by' in value) {
-    if (!['Partner', 'Country', 'Sector', 'Activity'].includes(String(value.limit_by))) return null
+    if (!['Partner', 'Country', 'Sector', 'Activity'].includes(value.limit_by as string)) return null
     result.limit_by = value.limit_by
   }
   return result
@@ -138,11 +140,11 @@ function sanitizeBalancer(value: unknown): PlainRecord | null {
     result.enabled = value.enabled
   }
   if ('hideshow' in value) {
-    if (!['hide', 'show'].includes(String(value.hideshow))) return null
+    if (!['hide', 'show'].includes(value.hideshow as string)) return null
     result.hideshow = value.hideshow
   }
   if ('ltgt' in value) {
-    if (!['lt', 'gt'].includes(String(value.ltgt))) return null
+    if (!['lt', 'gt'].includes(value.ltgt as string)) return null
     result.ltgt = value.ltgt
   }
   if ('percent' in value) {
@@ -151,7 +153,7 @@ function sanitizeBalancer(value: unknown): PlainRecord | null {
     result.percent = percent
   }
   if ('allactive' in value) {
-    if (!['all', 'active'].includes(String(value.allactive))) return null
+    if (!['all', 'active'].includes(value.allactive as string)) return null
     result.allactive = value.allactive
   }
   return result
@@ -249,8 +251,9 @@ export function parseSearchPreset(raw: string | null): Criteria | null {
     // and the engine reads an unset mode from the partner criteria. Anything else
     // that is not one of the three fails the whole preset closed.
     if (value !== '') {
-      if (!PARTNER_MODES.has(String(value))) return null
-      direct = String(value)
+      // Compared as given: String() would throw on an object whose toString is not a function.
+      if (typeof value !== 'string' || !PARTNER_MODES.has(value)) return null
+      direct = value
     }
   }
   const sanitizedPartner = sanitizeFlatGroup(

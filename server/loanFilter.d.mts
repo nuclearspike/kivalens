@@ -198,20 +198,34 @@ export declare function resolvePartnerMode(criteria: unknown): PartnerMode
 export declare function listModeOf(field: string, raw: unknown): 'any' | 'all' | 'none' | null
 /** A list has values when one of its entries (comma-separated text, or an array) is not blank. */
 export declare function listHasValues(v: unknown): boolean
-/** The partner ids a partners filter names; blank or unreadable entries name none. */
+/** The partner ids a partners filter names (a number as the id it holds); blank or unreadable entries name none. */
 export declare function partnerIds(v: unknown): number[]
+/** The partner ids a partners filter names, each written in digits (1e21 as 1000000000000000000000). */
+export declare function partnerIdTexts(v: unknown): string[]
 /** A list's entries as text, as Array.prototype.join writes them, leaving out entries that cannot be read. */
 export declare function entryTexts(list: readonly unknown[]): string[]
 /** A list value as text: an array joined with ',' (entryTexts), anything else as given. */
 export declare function listText<T>(v: T): T extends readonly unknown[] ? string : T
-/** The entries of a list given as comma-separated text or an array that are not blank. */
+/** The entries of a list given as comma-separated text or an array, trimmed, leaving out blank ones. */
 export declare function listEntries(v: unknown): string[]
-/** The social performance ids a filter names, read from text only. */
+/** A value as text, and '' for one that cannot be read as text. */
+export declare function valueText(v: unknown): string
+/** The partner-country list's mode as the partner tester reads it: "all" and "none" as given, anything else "any". */
+export declare function partnerCountryMode(raw: unknown): 'all' | 'any' | 'none'
+/** The social performance ids a filter names, from text or a list read as its text. */
 export declare function socialPerformanceIds(v: unknown): number[]
+/** The social performance ids a filter names, each written in digits. */
+export declare function socialPerformanceIdTexts(v: unknown): string[]
 /** The words a name or use search looks for; none means the text is no filter. */
 export declare function searchTerms(text: unknown): string[]
 /** A range bound as the filter reads it; null leaves that end open. */
 export declare function rangeBound(v: unknown): number | null
+/** How many results a cap keeps (a whole number of at least 1), or null for no cap. */
+export declare function resultsCap(v: unknown): number | null
+/** Whether a yes/no filter applies: only 'true' and 'false' do. */
+export declare function threeStateSet(v: unknown): boolean
+/** The loan lists with no Any/All/None of their own (repayment interval, currency loss). */
+export declare const LOAN_ANY_LISTS: ReadonlySet<string>
 /** The loan and partner filters that constrain the search, by id ('loan.sector', 'partner.direct', …). */
 export declare function activeFilterIds(criteria: unknown): string[]
 /** Loans matching every other criterion that the mode or the already-lent filter keeps out of view, and matching loans the result caps leave out. */

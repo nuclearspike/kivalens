@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import { LoanCriteriaPanel, PartnerCriteriaPanel, PortfolioCriteriaPanel } from './CriteriaTabs'
@@ -21,7 +21,11 @@ afterEach(cleanup)
 // With the A+ Team's data merged, so its two sliders (hidden until then) are on the tab too.
 vi.mock('../api/kiva', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/kiva')>()),
-  getKivaLoans: () => ({ atheistListProcessed: true, activePartners: [], isReady: () => false }),
+  getKivaLoans: () => ({
+    atheistListProcessed: true,
+    activePartners: [{ id: 10, name: 'Alpha Finance' }, { id: 20, name: 'Beta Microfinance' }],
+    isReady: () => false,
+  }),
 }))
 
 const noop = () => {}
@@ -80,5 +84,87 @@ describe('the criteria tabs and the registry', () => {
     // A list's any/all/none lives in its own control; an inert field has none on purpose.
     const expected = [...FIELD_GROUP.keys()].filter((f) => !f.endsWith('_all_any_none') && !INERT_FIELDS.includes(f))
     expect(expected.filter((f) => !fields.has(f))).toEqual([])
+  })
+})
+
+describe('a search imported with values the panel cannot read as text', () => {
+  it('shows the entries it can read and throws on none of them', () => {
+    // Codex round 13: tags [{ toString: null }, "#Animals"] (JSON.parse gives such an object)
+    // threw "Cannot convert object to primitive value" in the Tags dropdown, which took the
+    // whole criteria panel down, while the filter, the chips and the address read #Animals.
+    // Every control that shows a stored value reads it the same way.
+    const odd = { toString: null }
+    const imported = {
+      loan: {
+        tags: [odd, '#Animals'],
+        tags_all_any_none: odd,
+        repayment_interval: [odd, 'Monthly'],
+        bonus_credit_eligibility: odd,
+        sort: odd,
+        name: odd,
+        use: odd,
+      },
+      partner: { direct: 'mfi', region: [odd, 'af'], region_all_any_none: odd, charges_fees_and_interest: odd },
+      portfolio: {},
+    } as unknown as Criteria
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <LoanCriteriaPanel criteria={imported} onUpdate={noop} onInspectSelect={noop} onInspectEnd={noop} countAanModes={() => null} />
+          <PartnerCriteriaPanel
+            criteria={imported}
+            onUpdate={noop}
+            onInspectSelect={noop}
+            onInspectEnd={noop}
+            countAanModes={() => null}
+            onClearPartnerFilters={noop}
+            onRequestMfiOnly={async () => true}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    )
+    const chips = (field: string) =>
+      [...document.querySelectorAll(`[data-aikl="crit-${field}"] .Select__multi-value__label`)].map((el) => el.textContent)
+    expect(chips('tags')).toEqual([en.animals])
+    expect(chips('repayment_interval')).toEqual([en.monthly])
+    expect(chips('region')).toEqual([en.africa])
+    expect((document.querySelector('[data-aikl="crit-name"] input') as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('the Field Partner list reads partner ids as the filter does', () => {
+  function partnerTab(partners: unknown, onUpdate: (group: string, key: string, value: unknown) => void) {
+    const c = { loan: {}, partner: { direct: 'mfi', partners }, portfolio: {} } as unknown as Criteria
+    render(
+      <I18nProvider>
+        <MemoryRouter>
+          <PartnerCriteriaPanel
+            criteria={c}
+            onUpdate={onUpdate}
+            onInspectSelect={noop}
+            onInspectEnd={noop}
+            countAanModes={() => null}
+            onClearPartnerFilters={noop}
+            onRequestMfiOnly={async () => true}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    )
+    return [...document.querySelectorAll('[data-aikl="crit-partners"] .Select__multi-value__label')].map((el) => el.textContent)
+  }
+
+  it.each([
+    ['a number', 10],
+    ['an id written with a leading zero', '010'],
+    ['a list of numbers', [10]],
+  ])('shows a partner given as %s, and adding another keeps it', (_what, partners) => {
+    // Codex review of fe74044c: an imported partners: 10 filtered to partner 10 while the
+    // dropdown showed nothing, so adding partner 20 wrote "20" and dropped partner 10.
+    const onUpdate = vi.fn()
+    expect(partnerTab(partners, onUpdate)).toEqual(['Alpha Finance'])
+    const input = document.querySelector('[data-aikl="crit-partners"] input') as HTMLInputElement
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.click(screen.getByText('Beta Microfinance'))
+    expect(onUpdate).toHaveBeenCalledWith('partner', 'partners', '10,20')
   })
 })

@@ -1,5 +1,5 @@
 import type { Criteria } from '../types'
-import { resolvePartnerMode } from '../../server/loanFilter.mjs'
+import { listText, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -42,18 +42,39 @@ export const EMPTY_HISTORY: HistoryState = { entries: [], live: null }
 
 type Leaves = Map<string, unknown>
 
-/** Every set value by its path ("loan.sector"), ignoring what is empty. */
-function leaves(value: unknown, prefix = '', out: Leaves = new Map()): Leaves {
-  if (value === null || value === undefined || value === '') return out
-  if (Array.isArray(value)) {
-    if (value.length) out.set(prefix, value.join(','))
-    return out
+/**
+ * Every set value by its path ("loan.sector"), ignoring what is empty, as the filter reads it:
+ * the partner ids as partnerIdTexts reads them, in digits from a number too (partner 1e21 is not
+ * the text "1e+21", which the filter reads as partner 1), and with none it reads none set; any
+ * other list as the text it joins to (listText), each entry as String() writes it, so a nested
+ * list is one entry and one String() refuses is left out, as the filter leaves it; anything
+ * else as text. A cap per group and a balancer are their own set values; an object in any other
+ * field is unset, as the filter reads it. Objects are walked with a stack, not recursion, which a
+ * JSON nesting of a few thousand levels overflows.
+ */
+function leaves(value: unknown): Leaves {
+  const out: Leaves = new Map()
+  // Each value with its path and its depth: 0 the search, 1 a group, 2 a field's value.
+  const pending: Array<[unknown, string, number]> = [[value, '', 0]]
+  while (pending.length > 0) {
+    const [v, prefix, depth] = pending.pop()!
+    if (v === null || v === undefined || v === '') continue
+    if (prefix === 'partner.partners') {
+      const ids = partnerIdTexts(v).join(',')
+      if (ids) out.set(prefix, ids)
+    } else if (Array.isArray(v)) {
+      // Joined to no text, it is unset, as '' is.
+      const text = listText(v)
+      if (text !== '') out.set(prefix, text)
+    } else if (typeof v === 'object') {
+      // The filter reads an object only as a cap per group (limit_to) or a balancer (pb_*). In
+      // any other field (a list, a range, a name) it sets nothing, so it is unset here too.
+      if (depth === 2 && !/\.(limit_to|pb_[a-z]+)$/.test(prefix)) continue
+      for (const [k, e] of Object.entries(v as Record<string, unknown>)) pending.push([e, prefix ? `${prefix}.${k}` : k, depth + 1])
+    } else {
+      out.set(prefix, String(v))
+    }
   }
-  if (typeof value === 'object') {
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) leaves(v, prefix ? `${prefix}.${k}` : k, out)
-    return out
-  }
-  out.set(prefix, String(value))
   return out
 }
 

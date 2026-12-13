@@ -33,6 +33,7 @@ export const CRITERIA: Record<string, string> = {
   expiring_in_days: 'Expiring in (days)',
   disbursal_in_days: 'Disbursal (days)',
   limit_to: 'Limit results',
+  limit_results: 'Results cap (imported search)',
   // Partner tab
   partners: 'Field partner',
   region: 'Region',
@@ -51,6 +52,7 @@ export const CRITERIA: Record<string, string> = {
   loans_posted: 'Loans posted',
   fundraising_loan_count: 'Fundraising loans',
   secular_rating: 'Secular score (A+)',
+  partner_country_code: 'Partner country (imported search)',
   social_rating: 'Social score (A+)',
   // Portfolio tab
   exclude_portfolio_loans: 'Exclude my loans',
@@ -64,6 +66,9 @@ export const CRITERIA: Record<string, string> = {
 
 /** Which criteria tab a field is on. */
 export const TAB: Record<string, string> = { loan: 'Borrower', partner: 'Partner', portfolio: 'Portfolio' }
+
+/** The tab of each criterion the page reports that no address carries (criteriaTokens), so it is not in FIELD_GROUP. */
+export const ENGINE_ONLY_TABS: Record<string, string> = { limit_results: TAB.loan, partner_country_code: TAB.partner }
 
 export const MODES: Record<string, string> = { both: 'Both', mfi: 'MFI Only', direct: 'Direct Only' }
 
@@ -123,7 +128,7 @@ export function presetName(key: string): string {
 export function labelsForDashboard(): Record<string, unknown> {
   return {
     criteria: CRITERIA,
-    tab: Object.fromEntries([...FIELD_GROUP.entries()].map(([field, group]) => [field, TAB[group]])),
+    tab: { ...Object.fromEntries([...FIELD_GROUP.entries()].map(([field, group]) => [field, TAB[group]])), ...ENGINE_ONLY_TABS },
     modes: MODES,
     pages: PAGES,
     events: EVENTS,
