@@ -49,6 +49,10 @@ export interface DescribeDeps {
 // Any other value sorts by the default, which is not said.
 const SORT_LABEL = new Map([...SORT_OPTIONS.map((o) => [o.value, o.label] as const), ['none', 'sort_unsorted'] as const])
 
+export function selectedSortLabel(sort: unknown): string | undefined {
+  return typeof sort === 'string' && sort ? SORT_LABEL.get(sort) : undefined
+}
+
 // Text the lender types: said as typed, never translated or split.
 const FREE_TEXT = new Set(['loan.name', 'loan.use'])
 const CHOICE_LABEL = new Map(
@@ -173,8 +177,8 @@ export function describeCriteria(c: Criteria, deps: DescribeDeps, options: Descr
       return { id: it.id, label: labelOf(it, deps.t), value }
     })
   const loan = (c.loan ?? {}) as Record<string, unknown>
-  const sort = typeof loan.sort === 'string' ? loan.sort : ''
-  if (sort && SORT_LABEL.has(sort)) lines.push({ id: 'loan.sort', label: deps.t('sort'), value: deps.t(SORT_LABEL.get(sort)!) })
+  const sort = selectedSortLabel(loan.sort)
+  if (sort) lines.push({ id: 'loan.sort', label: deps.t('sort'), value: deps.t(sort) })
   // Including the lender's own loans is the departure from Reset, so it is the one said.
   if ((c.portfolio as Record<string, unknown> | undefined)?.exclude_portfolio_loans === 'false') {
     lines.push({ id: 'portfolio.include', label: deps.t('exclude_my_loans'), value: deps.t('no_include_loans_ive_made') })

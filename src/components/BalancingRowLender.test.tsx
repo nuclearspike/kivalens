@@ -58,6 +58,7 @@ describe('a Portfolio-tab balancer row', () => {
     renderRow(onUpdate)
     await settle()
     expect(fetchBalancerData).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-aikl="crit-pb_country"]')).not.toHaveAttribute('data-active', 'true')
     expect(listsWritten(onUpdate)).toEqual([])
   })
 
@@ -73,7 +74,9 @@ describe('a Portfolio-tab balancer row', () => {
     useUtilsStore.setState({ lenderId: 'lender-a' })
     const onUpdate = vi.fn()
     const { container } = renderRow(onUpdate)
+    const row = container.querySelector('[data-aikl="crit-pb_country"]')
     await settle()
+    expect(row).not.toHaveAttribute('data-active', 'true')
     act(() => useUtilsStore.setState({ lenderId: 'lender-b' }))
     await settle()
     await act(async () => answers['lender-a'].resolve({ slices: [{ id: 'KE', name: 'Kenya', value: 2, percent: 100 }], total_sum: 2 }))
@@ -82,6 +85,7 @@ describe('a Portfolio-tab balancer row', () => {
     await act(async () => answers['lender-b'].resolve({ slices: [{ id: 'PE', name: 'Peru', value: 3, percent: 100 }], total_sum: 3 }))
     await settle()
     expect(container.textContent).toMatch(/Peru/)
+    expect(row).toHaveAttribute('data-active', 'true')
     expect(container.textContent).not.toMatch(/Kenya/)
     // A list kept in the search would outlive this lender: History, saved searches, a late write.
     expect(onUpdate.mock.calls.filter(([group, key]) => group === 'portfolio' && key === 'pb_country')).toEqual([])

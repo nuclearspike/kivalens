@@ -53,6 +53,50 @@ function panelFields(): string[] {
   return [...document.querySelectorAll('[data-aikl^="crit-"]')].map((el) => el.getAttribute('data-aikl')!.slice('crit-'.length))
 }
 
+describe('active criterion rows', () => {
+  const props = { onUpdate: noop, onInspectSelect: noop, onInspectEnd: noop, countAanModes: () => null }
+  const active = () => [...document.querySelectorAll('[data-aikl^="crit-"][data-active="true"]')]
+    .map(row => row.getAttribute('data-aikl')!.slice(5)).sort()
+
+  it('marks the whole repayment row only while it filters loans, independently of focus', () => {
+    const panel = (interval: string) => (
+      <LoanCriteriaPanel {...props} criteria={{ ...criteria, loan: { repayment_interval: interval } }} />
+    )
+    const { container, rerender } = render(panel(''))
+    const row = container.querySelector('[data-aikl="crit-repayment_interval"]')!
+    fireEvent.focus(row.querySelector('input')!)
+    expect(active()).toEqual([])
+    rerender(panel('Monthly'))
+    fireEvent.blur(row.querySelector('input')!)
+    expect(active()).toEqual(['repayment_interval'])
+    expect(row.getAttribute('data-active')).toBe('true')
+    rerender(panel(''))
+    expect(active()).toEqual([])
+  })
+
+  it('marks meaningful text, selections, ranges, sort and caps, and ignores empty settings', () => {
+    const loan = {
+      name: '   ', use: 'seed', tags_all_any_none: 'none', sector: 'Retail', sort: 'newest',
+      repaid_in_max: 9, limit_to: { enabled: true, count: 1, limit_by: 'Country' }, limit_results: 10,
+    }
+    render(<LoanCriteriaPanel {...props} criteria={{ ...criteria, loan }} />)
+    expect(active()).toEqual(['limit_results', 'limit_to', 'repaid_in', 'sector', 'sort', 'use'])
+  })
+
+  it('leaves stored partner criteria neutral until they apply to the search', () => {
+    const panel = (direct: string) => (
+      <PartnerCriteriaPanel {...props} onClearPartnerFilters={noop} onRequestMfiOnly={async () => true}
+        criteria={{ ...criteria, partner: { direct, region: 'af', partner_risk_rating_min: 3 } }} />
+    )
+    const { rerender } = render(panel('both'))
+    expect(active()).toEqual([])
+    rerender(panel('mfi'))
+    expect(active()).toEqual(['direct', 'partner_risk_rating', 'region'])
+    rerender(panel('direct'))
+    expect(active()).toEqual(['direct'])
+  })
+})
+
 describe('the criteria tabs and the registry', () => {
   it('every control on the tabs sits in a row that names its field', () => {
     // So a control added without its crit-<field> anchor cannot escape the checks below.

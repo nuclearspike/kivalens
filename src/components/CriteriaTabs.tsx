@@ -22,9 +22,9 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
+import { activeFilterIds, appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
-import { LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
+import { APLUS_RANGE_FIELDS, LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { dropdownOptionCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY, partnerTerms } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
@@ -32,7 +32,7 @@ import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, next
 import { PortfolioLoansLoadingNotice } from './FilteringProgress'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNTRY_OPTIONS, CURRENCY_LOSS_OPTIONS, DIRECT_OPTIONS, EXCLUDE_PORTFOLIO_OPTIONS, REGION_OPTIONS, RELIGION_OPTIONS, REPAYMENT_INTERVAL_OPTIONS, SECTOR_OPTIONS, SOCIAL_PERFORMANCE_OPTIONS, SORT_OPTIONS, TAG_OPTIONS, THEME_OPTIONS, type SelectOption } from '../lib/criteriaOptions'
-import { describeCriteria, describeFeed, lineText, resultCapsText, type FeedSettings } from '../lib/describeCriteria'
+import { describeCriteria, describeFeed, lineText, resultCapsText, selectedSortLabel, type FeedSettings } from '../lib/describeCriteria'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import { CriteriaSummary } from './CriteriaSummary'
 
@@ -151,6 +151,7 @@ function getPartnerForLoan(loan: KivaLoan, lookup: { getPartner: (id: number) =>
 
 function InputRow({
   fieldKey,
+  active,
   label,
   value,
   onChange,
@@ -162,6 +163,7 @@ function InputRow({
 }: {
   /** criteria field key — exposes data-aikl="crit-<key>", as SelectRow does */
   fieldKey: string
+  active: boolean
   label: string
   value: string
   onChange: (val: string) => void
@@ -196,7 +198,7 @@ function InputRow({
   )
 
   return (
-    <Row className="mb-2" data-aikl={`crit-${fieldKey}`}>
+    <Row className="mb-2" data-aikl={`crit-${fieldKey}`} data-active={active}>
       <Col md={3}>
         <Form.Label id={labelId} htmlFor={id} className="kl-text-filter-label">{label}</Form.Label>
       </Col>
@@ -256,6 +258,7 @@ function SelectRow({
   onInspect,
   onInspectEnd,
   fieldKey,
+  active,
   partnerField,
   distribution,
   distributionNote,
@@ -279,6 +282,7 @@ function SelectRow({
   onInspectEnd?: () => void
   /** criteria field key — exposes data-aikl="crit-<key>" so the AI can point here */
   fieldKey?: string
+  active: boolean
   /** a Partner tab list, whose entries are read as the partner tester reads them (partnerTerms) */
   partnerField?: boolean
   /** option label -> count; draws in-list distribution bars + the sort tabs */
@@ -327,7 +331,7 @@ function SelectRow({
   )
 
   return (
-    <Row className="mb-2 align-items-start" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined}>
+    <Row className="mb-2 align-items-start" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined} data-active={active}>
       <Col md={3}>{labelEl}</Col>
       <Col md={9}>
         <div style={{ display: 'flex', gap: 4, alignItems: 'flex-start' }}>
@@ -487,6 +491,7 @@ export function RangeExactControl({
 
 export function SliderRow({
   fieldKey,
+  active,
   config,
   minVal,
   maxVal,
@@ -499,6 +504,7 @@ export function SliderRow({
 }: {
   /** criteria field key (the range's name) — exposes data-aikl="crit-<key>", as SelectRow does */
   fieldKey?: string
+  active?: boolean
   config: SliderConfig
   minVal: unknown
   maxVal: unknown
@@ -537,7 +543,7 @@ export function SliderRow({
   )
 
   return (
-    <Row className="mb-3" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined}>
+    <Row className="mb-3" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined} data-active={active}>
       <Col md={3}>
         {labelEl}
         <div style={{ fontSize: 12, color: 'var(--kl-text-muted)' }}>
@@ -580,8 +586,10 @@ export function SliderRow({
 
 function LimitResultRow({
   value,
+  active,
   onChange,
 }: {
+  active: boolean
   value: { enabled?: boolean; count?: number; limit_by?: string } | undefined
   onChange: (val: { enabled?: boolean; count?: number; limit_by?: string }) => void
 }) {
@@ -591,7 +599,7 @@ function LimitResultRow({
   const limitBy = typeof by === 'string' && LIMIT_BY_VALUES.includes(by) ? by : null
 
   return (
-    <Row className="mb-2" data-aikl="crit-limit_to">
+    <Row className="mb-2" data-aikl="crit-limit_to" data-active={active}>
       <Col md={3}>
         <Form.Check
           type="checkbox"
@@ -660,6 +668,7 @@ function balancerAsShown(value: BalancerConfig | undefined): BalancerConfig {
 
 function BalancingRow({
   name,
+  active,
   meta,
   value,
   onChange,
@@ -667,6 +676,7 @@ function BalancingRow({
   hintId,
 }: {
   name: string
+  active: boolean
   meta: BalancerMeta
   value: BalancerConfig | undefined
   onChange: (val: BalancerConfig) => void
@@ -796,7 +806,7 @@ function BalancingRow({
   }, [...effectDeps])
 
   return (
-    <Row className="mb-3" data-aikl={`crit-${name}`}>
+    <Row className="mb-3" data-aikl={`crit-${name}`} data-active={active && !loading && !refused}>
       <Col md={3}>
         <Form.Label style={{ whiteSpace: 'nowrap' }}>{t(meta.label)}</Form.Label>
       </Col>
@@ -997,6 +1007,8 @@ export function LoanCriteriaPanel({
 }) {
   const { t, locale } = useI18n()
   const loan = criteria.loan as Record<string, unknown>
+  // The search ignores empty lists even if the lender chose a match mode.
+  const active = useMemo(() => new Set(activeFilterIds(criteria)), [criteria])
   const distributions = useLoanStore((s) => s.rangeDistributions)
   const totals = useRangeTotals(criteria, distributions)
   // The result caps, named on every count that applies them.
@@ -1022,6 +1034,7 @@ export function LoanCriteriaPanel({
     <>
       <InputRow
         fieldKey="use"
+        active={active.has('loan.use')}
         label={t('use_description')}
         value={textOf(loan['use'])}
         onChange={(val) => onUpdate('loan', 'use', val)}
@@ -1033,6 +1046,7 @@ export function LoanCriteriaPanel({
       />
       <InputRow
         fieldKey="name"
+        active={active.has('loan.name')}
         label={t('name')}
         value={textOf(loan['name'])}
         onChange={(val) => onUpdate('loan', 'name', val)}
@@ -1050,6 +1064,7 @@ export function LoanCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={loan[sel.key]}
+          active={sel.key === 'sort' ? !!selectedSortLabel(loan.sort) : active.has(`loan.${sel.key}`)}
           aanValue={sel.hasAan ? valueText(loan[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('loan', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('loan', `${sel.key}_all_any_none`, val) : undefined}
@@ -1066,7 +1081,7 @@ export function LoanCriteriaPanel({
       ))}
 
       {resultsCap(loan.limit_results) !== null && (
-        <label data-aikl="crit-limit_results" className="kl-imported-cap">
+        <label data-aikl="crit-limit_results" className="kl-imported-cap" data-active={active.has('loan.limit_results')}>
           {t('result_limit')}
           <input type="number" className="form-control" min={1} step={1}
             value={resultsCap(loan.limit_results) ?? ''}
@@ -1074,6 +1089,7 @@ export function LoanCriteriaPanel({
         </label>
       )}
       <LimitResultRow
+        active={active.has('loan.limit_to')}
         value={loan['limit_to'] as { enabled?: boolean; count?: number; limit_by?: string } | undefined}
         onChange={(val) => onUpdate('loan', 'limit_to', val)}
       />
@@ -1083,6 +1099,7 @@ export function LoanCriteriaPanel({
           key={key}
           fieldKey={key}
           config={config}
+          active={active.has(`loan.${key}`)}
           minVal={loan[`${key}_min`]}
           maxVal={loan[`${key}_max`]}
           onChange={(minV, maxV) => {
@@ -1149,6 +1166,8 @@ export function PartnerCriteriaPanel({
   const { t, tx } = useI18n()
   const noteId = useId()
   const partner = criteria.partner as Record<string, unknown>
+  const active = useMemo(() => new Set(activeFilterIds(criteria)), [criteria])
+  const aplusReady = !!getKivaLoans()?.atheistListProcessed
   // Partner criteria describe the field partner, so they apply only in MFI only.
   // In Both and Direct they stay on screen with their values, greyed and explained.
   const mode = resolvePartnerMode(criteria)
@@ -1190,6 +1209,7 @@ export function PartnerCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={partner[sel.key]}
+          active={active.has(`partner.${sel.key}`)}
           partnerField
           aanValue={sel.hasAan ? valueText(partner[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('partner', sel.key, val)}
@@ -1243,15 +1263,15 @@ export function PartnerCriteriaPanel({
         // them otherwise (matches the standalone Partners page).
         .filter(
           ([key]) =>
-            !!getKivaLoans()?.atheistListProcessed ||
-            partner[key + '_min'] != null || partner[key + '_max'] != null ||
-            (key !== 'secular_rating' && key !== 'social_rating'),
+            aplusReady || partner[key + '_min'] != null || partner[key + '_max'] != null ||
+            !APLUS_RANGE_FIELDS.includes(key),
         )
         .map(([key, config]) => (
         <SliderRow
           key={key}
           fieldKey={key}
           config={config}
+          active={active.has(`partner.${key}`) && (aplusReady || !APLUS_RANGE_FIELDS.includes(key))}
           minVal={partner[`${key}_min`]}
           maxVal={partner[`${key}_max`]}
           onChange={(minV, maxV) => {
@@ -1287,6 +1307,8 @@ export function PortfolioCriteriaPanel({
   const { t, tx } = useI18n()
   const portfolio = criteria.portfolio as Record<string, unknown>
   const lenderId = useUtilsStore((s) => s.lenderId)
+  const lenderLoansLoading = useLoanStore(s => s.lenderLoansLoading)
+  const applied = lenderId ? appliedPortfolio(criteria) as Criteria['portfolio'] : undefined
   const partnerNoteId = useId()
   const partnerHintId = useId()
   // Balance by partner is a partner criterion: it applies only in MFI Only. From Both,
@@ -1334,6 +1356,7 @@ export function PortfolioCriteriaPanel({
       <PortfolioLoansLoadingNotice />
       <SelectRow
         fieldKey="exclude_portfolio_loans"
+        active={!lenderLoansLoading && applied?.exclude_portfolio_loans === 'true'}
         label={t('exclude_my_loans')}
         options={EXCLUDE_PORTFOLIO_OPTIONS}
         isMulti={false}
@@ -1351,6 +1374,7 @@ export function PortfolioCriteriaPanel({
               <BalancingRow
                 key={key}
                 name={key}
+                active={!!applied?.[key]?.enabled}
                 meta={BALANCER_OPTIONS[key]}
                 value={portfolio[key] as BalancerConfig | undefined}
                 hint={key === 'pb_partner' ? partnerHint : undefined}

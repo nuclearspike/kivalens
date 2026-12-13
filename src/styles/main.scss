@@ -727,6 +727,11 @@ body {
   padding-right: $kl-spacing-md;
 }
 
+// The whole criterion stays marked after focus moves to another control.
+[data-aikl^="crit-"][data-active="true"] {
+  background-color: var(--kl-criterion-active);
+}
+
 .row > .kl-search-criteria-col {
   overflow-y: auto;
   overflow-x: hidden;

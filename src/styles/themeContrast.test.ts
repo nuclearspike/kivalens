@@ -49,7 +49,7 @@ function contrast(a: RGBA, b: RGBA): number {
 }
 
 // Plain surfaces any body text can land on.
-const SURFACES = ['bg', 'surface', 'surface-raised', 'bg-subtle', 'fill', 'fill-hover']
+const SURFACES = ['bg', 'surface', 'surface-raised', 'bg-subtle', 'fill', 'fill-hover', 'criterion-active']
 // Text tokens that may appear on any of those surfaces.
 const TEXT = ['text', 'text-strong', 'text-muted', 'green-text', 'green-text-hover', 'danger-text', 'secondary-text', 'dropdown-link', 'primary-outline', 'chart-text']
 
