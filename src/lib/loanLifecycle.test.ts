@@ -573,7 +573,10 @@ describe('a catalog loan a lookup found closed', () => {
   it('leaves a loan known closed out of /api/since, which can send a loan only as fundraising', async () => {
     const live = await catalog()
     refreshKiva()
-    await refreshed(live) // batch 2: every loan processed after batch 1 was built
+    // The delta uses a strict timestamp comparison. Fast runs can process both
+    // batches in one millisecond, so give batch 2 its own instant.
+    vi.useFakeTimers({ now: Date.now() + 1000, toFake: ['Date'] })
+    await refreshed(live)
     const since = async () => ((await (await handleApi(live, new Request('http://www.kivalens.org/api/since/1')))!.json()) as Array<{ id: number }>).map((l) => l.id)
     const id = otherLoan(live).id
     expect(await since()).toContain(id)
