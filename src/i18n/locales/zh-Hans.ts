@@ -2,7 +2,7 @@ const catalog: Record<string, string> = {
   'layout_customize': '自定义',
   'layout_title': '自定义搜索条件',
   'layout_always': '始终显示',
-  'layout_hint': '取消勾选即可隐藏未使用的条件。生效的条件始终显示。拖动手柄或使用方向键可调整顺序。',
+  'layout_hint': '取消勾选即可隐藏未使用的条件。生效的条件始终显示。拖动手柄或使用方向键可在各分区内调整顺序。',
   'layout_save': '保存布局',
   'layout_defaults': '恢复默认布局',
   'layout_more': '更多条件（{count}）',

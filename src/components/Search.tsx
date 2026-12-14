@@ -127,8 +127,7 @@ export function Search() {
     requestAnimationFrame(() => {
       setRequestedField(undefined)
       const panel = document.querySelector('.kl-search-criteria-col .tab-pane.active')
-      const row = panel?.querySelector<HTMLElement>('[data-field="' + field + '"]')
-        ?? panel?.querySelector<HTMLElement>('[data-aikl="crit-' + field + '"]')
+      const row = panel?.querySelector<HTMLElement>('[data-aikl="crit-' + field + '"]')
       if (!row) return
       const disabled = row.closest<HTMLElement>('[inert]')?.parentElement
       const target = disabled ?? row.querySelector<HTMLElement>('input:not([type="hidden"]):not(:disabled), [role="slider"], select')

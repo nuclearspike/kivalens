@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { useCriteriaStore, useUtilsStore } from '../stores'
 import { freshCriteria } from '../lib/freshCriteria'
@@ -16,9 +16,25 @@ const panel = () => render(<MemoryRouter><Criteria /></MemoryRouter>)
 const row = (field: string) => document.querySelector<HTMLElement>('[data-aikl="crit-' + field + '"]')
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const click = (name: string | RegExp) => fireEvent.click(button(name))
-const check = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }))
+const editor = () => screen.getByRole('dialog', { name: 'Customize search criteria' })
+const group = (name: string) => within(editor()).getByRole('region', { name })
+const check = (name: string, section?: string) =>
+  fireEvent.click(within(section ? group(section) : editor()).getByRole('checkbox', { name }))
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
 const first = () => document.querySelector('[data-aikl^="crit-"]')?.getAttribute('data-aikl')
+
+// jsdom has the element but lacks the top layer. The browser check also
+// exercises native focus containment and dismissal in an actual dialog.
+beforeAll(() => {
+  const proto = HTMLDialogElement.prototype
+  if (typeof proto.showModal === 'function') return
+  proto.showModal = function () { this.open = true }
+  proto.close = function () { this.open = false }
+  return () => {
+    Reflect.deleteProperty(proto, 'showModal')
+    Reflect.deleteProperty(proto, 'close')
+  }
+})
 
 beforeEach(() => {
   localStorage.clear()
@@ -89,13 +105,17 @@ it('only saves a confirmed layout and offers temporary access without a preferen
 it('keeps keyboard order and checkbox changes across all three tabs after a reload', () => {
   panel()
   click('Customize')
-  fireEvent.keyDown(button(/Move Countries/), { key: 'Home' })
-  tab('Partner')
-  check('Region')
-  tab('Your Portfolio')
-  check('Countries')
+  expect(within(editor()).queryByRole('tablist')).toBeNull()
+  expect(within(editor()).getAllByRole('region')).toHaveLength(3)
+  const countries = within(group('Borrower')).getByRole('button', { name: 'Move Countries' })
+  fireEvent.keyDown(countries, { key: 'Home' })
+  fireEvent.keyDown(countries, { key: 'ArrowUp' })
+  check('Region', 'Partner')
+  check('Countries', 'Your Portfolio')
+  expect(within(group('Borrower')).getByRole('checkbox', { name: 'Countries' })).toBeChecked()
   click('Save layout')
-  expect(row('pb_country')).toBeNull()
+  expect(first()).toBe('crit-country_code')
+  expect(screen.queryByRole('dialog')).toBeNull()
   cleanup()
   panel()
   expect(first()).toBe('crit-country_code')
@@ -151,11 +171,10 @@ it('opens a hidden default sort from the search summary without a permanent layo
 
 it('shows hidden criteria for a loaded search and distinguishes held values from active filters', async () => {
   panel()
+  tab('Your Portfolio')
   click('Customize')
-  tab('Partner')
   check('Region')
   check('MFI or Direct')
-  tab('Your Portfolio')
   check('Exclude My Loans')
   click('Save layout')
   expect(row('exclude_portfolio_loans')).toBeNull()
@@ -168,4 +187,72 @@ it('shows hidden criteria for a loaded search and distinguishes held values from
   act(() => useCriteriaStore.getState().setCriteria({ ...saved, partner: { direct: 'both', region: 'Africa' } }))
   await waitFor(() => expect(row('region')).toHaveAttribute('data-active', 'false'))
   expect(row('region')).toBeVisible()
+})
+
+it('cancels changes in all three lists and returns to the same search tab', () => {
+  panel()
+  tab('Partner')
+  click('Customize')
+  check('Tags')
+  check('Region')
+  check('Countries', 'Your Portfolio')
+  fireEvent.keyDown(editor(), { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Partner' })).toHaveAttribute('aria-selected', 'true')
+  expect(row('region')).toBeVisible()
+  click('Customize')
+  expect(within(editor()).queryAllByRole('checkbox', { checked: false })).toHaveLength(0)
+})
+
+it('ignores drops in other lists, even when pointer capture sends the drop to the original handle', () => {
+  panel()
+  click('Customize')
+  const lists = within(editor()).getAllByRole('list')
+  const order = () => lists.map(list => Array.from(list.children, row => row.getAttribute('data-field')))
+  const initial = order()
+  const handle = within(group('Borrower')).getByRole('button', { name: 'Move Tags' })
+  const target = within(group('Partner')).getByRole('checkbox', { name: 'Region' })
+  Object.defineProperty(handle, 'setPointerCapture', { configurable: true, value: vi.fn() })
+  const hit = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+  const point = { isPrimary: true, pointerId: 1, button: 0 }
+  try {
+    const topRow = lists[0].children[0]
+    vi.spyOn(topRow, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 40, 450, 32))
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: (x: number) => x > 450 ? target : topRow })
+    fireEvent.pointerDown(handle, { ...point, clientX: 20, clientY: 240 })
+    fireEvent.pointerMove(handle, { ...point, clientX: 520, clientY: 50 })
+    expect(editor().querySelector('[data-drop]')).toBeNull()
+    fireEvent.pointerUp(handle, { ...point, clientX: 520, clientY: 50 })
+    expect(order()).toEqual(initial)
+    // Crossing the boundary on release can happen before the next animation frame.
+    fireEvent.pointerDown(handle, { ...point, clientX: 20, clientY: 240 })
+    fireEvent.pointerMove(handle, { ...point, clientX: 20, clientY: 50 })
+    expect(topRow).toHaveAttribute('data-drop', 'before')
+    fireEvent.pointerUp(handle, { ...point, clientX: 520, clientY: 50 })
+    expect(order()).toEqual(initial)
+
+    fireEvent.pointerDown(handle, { ...point, clientX: 20, clientY: 240 })
+    fireEvent.pointerMove(handle, { ...point, clientX: 20, clientY: 50 })
+    fireEvent.pointerUp(handle, { ...point, clientX: 20, clientY: 50 })
+    expect(order()[0][0]).toBe('tags')
+    expect(order().slice(1)).toEqual(initial.slice(1))
+  } finally {
+    if (hit) Object.defineProperty(document, 'elementFromPoint', hit)
+    else Reflect.deleteProperty(document, 'elementFromPoint')
+  }
+})
+
+it('does not pull focus back when the lender moves straight to another section', async () => {
+  panel()
+  click('Customize')
+  const borrower = within(group('Borrower')).getByRole('button', { name: 'Move Tags' })
+  const partner = within(group('Partner')).getByRole('button', { name: 'Move Region' })
+  act(() => borrower.focus())
+  fireEvent.keyDown(borrower, { key: 'Home' })
+  act(() => partner.focus())
+  await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+  expect(partner).toHaveFocus()
+  fireEvent.keyDown(partner, { key: 'Home' })
+  expect(within(group('Partner')).getAllByRole('button')[0]).toBe(partner)
+  expect(within(group('Borrower')).getAllByRole('button')[0]).toBe(borrower)
 })

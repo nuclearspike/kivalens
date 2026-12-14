@@ -2,7 +2,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Anpassen',
   'layout_title': 'Suchkriterien anpassen',
   'layout_always': 'Immer anzeigen',
-  'layout_hint': 'Entferne das Häkchen, um ein ungenutztes Kriterium auszublenden. Aktive Kriterien bleiben sichtbar. Ändere die Reihenfolge mit dem Ziehgriff oder den Pfeiltasten.',
+  'layout_hint': 'Entferne das Häkchen, um ein ungenutztes Kriterium auszublenden. Aktive Kriterien bleiben sichtbar. Ändere die Reihenfolge innerhalb eines Bereichs mit dem Ziehgriff oder den Pfeiltasten.',
   'layout_save': 'Layout speichern',
   'layout_defaults': 'Standard wiederherstellen',
   'layout_more': 'Weitere Kriterien ({count})',

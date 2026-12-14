@@ -1971,62 +1971,66 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   // The focused field's counts, fed INTO its own dropdown as in-list bars.
   const distributionMap = helperChart ?? undefined
 
+  const panels = [
+    {
+      key: 'borrower', title: t('borrower'),
+      content: <LoanCriteriaPanel
+        criteria={criteria}
+        onUpdate={handleUpdate}
+        onInspectSelect={handleInspectSelect}
+        countAanModes={countAanModes}
+        onInspectEnd={handleInspectEnd}
+        distribution={distributionMap}
+        distributionKey={helperTarget?.key}
+        sortMode={sortMode}
+        onSortMode={setSortMode}
+      />,
+    },
+    {
+      key: 'partner', title: t('partner_2'),
+      content: <PartnerCriteriaPanel
+        criteria={criteria}
+        onUpdate={handleUpdate}
+        onInspectSelect={handleInspectSelect}
+        countAanModes={countAanModes}
+        onClearPartnerFilters={handleClearPartnerFilters}
+        onRequestMfiOnly={handleRequestMfiOnly}
+        onInspectEnd={handleInspectEnd}
+        distribution={distributionMap}
+        distributionKey={helperTarget?.key}
+        sortMode={sortMode}
+        onSortMode={setSortMode}
+      />,
+    },
+    {
+      key: 'portfolio', title: t('portfolio_2'),
+      content: <PortfolioCriteriaPanel criteria={criteria} onUpdate={handleUpdate} onRequestMfiOnly={handleRequestMfiOnly} />,
+    },
+  ]
+
   return (
     <div data-aikl="criteria-tabs">
-      <CriteriaLayout tab={activeTab}>{editing => <Tabs
-        activeKey={activeTab}
-        onSelect={(k) => {
-          setActiveTab(k ?? 'borrower')
-          setHelperTarget(null)
-        }}
-        className="mb-2"
-      >
-        <Tab eventKey="borrower" title={t('borrower')}>
-          <div className="pt-2">
-            <LoanCriteriaPanel
-              criteria={criteria}
-              onUpdate={handleUpdate}
-              onInspectSelect={handleInspectSelect}
-              countAanModes={countAanModes}
-              onInspectEnd={handleInspectEnd}
-              distribution={distributionMap}
-              distributionKey={helperTarget?.key}
-              sortMode={sortMode}
-              onSortMode={setSortMode}
-            />
-          </div>
-        </Tab>
-
-        <Tab eventKey="partner" title={t('partner_2')}>
-          <div className="pt-2">
-            <PartnerCriteriaPanel
-              criteria={criteria}
-              onUpdate={handleUpdate}
-              onInspectSelect={handleInspectSelect}
-              countAanModes={countAanModes}
-              onClearPartnerFilters={handleClearPartnerFilters}
-              onRequestMfiOnly={handleRequestMfiOnly}
-              onInspectEnd={handleInspectEnd}
-              distribution={distributionMap}
-              distributionKey={helperTarget?.key}
-              sortMode={sortMode}
-              onSortMode={setSortMode}
-            />
-          </div>
-        </Tab>
-
-        <Tab eventKey="portfolio" title={t('portfolio_2')}>
-          <div className="pt-2">
-            <PortfolioCriteriaPanel criteria={criteria} onUpdate={handleUpdate} onRequestMfiOnly={handleRequestMfiOnly} />
-          </div>
-        </Tab>
-
-        {!editing && <Tab eventKey="rss" title={t('rss')}>
-          <div className="pt-2">
-            <RSSPanel criteria={criteria} />
-          </div>
-        </Tab>}
-      </Tabs>}</CriteriaLayout>
+      <CriteriaLayout tab={activeTab} panels={panels}>
+        <Tabs
+          activeKey={activeTab}
+          onSelect={(k) => {
+            setActiveTab(k ?? 'borrower')
+            setHelperTarget(null)
+          }}
+          className="mb-2"
+        >
+          {panels.map(panel => (
+            <Tab key={panel.key} eventKey={panel.key} title={panel.title}>
+              <div className="pt-2">{panel.content}</div>
+            </Tab>
+          ))}
+          <Tab eventKey="rss" title={t('rss')}>
+            <div className="pt-2">
+              <RSSPanel criteria={criteria} />
+            </div>
+          </Tab>
+        </Tabs>
+      </CriteriaLayout>
     </div>
   )
 }

@@ -2,7 +2,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personnaliser',
   'layout_title': 'Personnaliser les critères de recherche',
   'layout_always': 'Toujours afficher',
-  'layout_hint': 'Décochez une case pour masquer un critère inutilisé. Les critères actifs restent visibles. Faites glisser une poignée ou utilisez les flèches pour modifier l’ordre.',
+  'layout_hint': 'Décochez une case pour masquer un critère inutilisé. Les critères actifs restent visibles. Dans chaque section, faites glisser une poignée ou utilisez les flèches pour modifier l’ordre.',
   'layout_save': 'Enregistrer la disposition',
   'layout_defaults': 'Rétablir les valeurs par défaut',
   'layout_more': 'Plus de critères ({count})',

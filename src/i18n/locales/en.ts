@@ -5,7 +5,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Customize',
   'layout_title': 'Customize search criteria',
   'layout_always': 'Always show',
-  'layout_hint': 'Clear a box to hide an unused criterion. Active criteria always appear. Drag a handle or use the arrow keys to change the order.',
+  'layout_hint': 'Clear a box to hide an unused criterion. Active criteria stay visible. Drag a handle or use the arrow keys to reorder criteria within each section.',
   'layout_save': 'Save layout',
   'layout_defaults': 'Restore defaults',
   'layout_more': 'More criteria ({count})',

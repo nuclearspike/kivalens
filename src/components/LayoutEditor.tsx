@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { useI18n } from '../i18n'
-import { moveField, type LayoutPreference } from '../lib/criteriaLayout'
+import { moveField, type CriteriaGroup, type LayoutPreference } from '../lib/criteriaLayout'
 
 export interface LayoutField {
   key: string
@@ -13,7 +13,9 @@ export interface LayoutField {
 interface Drag {
   pointer: number
   key: string
-  start: number
+  startX: number
+  startY: number
+  x: number
   y: number
   frame: number
 }
@@ -28,7 +30,16 @@ function dropIndex(list: HTMLOListElement, from: number, y: number) {
   return slot > from ? slot - 1 : slot
 }
 
-export default function LayoutEditor({ fields, layout, onChange }: {
+// The handle owns pointer capture even over a different column. Hit-test the
+// visible element under the pointer, including on phones where lists stack.
+function overList(list: HTMLOListElement, x: number, y: number) {
+  return list.contains(document.elementFromPoint(x, y))
+}
+
+export default function LayoutEditor({ group, title, hint, fields, layout, onChange }: {
+  group: CriteriaGroup
+  title: string
+  hint: string
   fields: LayoutField[]
   layout: LayoutPreference
   onChange: (next: LayoutPreference) => void
@@ -36,26 +47,33 @@ export default function LayoutEditor({ fields, layout, onChange }: {
   const { t, number } = useI18n()
   const list = useRef<HTMLOListElement>(null)
   const drag = useRef<Drag | null>(null)
+  const movedHandle = useRef<HTMLElement | null>(null)
   const skipClick = useRef(false)
   const [drop, setDrop] = useState<{ from: number; to: number }>()
   const [tools, setTools] = useState<string>()
   const [message, setMessage] = useState('')
-  const hint = useId()
+  const titleId = useId()
+  const checked = fields.filter(f => !layout.hidden.includes(f.key)).length
 
   useEffect(() => () => {
     if (drag.current?.frame) cancelAnimationFrame(drag.current.frame)
   }, [])
 
+  // Restore focus as soon as React commits the new order. A later animation
+  // frame could steal the next keystroke from a different section.
+  useLayoutEffect(() => {
+    const handle = movedHandle.current
+    movedHandle.current = null
+    handle?.focus({ preventScroll: true })
+    handle?.scrollIntoView?.({ block: 'nearest' })
+  }, [layout.order])
+
   const move = (from: number, to: number) => {
     const next = moveField(layout, fields.map(f => f.key), from, to)
     if (next === layout) return
+    movedHandle.current = list.current?.children[from]?.querySelector<HTMLElement>('.kl-layout-grip') ?? null
     onChange(next)
     setMessage(t('layout_position', { name: fields[from].label, position: number(to + 1), total: number(fields.length) }))
-    requestAnimationFrame(() => {
-      const handle = list.current?.children[to]?.querySelector<HTMLElement>('.kl-layout-grip')
-      handle?.focus({ preventScroll: true })
-      handle?.scrollIntoView?.({ block: 'nearest' })
-    })
   }
 
   // Only the handle captures a pointer. The rest of the row scrolls normally
@@ -64,28 +82,32 @@ export default function LayoutEditor({ fields, layout, onChange }: {
     if (!event.isPrimary || event.button !== 0) return
     skipClick.current = false
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { key, pointer: event.pointerId, start: event.clientY, y: event.clientY, frame: 0 }
+    const { clientX: x, clientY: y } = event
+    drag.current = { key, pointer: event.pointerId, startX: x, startY: y, x, y, frame: 0 }
   }
   const track = (event: PointerEvent<HTMLButtonElement>, from: number) => {
     const d = drag.current
     if (!d || d.pointer !== event.pointerId) return
+    d.x = event.clientX
     d.y = event.clientY
-    if (d.frame || Math.abs(d.y - d.start) < 4) return
-    const scroller = list.current?.closest('.kl-search-criteria-col')
+    if (d.frame || Math.hypot(d.x - d.startX, d.y - d.startY) < 4) return
     const update = () => {
       if (drag.current !== d || !list.current) return
-      const box = scroller?.getBoundingClientRect()
-      const top = Math.max(box?.top ?? 0, 0)
-      const bottom = Math.min(box?.bottom ?? innerHeight, innerHeight)
-      const speed = d.y < top + 36 ? -9 : d.y > bottom - 64 ? 9 : 0
-      if (speed) {
-        const before = scroller?.scrollTop
-        scroller?.scrollBy(0, speed)
-        if (scroller?.scrollTop === before) window.scrollBy(0, speed)
-      }
-      const to = dropIndex(list.current, from, d.y)
-      setDrop(old => old?.from === from && old.to === to ? old : { from, to })
+      const source = list.current
       d.frame = requestAnimationFrame(update)
+      if (!overList(source, d.x, d.y)) {
+        setDrop(old => old?.to === -1 ? old : { from, to: -1 })
+        return
+      }
+      const scroller = source.scrollHeight > source.clientHeight
+        ? source : source.closest('.kl-layout-workspace')
+      if (scroller && scroller.scrollHeight > scroller.clientHeight) {
+        const box = scroller.getBoundingClientRect()
+        const speed = d.y < box.top + 36 ? -9 : d.y > box.bottom - 36 ? 9 : 0
+        if (speed) scroller.scrollBy(0, speed)
+      }
+      const to = dropIndex(source, from, d.y)
+      setDrop(old => old?.from === from && old.to === to ? old : { from, to })
     }
     update()
   }
@@ -97,17 +119,19 @@ export default function LayoutEditor({ fields, layout, onChange }: {
       cancelAnimationFrame(d.frame)
       setDrop(undefined)
       skipClick.current = true
-      if (commit && list.current) {
+      if (commit && list.current && overList(list.current, event.clientX, event.clientY)) {
         const from = fields.findIndex(f => f.key === d.key)
         move(from, dropIndex(list.current, from, event.clientY))
       }
     }
   }
 
-  return <div className="kl-layout-editor">
-    <p id={hint}>{t('layout_hint')}</p>
-    <div className="kl-layout-heading">{t('layout_always')}</div>
-    <ol ref={list} className="kl-layout-list">
+  return <section className="kl-layout-editor" data-group={group} aria-labelledby={titleId}>
+    <div className="kl-layout-heading">
+      <h3 id={titleId}>{title}</h3>
+      <span>{t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
+    </div>
+    <ol ref={list} className="kl-layout-list" data-outside={drop?.to === -1} aria-labelledby={titleId}>
       {fields.map(({ key, label, active }, i) => {
         const hidden = layout.hidden.includes(key)
         const line = drop?.to === i && drop.from !== i ? drop.from > i ? 'before' : 'after' : undefined
@@ -125,7 +149,14 @@ export default function LayoutEditor({ fields, layout, onChange }: {
               const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 :
                 e.key === 'Home' ? 0 : e.key === 'End' ? fields.length - 1 : undefined
               if (to !== undefined) { e.preventDefault(); move(i, to) }
-              if (e.key === 'Escape' && tools === key) { e.stopPropagation(); setTools(undefined) }
+              if (e.key === 'Escape' && (tools === key || drag.current)) {
+                e.preventDefault()
+                e.stopPropagation()
+                if (drag.current) cancelAnimationFrame(drag.current.frame)
+                drag.current = null
+                setDrop(undefined)
+                setTools(undefined)
+              }
             }}>
             <svg width="14" height="20" viewBox="0 0 14 20" fill="currentColor" aria-hidden="true">
               {[4, 10].map(x => [4, 10, 16].map(y => <circle key={x * 20 + y} cx={x} cy={y} r="1.6" />))}
@@ -146,5 +177,5 @@ export default function LayoutEditor({ fields, layout, onChange }: {
       })}
     </ol>
     <span className="visually-hidden" role="status">{message}</span>
-  </div>
+  </section>
 }

@@ -2,7 +2,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personalizar',
   'layout_title': 'Personalizar critérios de busca',
   'layout_always': 'Mostrar sempre',
-  'layout_hint': 'Desmarque a caixa para ocultar um critério que não usa. Os critérios ativos ficam sempre visíveis. Arraste a alça ou use as setas para alterar a ordem.',
+  'layout_hint': 'Desmarque a caixa para ocultar um critério que não usa. Os critérios ativos ficam sempre visíveis. Arraste a alça ou use as setas para alterar a ordem dentro de cada seção.',
   'layout_save': 'Salvar layout',
   'layout_defaults': 'Restaurar padrões',
   'layout_more': 'Mais critérios ({count})',
