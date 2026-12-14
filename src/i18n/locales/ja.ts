@@ -16,6 +16,7 @@ const catalog: Record<string, string> = {
   'active_partner': 'このパートナーを通じた進行中の融資',
   'already_added': 'カートに追加済み',
   'basket_preview': '追加後のカート',
+  'compare_all': 'すべて比較',
   'compare_borrower': '{name}を比較',
   'compare_hint': '融資を2件以上選択してください。',
   'countries_unavailable': '過去に融資した国を確認できませんでした。',

@@ -19,6 +19,7 @@ const catalog: Record<string, string> = {
   'active_partner': 'Active loans with this partner',
   'already_added': 'In your basket',
   'basket_preview': 'Basket after these additions',
+  'compare_all': 'Compare all',
   'compare_borrower': 'Compare {name}',
   'compare_hint': 'Select at least two loans.',
   'countries_unavailable': 'Could not check your previous countries.',

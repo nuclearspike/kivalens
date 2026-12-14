@@ -16,6 +16,7 @@ const catalog: Record<string, string> = {
   'active_partner': 'Aktive Kredite bei diesem Partner',
   'already_added': 'In Ihrem Korb',
   'basket_preview': 'Korb nach dem Hinzufügen',
+  'compare_all': 'Alle vergleichen',
   'compare_borrower': '{name} vergleichen',
   'compare_hint': 'Wählen Sie mindestens zwei Kredite aus.',
   'countries_unavailable': 'Ihre bisherigen Länder ließen sich nicht abrufen.',

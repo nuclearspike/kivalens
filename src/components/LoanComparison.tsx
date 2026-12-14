@@ -5,23 +5,27 @@ import { amountNeeded, BASKET_MAX } from '../lib/basketPlan'
 import { partnerRating } from '../lib/basketMix'
 import { lendAmountFor } from '../lib/kivaCheckout'
 import { useActiveExposure } from '../lib/useActiveExposure'
-import { useLoanStore } from '../stores'
+import { useCriteriaStore, useLoanStore } from '../stores'
 import { useCompareStore } from '../stores/compareStore'
-import type { KivaLoan } from '../types'
+import type { Criteria, KivaLoan } from '../types'
 import { Button, Modal } from '../ui'
 import KivaImage from './KivaImage'
 
-function Comparison({ close }: { close: () => void }) {
+type Choices = Map<number, Criteria>
+
+function Comparison({ choices, close, remove }: {
+  choices: Choices
+  close: () => void
+  remove: (id: number, criteria: Criteria) => void
+}) {
   const { t, number, data, currency, date } = useI18n()
-  const selected = useCompareStore(s => s.selected)
-  const toggle = useCompareStore(s => s.toggle)
   const basket = useLoanStore(s => s.basket)
   const add = useLoanStore(s => s.addToBasket)
   useLoanStore(s => s.catalogVersion)
   const kl = getKivaLoans()
   const active = useActiveExposure()
   const room = BASKET_MAX - basket.reduce((sum, b) => sum + b.amount, 0)
-  const rows = [...selected].map(([id, criteria]) => ({ id, criteria, loan: kl.getById(id) }))
+  const rows = [...choices].map(([id, criteria]) => ({ id, criteria, loan: kl.getById(id) }))
   const unknown = '—'
   const day = (v?: Date | string | null) => v && Number.isFinite(new Date(v).getTime())
     ? date(v, { dateStyle: 'medium', timeZone: 'UTC' }) : unknown
@@ -59,8 +63,8 @@ function Comparison({ close }: { close: () => void }) {
               {loan && <KivaImage type="square" loan={loan} image_width={113} width={48} height={48} />}
               <div>{loan?.name ?? t('loan_gone')}</div>
               <button type="button" className="kl-link-button" onClick={() => {
-                toggle(id, criteria)
-                if (selected.size <= 2) close()
+                remove(id, criteria)
+                if (choices.size <= 2) close()
               }}>{t('remove')}</button>
             </th>)}
           </tr></thead>
@@ -88,15 +92,34 @@ function Comparison({ close }: { close: () => void }) {
   </Modal>
 }
 
-export function LoanComparison() {
+export function LoanComparison({ results }: { results: KivaLoan[] }) {
   const { t, number } = useI18n()
   const selected = useCompareStore(s => s.selected)
+  const toggle = useCompareStore(s => s.toggle)
   const clear = useCompareStore(s => s.clear)
-  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<Choices | 'selected' | null>(null)
+  const choices = view === 'selected' ? selected : view
+  const shortList = results.length <= 5
+  const sameLoans = shortList && selected.size === results.length && results.every(l => selected.has(l.id))
+
+  // Freeze the displayed order and search at the click. The table still reads
+  // live loan details. Removing a column never edits a separate manual selection.
+  const compareAll = () => {
+    const criteria = useCriteriaStore.getState().lastKnown
+    setView(new Map(results.map(loan => [loan.id, criteria])))
+  }
   return <div className="kl-compare-bar">
-    <Button size="sm" disabled={selected.size < 2} title={selected.size < 2 ? t('compare_hint') : undefined}
-      onClick={() => setOpen(true)}>{t('compare')} <b>{number(selected.size)}</b></Button>
+    {shortList && <Button size="sm" disabled={results.length < 2} onClick={compareAll}>{t('compare_all')}</Button>}
+    {(!shortList || (selected.size >= 2 && !sameLoans)) && (
+      <Button size="sm" disabled={selected.size < 2} title={selected.size < 2 ? t('compare_hint') : undefined}
+        onClick={() => setView('selected')}>{t('compare')} <b>{number(selected.size)}</b></Button>
+    )}
     <Button size="sm" variant="outline-secondary" disabled={!selected.size} onClick={clear}>{t('clear')}</Button>
-    {open && <Comparison close={() => setOpen(false)} />}
+    {choices && <Comparison choices={choices} close={() => setView(null)} remove={(id, criteria) => {
+      if (view === 'selected') return toggle(id, criteria)
+      const remaining = new Map(choices)
+      remaining.delete(id)
+      setView(remaining)
+    }} />}
   </div>
 }

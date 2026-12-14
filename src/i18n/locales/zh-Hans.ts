@@ -16,6 +16,7 @@ const catalog: Record<string, string> = {
   'active_partner': '与该合作伙伴的活跃贷款',
   'already_added': '已在贷款篮中',
   'basket_preview': '添加后的贷款篮',
+  'compare_all': '全部比较',
   'compare_borrower': '比较 {name}',
   'compare_hint': '请至少选择两笔贷款。',
   'countries_unavailable': '无法查询您过去参与的国家。',

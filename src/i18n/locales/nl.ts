@@ -16,6 +16,7 @@ const catalog: Record<string, string> = {
   'active_partner': 'Actieve leningen bij deze partner',
   'already_added': 'In je mandje',
   'basket_preview': 'Mandje na toevoeging',
+  'compare_all': 'Alles vergelijken',
   'compare_borrower': '{name} vergelijken',
   'compare_hint': 'Selecteer minimaal twee leningen.',
   'countries_unavailable': 'Je eerdere landen konden niet worden gecontroleerd.',

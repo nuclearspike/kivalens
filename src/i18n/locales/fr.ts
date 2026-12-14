@@ -16,6 +16,7 @@ const catalog: Record<string, string> = {
   'active_partner': 'Prêts actifs avec ce partenaire',
   'already_added': 'Dans votre panier',
   'basket_preview': 'Panier après les ajouts',
+  'compare_all': 'Tout comparer',
   'compare_borrower': 'Comparer {name}',
   'compare_hint': 'Sélectionnez au moins deux prêts.',
   'countries_unavailable': 'Impossible de vérifier vos pays précédents.',

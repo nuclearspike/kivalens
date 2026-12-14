@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
@@ -113,6 +113,57 @@ it('removes only the selected summary line and previews the actual difference', 
   expect(await summary.findByText('+2')).toBeInTheDocument()
   fireEvent.click(summary.getByRole('button', { name: /Remove.*Repaid in/ }))
   expect(useCriteriaStore.getState().lastKnown.loan).toEqual({ sector: 'Agriculture' })
+})
+
+it('compares all five results in display order with one click and keeps the manual choices separate', () => {
+  loans = [...loans, loan(4, 'Kenya', 13, 9), loan(5, 'Uganda', 14, 10), loan(6, 'Kenya', 15, 11)]
+  const results = [loans[4], loans[1], loans[2], loans[0], loans[3]]
+  useLoanStore.setState({ loans, filteredLoans: results, loanCount: loans.length })
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  const compareAll = () => fireEvent.click(screen.getByRole('button', { name: 'Compare all' }))
+  const dialog = () => within(screen.getByRole('dialog'))
+  compareAll()
+  expect(dialog().getAllByText(/^Borrower \d+$/).map(el => el.textContent))
+    .toEqual(results.map(l => l.name))
+  expect(dialog().queryByText('Borrower 6')).toBeNull()
+  expect(useCompareStore.getState().selected.size).toBe(0)
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+  fireEvent.click(dialog().getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByLabelText('Compare Borrower 5'))
+  fireEvent.click(screen.getByLabelText('Compare Borrower 2'))
+  compareAll()
+  fireEvent.click(dialog().getAllByRole('button', { name: 'Remove' })[0])
+  expect(dialog().queryByText('Borrower 5')).toBeNull()
+  fireEvent.click(dialog().getByRole('button', { name: 'Close' }))
+  expect([...useCompareStore.getState().selected.keys()]).toEqual([5, 2])
+  compareAll()
+  expect(dialog().getByText('Borrower 5')).toBeVisible()
+})
+
+it('switches at five displayed results, including a subset, and requires two to compare', () => {
+  loans = [...loans, loan(4, 'Kenya', 13, 9), loan(5, 'Uganda', 14, 10), loan(6, 'Kenya', 15, 11)]
+  useLoanStore.setState({ loans, filteredLoans: loans, loanCount: loans.length })
+  const criteria = freshCriteria()
+  useCriteriaStore.setState({ lastKnown: criteria, lastSwitch: 'Farms', savedSearches: { Farms: criteria } })
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  const all = () => screen.queryByRole('button', { name: 'Compare all' })
+  expect(all()).toBeNull()
+  expect(screen.getByRole('button', { name: /Compare.*0/ })).toBeDisabled()
+  act(() => useMatchView.setState({ subset: { name: 'Farms', lender: '', criteria, group: 'new_posts', ids: new Set([3, 1]) } }))
+  fireEvent.click(screen.getByRole('button', { name: 'Compare all' }))
+  const table = within(screen.getByRole('dialog'))
+  expect(table.getAllByRole('columnheader')).toHaveLength(3)
+  expect(table.getByText('Borrower 1')).toBeVisible()
+  expect(table.getByText('Borrower 3')).toBeVisible()
+  fireEvent.click(table.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show All' }))
+  expect(all()).toBeNull()
+  for (const count of [5, 4, 3, 2, 1, 0, 6]) {
+    act(() => useLoanStore.setState({ filteredLoans: loans.slice(0, count) }))
+    if (count > 5) expect(all()).toBeNull()
+    else if (count < 2) expect(all()).toBeDisabled()
+    else expect(all()).toBeEnabled()
+  }
 })
 
 it('compares selected rows without opening a loan or adding anything', async () => {

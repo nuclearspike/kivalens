@@ -166,7 +166,7 @@ export function Search() {
         <Col md={listCol} data-aikl="results" className="results-col">
           <FilteringProgress />
           <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={openBulkAdd} />
-          <LoanComparison />
+          <LoanComparison results={filteredLoans} />
           <LenderIdNotice className="d-none d-md-block" />
 
           {secondaryStatus ? (
