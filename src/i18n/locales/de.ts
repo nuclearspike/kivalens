@@ -18,6 +18,7 @@ const catalog: Record<string, string> = {
   'layout_always': 'Immer anzeigen',
   'layout_hint': 'Entferne das Häkchen, um ein ungenutztes Kriterium auszublenden. Aktive Kriterien bleiben sichtbar. Ändere die Reihenfolge innerhalb eines Bereichs mit dem Ziehgriff oder den Pfeiltasten.',
   'layout_save': 'Layout speichern',
+  'layout_active_only': 'Nur aktive',
   'layout_defaults': 'Standard wiederherstellen',
   'layout_more': 'Weitere Kriterien ({count})',
   'layout_less': 'Weniger Kriterien',

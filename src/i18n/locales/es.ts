@@ -18,6 +18,7 @@ const catalog: Record<string, string> = {
   'layout_always': 'Mostrar siempre',
   'layout_hint': 'Desmarca una casilla para ocultar un criterio que no uses. Los criterios activos siguen visibles. Arrastra el control o usa las flechas para cambiar el orden dentro de cada sección.',
   'layout_save': 'Guardar diseño',
+  'layout_active_only': 'Solo activos',
   'layout_defaults': 'Restaurar valores iniciales',
   'layout_more': 'Más criterios ({count})',
   'layout_less': 'Menos criterios',

@@ -14,6 +14,7 @@ const Editor = createContext<{
   hint: string
   draft: Layout
   change: (group: CriteriaGroup, layout: LayoutPreference) => void
+  trackActive: (group: CriteriaGroup, layout: LayoutPreference, fields: LayoutField[]) => void
 } | null>(null)
 
 interface Panel {
@@ -67,6 +68,8 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
   const { saved, settings, apply, close: onClose } = layout
   const { t } = useI18n()
   const [draft, setDraft] = useState(saved)
+  const activeChanges = useRef<Layout>({})
+  const [matchesActive, setMatchesActive] = useState(false)
   const [failed, setFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -79,6 +82,23 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
     return () => el.close()
   }, [])
 
+  // Each section knows which fields actually apply, including fields that
+  // depend on the partner mode or on portfolio data. Only change checkboxes.
+  const trackActive = (group: CriteriaGroup, current: LayoutPreference, fields: LayoutField[]) => {
+    const changes = activeChanges.current
+    const hidden = new Set(current.hidden)
+    let changed = false
+    for (const { key, active } of fields) {
+      const visible = !hidden.has(key)
+      if (visible === !!active) continue
+      changed = true
+      if (active) hidden.delete(key)
+      else hidden.add(key)
+    }
+    if (changed) changes[group] = { order: current.order, hidden: [...hidden] }
+    else delete changes[group]
+    setMatchesActive(Object.keys(changes).length === 0)
+  }
   const change = (group: CriteriaGroup, layout: LayoutPreference) =>
     setDraft(prev => ({ ...prev, [group]: layout }))
   return createPortal(
@@ -94,7 +114,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
         </header>
         <div className="kl-layout-columns">
           {panels.map(panel => (
-            <Editor.Provider key={panel.key} value={{ title: panel.title, hint, draft, change }}>
+            <Editor.Provider key={panel.key} value={{ title: panel.title, hint, draft, change, trackActive }}>
               {panel.content}
             </Editor.Provider>
           ))}
@@ -102,6 +122,13 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
       </div>
       <div className="kl-layout-actions">
         {failed && <p role="alert">{t('layout_save_failed')}</p>}
+        <Button variant="outline-success" disabled={matchesActive} aria-current={matchesActive}
+          onClick={() => setDraft({ ...draft, ...activeChanges.current })}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d={matchesActive ? 'M2 8l4 4 8-9' : 'M2 3h12L9 9v4l-2 1V9z'} />
+          </svg>
+          {t('layout_active_only')}
+        </Button>
         <button type="button" className="kl-link-button" onClick={() => setDraft({})}>{t('layout_defaults')}</button>
         <Button variant="outline-secondary" onClick={() => onClose()}>{t('cancel')}</Button>
         <Button variant="primary" onClick={() => {
@@ -148,9 +175,12 @@ interface RowProps {
 // and layout controls, never a second set of search inputs.
 export function CriteriaRows(props: RowProps) {
   const editor = useContext(Editor)
-  if (!editor) return <SearchRows {...props} />
   const { group, rows } = props
-  const layout = tabLayout(editor.draft, group, rows)
+  const layout = editor && tabLayout(editor.draft, group, rows)
+  useLayoutEffect(() => {
+    if (editor && layout) editor.trackActive(group, layout, rows)
+  }, [editor, group, layout, rows])
+  if (!editor || !layout) return <SearchRows {...props} />
   return <LayoutEditor group={group} title={editor.title} hint={editor.hint}
     fields={orderedFields(rows, layout.order)} layout={layout}
     onChange={next => editor.change(group, next)} />

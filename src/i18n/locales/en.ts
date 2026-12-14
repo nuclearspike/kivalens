@@ -21,6 +21,7 @@ const catalog: Record<string, string> = {
   'layout_always': 'Always show',
   'layout_hint': 'Clear a box to hide an unused criterion. Active criteria stay visible. Drag a handle or use the arrow keys to reorder criteria within each section.',
   'layout_save': 'Save layout',
+  'layout_active_only': 'Active only',
   'layout_defaults': 'Restore defaults',
   'layout_more': 'More criteria ({count})',
   'layout_less': 'Fewer criteria',

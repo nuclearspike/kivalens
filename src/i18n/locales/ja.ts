@@ -18,6 +18,7 @@ const catalog: Record<string, string> = {
   'layout_always': '常に表示',
   'layout_hint': 'チェックを外すと、使用していない条件を非表示にできます。適用中の条件は常に表示されます。各セクション内でハンドルをドラッグするか、矢印キーで順序を変更できます。',
   'layout_save': '配置を保存',
+  'layout_active_only': '使用中のみ',
   'layout_defaults': '初期設定に戻す',
   'layout_more': 'その他の条件（{count}）',
   'layout_less': '表示する条件を減らす',
