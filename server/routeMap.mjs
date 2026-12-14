@@ -46,6 +46,7 @@ export const ROUTES = [
   // The About page's second tab, where the contact details are, so a link that
   // promises them can land on them.
   { id: 'aboutAdvanced', path: '/about/advanced', page: 'about' },
+  { id: 'aboutWhatsNew', path: '/about/whats-new', page: 'about' },
   { id: 'privacy', path: '/privacy' },
   { id: 'outdated', path: '/outdated' },
 ]

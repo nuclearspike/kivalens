@@ -46,6 +46,7 @@ export const PAGE_NAMES = {
   options: { key: 'options', name: 'Options' },
   about: { key: 'about', name: 'About' },
   aboutAdvanced: { key: 'advanced', name: 'Advanced' },
+  aboutWhatsNew: { key: 'whats_new', name: 'What’s New' },
   privacy: { key: 'privacy', name: 'Privacy' },
   outdated: { key: 'outdated_link_ellipsis', name: 'Outdated Link…' },
 }
@@ -56,7 +57,7 @@ export const PAGE_NAMES = {
  * is secret, but because an expired loan or one of a million filter
  * combinations is a bad result for whoever finds it.
  */
-export const INDEXABLE = new Set(['search', 'partners', 'partner', 'mfiGame', 'about', 'aboutAdvanced', 'privacy'])
+export const INDEXABLE = new Set(['search', 'partners', 'partner', 'mfiGame', 'about', 'aboutAdvanced', 'aboutWhatsNew', 'privacy'])
 
 /**
  * The MFI Game page is passed around as a link to the game, so its card says what
@@ -157,7 +158,7 @@ export function pageMeta({ pathname = '/', search = '', lookup = {} } = {}) {
 
   let title = names[route.id] ?? page.name
   // A tab is named with its page, or "Advanced" would say nothing on its own.
-  if (route.id === 'aboutAdvanced') title = `${title} · ${names.about ?? PAGE_NAMES.about.name}`
+  if (route.id === 'aboutAdvanced' || route.id === 'aboutWhatsNew') title = `${title} · ${names.about ?? PAGE_NAMES.about.name}`
   let description = tagline
   let image = SITE_IMAGE
   let indexable = INDEXABLE.has(route.id)

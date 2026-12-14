@@ -1,0 +1,17 @@
+[
+  { "date": "2026-12-13", "items": ["news_layout", "news_compare", "news_saved", "news_bulk", "news_replacement"] },
+  { "date": "2026-12-12", "items": ["news_words", "news_forecast"] },
+  { "date": "2026-12-10", "items": ["news_summary"] },
+  { "date": "2026-12-05", "items": ["news_stats", "news_teams", "news_rss_filters"] },
+  { "date": "2026-11-23", "items": ["news_game"] },
+  { "date": "2026-11-13", "items": ["news_privacy"] },
+  { "date": "2026-10-23", "items": ["news_contact"] },
+  { "date": "2026-10-15", "items": ["news_charts"] },
+  { "date": "2026-09-26", "items": ["news_spread"] },
+  { "date": "2026-09-19", "items": ["news_sliders"] },
+  { "date": "2026-09-03", "items": ["news_languages"] },
+  { "date": "2026-08-08", "items": ["news_describe"] },
+  { "date": "2026-07-14", "items": ["news_balance", "news_translate"] },
+  { "date": "2026-06-26", "items": ["news_partner"] },
+  { "date": "2026-06-21", "items": ["news_ask", "news_feeds"] }
+]

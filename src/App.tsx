@@ -120,6 +120,7 @@ export const PAGES: Record<RouteId, Loader> = {
   options: fromDefault(() => import('./components/Options')),
   about: fromDefault(() => import('./components/About')),
   aboutAdvanced: fromDefault(() => import('./components/About')),
+  aboutWhatsNew: fromDefault(() => import('./components/About')),
   privacy: fromDefault(() => import('./components/Privacy')),
   outdated: fromDefault(() => import('./components/Outdated')),
 }
