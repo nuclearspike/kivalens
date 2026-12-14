@@ -2,6 +2,19 @@
 // A key here with no counterpart in a sibling locale file is a real gap;
 // see scripts/generate-i18n.mjs (parity check).
 const catalog: Record<string, string> = {
+  'layout_customize': 'Customize',
+  'layout_title': 'Customize search criteria',
+  'layout_always': 'Always show',
+  'layout_hint': 'Clear a box to hide an unused criterion. Active criteria always appear. Drag a handle or use the arrow keys to change the order.',
+  'layout_save': 'Save layout',
+  'layout_defaults': 'Restore defaults',
+  'layout_more': 'More criteria ({count})',
+  'layout_less': 'Fewer criteria',
+  'layout_move': 'Move {name}',
+  'layout_up': 'Move up',
+  'layout_down': 'Move down',
+  'layout_position': '{name}, position {position} of {total}',
+  'layout_save_failed': 'This browser could not save your layout. Your changes are still here. Try again.',
   'active_country': 'Active loans in this country',
   'active_partner': 'Active loans with this partner',
   'already_added': 'In your basket',

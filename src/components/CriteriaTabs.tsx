@@ -22,7 +22,7 @@ import RangeHistogram from './RangeHistogram'
 import CopyButton from './CopyButton'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import UnavailableSection from './UnavailableSection'
-import { activeFilterIds, appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
+import { activeFilterIds, appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, partnerFiltersHeld, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { APLUS_RANGE_FIELDS, LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
 import { dropdownOptionCounts } from '../lib/optionCounts'
@@ -35,6 +35,7 @@ import { ACTIVITY_OPTIONS, BONUS_CREDIT_OPTIONS, CHARGES_INTEREST_OPTIONS, COUNT
 import { describeCriteria, describeFeed, lineText, resultCapsText, selectedSortLabel, type FeedSettings } from '../lib/describeCriteria'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import { CriteriaSummary } from './CriteriaSummary'
+import { CriteriaLayout, CriteriaRows, type CriterionRow } from './CriteriaLayout'
 
 // ---------------------------------------------------------------------------
 // Custom hook: useDebouncedEffect
@@ -1030,33 +1031,33 @@ export function LoanCriteriaPanel({
     { key: 'sort', label: t('sort'), options: SORT_OPTIONS, isMulti: false },
   ]
 
-  return (
-    <>
-      <InputRow
-        fieldKey="use"
-        active={active.has('loan.use')}
-        label={t('use_description')}
-        value={textOf(loan['use'])}
-        onChange={(val) => onUpdate('loan', 'use', val)}
-        mode={valueText(loan.use_all_any_none)}
-        onModeChange={(mode) => onUpdate('loan', 'use_all_any_none', mode === 'all' ? undefined : mode)}
-        countModes={(draft) => countAanModes('loan', 'use', true, draft)}
-        placeholder={locale !== 'en' ? t('search_english') : undefined}
-        hint={locale === 'en' ? t('separate_search_terms') : `${t('separate_search_terms')} ${t('use_english_search_terms')}`}
-      />
-      <InputRow
-        fieldKey="name"
-        active={active.has('loan.name')}
-        label={t('name')}
-        value={textOf(loan['name'])}
-        onChange={(val) => onUpdate('loan', 'name', val)}
-        mode={valueText(loan.name_all_any_none)}
-        onModeChange={(mode) => onUpdate('loan', 'name_all_any_none', mode === 'all' ? undefined : mode)}
-        countModes={(draft) => countAanModes('loan', 'name', true, draft)}
-        hint={t('separate_search_terms')}
-      />
-
-      {loanSelects.map((sel) => (
+  const rows: CriterionRow[] = []
+  for (const key of ['use', 'name'] as const) {
+    const label = t(key === 'use' ? 'use_description' : 'name')
+    const used = active.has('loan.' + key)
+    const english = key === 'use' && locale !== 'en'
+    rows.push({
+      key, label, active: used,
+      control: <InputRow
+        key={key}
+        fieldKey={key}
+        active={used}
+        label={label}
+        value={textOf(loan[key])}
+        onChange={val => onUpdate('loan', key, val)}
+        mode={valueText(loan[key + '_all_any_none'])}
+        onModeChange={mode => onUpdate('loan', key + '_all_any_none', mode === 'all' ? undefined : mode)}
+        countModes={draft => countAanModes('loan', key, true, draft)}
+        placeholder={english ? t('search_english') : undefined}
+        hint={english ? `${t('separate_search_terms')} ${t('use_english_search_terms')}` : t('separate_search_terms')}
+      />,
+    })
+  }
+  for (const sel of loanSelects) {
+    const used = sel.key === 'sort' ? !!selectedSortLabel(loan.sort) : active.has('loan.' + sel.key)
+    rows.push({
+      key: sel.key, label: sel.label, active: used,
+      control: (
         <SelectRow
           key={sel.key}
           fieldKey={sel.key}
@@ -1064,7 +1065,7 @@ export function LoanCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={loan[sel.key]}
-          active={sel.key === 'sort' ? !!selectedSortLabel(loan.sort) : active.has(`loan.${sel.key}`)}
+          active={used}
           aanValue={sel.hasAan ? valueText(loan[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('loan', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('loan', `${sel.key}_all_any_none`, val) : undefined}
@@ -1078,28 +1079,39 @@ export function LoanCriteriaPanel({
           sortMode={sortMode}
           onSortMode={onSortMode}
         />
-      ))}
-
-      {resultsCap(loan.limit_results) !== null && (
-        <label data-aikl="crit-limit_results" className="kl-imported-cap" data-active={active.has('loan.limit_results')}>
-          {t('result_limit')}
-          <input type="number" className="form-control" min={1} step={1}
-            value={resultsCap(loan.limit_results) ?? ''}
-            onChange={e => onUpdate('loan', 'limit_results', e.target.valueAsNumber || undefined)} />
-        </label>
-      )}
-      <LimitResultRow
-        active={active.has('loan.limit_to')}
-        value={loan['limit_to'] as { enabled?: boolean; count?: number; limit_by?: string } | undefined}
-        onChange={(val) => onUpdate('loan', 'limit_to', val)}
-      />
-
-      {Object.entries(LOAN_SLIDERS).map(([key, config]) => (
+      ),
+    })
+  }
+  if (resultsCap(loan.limit_results) !== null) {
+    rows.push({
+      key: 'limit_results', label: t('result_limit'), active: true,
+      control: <label key="limit_results" data-aikl="crit-limit_results" className="kl-imported-cap" data-active="true">
+        {t('result_limit')}
+        <input type="number" className="form-control" min={1} step={1}
+          value={resultsCap(loan.limit_results) ?? ''}
+          onChange={e => onUpdate('loan', 'limit_results', e.target.valueAsNumber || undefined)} />
+      </label>,
+    })
+  }
+  rows.push({
+    key: 'limit_to', label: t('limit_top'), active: active.has('loan.limit_to'),
+    control: <LimitResultRow
+      key="limit_to"
+      active={active.has('loan.limit_to')}
+      value={loan.limit_to as { enabled?: boolean; count?: number; limit_by?: string } | undefined}
+      onChange={val => onUpdate('loan', 'limit_to', val)}
+    />,
+  })
+  for (const [key, config] of Object.entries(LOAN_SLIDERS)) {
+    const used = active.has('loan.' + key)
+    rows.push({
+      key, label: t(config.label), active: used,
+      control: (
         <SliderRow
           key={key}
           fieldKey={key}
           config={config}
-          active={active.has(`loan.${key}`)}
+          active={used}
           minVal={loan[`${key}_min`]}
           maxVal={loan[`${key}_max`]}
           onChange={(minV, maxV) => {
@@ -1112,9 +1124,10 @@ export function LoanCriteriaPanel({
           totalFor={totals('loan', key)}
           capsText={capsText}
         />
-      ))}
-    </>
-  )
+      ),
+    })
+  }
+  return <CriteriaRows group="loan" rows={rows} />
 }
 
 // ---------------------------------------------------------------------------
@@ -1173,6 +1186,7 @@ export function PartnerCriteriaPanel({
   const mode = resolvePartnerMode(criteria)
   const unavailable = mode === 'mfi' ? null : t(mode === 'direct' ? 'partner_filters_unavailable_direct' : 'partner_filters_unavailable_both')
   const kept = !!unavailable && partnerCriteriaSet(criteria)
+  const held = useMemo(() => new Set(partnerFiltersHeld(criteria)), [criteria])
   const distributions = useLoanStore((s) => s.rangeDistributions)
   const totals = useRangeTotals(criteria, distributions)
   // The result caps, named on every count that applies them.
@@ -1201,7 +1215,20 @@ export function PartnerCriteriaPanel({
       helpText: RELIGION_HELP },
   ]
 
-  const renderSelect = (sel: (typeof partnerSelects)[number]) => (
+  if (importedCountries.length) partnerSelects.push({
+    key: 'country_code', label: 'partner_countries', isMulti: true, hasAan: true, canAll: true,
+    options: Array.from(new Map([
+      ...importedCountries.map(code => [code, code] as const),
+      ...(getKivaLoans()?.activePartners ?? []).flatMap(p => (p.countries ?? []).map(c => [c.iso_code, c.name] as const)),
+    ]), ([value, label]) => ({ value, label })),
+  })
+
+  const rows: CriterionRow[] = []
+  for (const sel of partnerSelects) {
+    const used = active.has('partner.' + sel.key)
+    rows.push({
+      key: sel.key, label: t(sel.label), active: used, required: held.has('partner.' + sel.key),
+      control: (
         <SelectRow
           key={sel.key}
           fieldKey={sel.key}
@@ -1209,7 +1236,7 @@ export function PartnerCriteriaPanel({
           options={sel.options}
           isMulti={sel.isMulti}
           value={partner[sel.key]}
-          active={active.has(`partner.${sel.key}`)}
+          active={used}
           partnerField
           aanValue={sel.hasAan ? valueText(partner[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('partner', sel.key, val)}
@@ -1224,54 +1251,21 @@ export function PartnerCriteriaPanel({
           sortMode={sortMode}
           onSortMode={onSortMode}
         />
-  )
-
-  return (
-    <>
-      {partnerSelects.filter((sel) => sel.key === 'direct').map(renderSelect)}
-
-      {unavailable && (
-        <p className="kl-unavailable-note">
-          <span id={noteId}>{unavailable}</span>
-          {kept && (
-            <>
-              {' '}
-              {tx('partner_filters_kept', {
-                clear: (
-                  <button type="button" className="kl-link-button" onClick={onClearPartnerFilters}>
-                    {t('clear_them')}
-                  </button>
-                ),
-              })}
-            </>
-          )}
-        </p>
-      )}
-
-      <UnavailableSection reason={unavailable} describedBy={noteId} onActivate={() => onRequestMfiOnly()}>
-      {partnerSelects.filter((sel) => sel.key !== 'direct').map(renderSelect)}
-      {importedCountries.length > 0 && renderSelect({
-        key: 'country_code', label: 'partner_countries', isMulti: true, hasAan: true, canAll: true,
-        options: Array.from(new Map([
-          ...importedCountries.map(code => [code, code] as const),
-          ...(getKivaLoans()?.activePartners ?? []).flatMap(p => (p.countries ?? []).map(c => [c.iso_code, c.name] as const)),
-        ]), ([value, label]) => ({ value, label })),
-      })}
-
-      {partnerSliders
-        // The A+ secular/social sliders only filter once A+ data is merged; hide
-        // them otherwise (matches the standalone Partners page).
-        .filter(
-          ([key]) =>
-            aplusReady || partner[key + '_min'] != null || partner[key + '_max'] != null ||
-            !APLUS_RANGE_FIELDS.includes(key),
-        )
-        .map(([key, config]) => (
+      ),
+    })
+  }
+  for (const [key, config] of partnerSliders) {
+    const available = aplusReady || !APLUS_RANGE_FIELDS.includes(key)
+    if (!available && partner[key + '_min'] == null && partner[key + '_max'] == null) continue
+    const used = active.has('partner.' + key)
+    rows.push({
+      key, label: t(config.label), active: used && available, required: used || held.has('partner.' + key),
+      control: (
         <SliderRow
           key={key}
           fieldKey={key}
           config={config}
-          active={active.has(`partner.${key}`) && (aplusReady || !APLUS_RANGE_FIELDS.includes(key))}
+          active={used && available}
           minVal={partner[`${key}_min`]}
           maxVal={partner[`${key}_max`]}
           onChange={(minV, maxV) => {
@@ -1284,10 +1278,37 @@ export function PartnerCriteriaPanel({
           totalFor={totals('partner', key)}
           capsText={capsText}
         />
-      ))}
+      ),
+    })
+  }
+
+  // The mode stays operable wherever the lender places it. Only the controls
+  // on either side of it can be unavailable.
+  function renderRows(items: CriterionRow[], extra: boolean) {
+    const split = items.findIndex(item => item.key === 'direct')
+    const description = extra ? noteId + '-more' : noteId
+    const filters = (start: number, end: number) => end > start && (
+      <UnavailableSection reason={unavailable} describedBy={description} onActivate={() => onRequestMfiOnly()}>
+        {items.slice(start, end).map(item => item.control)}
       </UnavailableSection>
+    )
+    return <>
+      {split === 0 && items[0].control}
+      {unavailable && items.some(item => item.key !== 'direct') && (
+        <p className="kl-unavailable-note">
+          <span id={description}>{unavailable}</span>
+          {kept && <> {tx('partner_filters_kept', {
+            clear: <button type="button" className="kl-link-button" onClick={onClearPartnerFilters}>{t('clear_them')}</button>,
+          })}</>}
+        </p>
+      )}
+      {filters(0, split)}
+      {split > 0 && items[split].control}
+      {filters(split + 1, items.length)}
     </>
-  )
+  }
+
+  return <CriteriaRows group="partner" rows={rows} renderRows={renderRows} />
 }
 
 // ---------------------------------------------------------------------------
@@ -1333,76 +1354,94 @@ export function PortfolioCriteriaPanel({
     await onRequestMfiOnly(pbPartner?.enabled ? undefined : { pb_partner: { ...BALANCER_DEFAULTS, ...pbPartner, enabled: true } })
   }
 
-  return (
-    <>
-      {!lenderId && (
-        <Alert variant="warning" className="py-2" style={{ fontSize: 13 }}>
-          {tx('set_lender_id_required', {
-            link: (
-              <a
-                href="#"
-                className="alert-link"
-                onClick={(e) => {
-                  e.preventDefault()
-                  showLenderIDModal()
-                }}
-              >
-                {t('set_lender_id_2')}
-              </a>
-            ),
-          })}
-        </Alert>
-      )}
-      <PortfolioLoansLoadingNotice />
+  const excluding = !lenderLoansLoading && applied?.exclude_portfolio_loans === 'true'
+  const rows: CriterionRow[] = [{
+    key: 'exclude_portfolio_loans', label: t('exclude_my_loans'), active: excluding,
+    required: applied?.exclude_portfolio_loans === 'true' || portfolio.exclude_portfolio_loans === 'false',
+    control: (
       <SelectRow
+        key="exclude_portfolio_loans"
         fieldKey="exclude_portfolio_loans"
-        active={!lenderLoansLoading && applied?.exclude_portfolio_loans === 'true'}
+        active={excluding}
         label={t('exclude_my_loans')}
         options={EXCLUDE_PORTFOLIO_OPTIONS}
         isMulti={false}
         value={portfolio['exclude_portfolio_loans']}
         onChange={(val) => onUpdate('portfolio', 'exclude_portfolio_loans', val)}
       />
+    ),
+  }]
+  for (const key of PORTFOLIO_BALANCERS) {
+    const row = (
+      <BalancingRow
+        key={key}
+        name={key}
+        active={!!applied?.[key]?.enabled}
+        meta={BALANCER_OPTIONS[key]}
+        value={portfolio[key] as BalancerConfig | undefined}
+        hint={key === 'pb_partner' ? partnerHint : undefined}
+        hintId={partnerHintId}
+        onChange={(val) => {
+          onUpdate('portfolio', key, val)
+          // Only the switch going on: a lender who changes the settings of a balance
+          // by partner kept while choosing Both keeps Both.
+          if (key === 'pb_partner' && mode === 'both' && !pbPartner?.enabled && val.enabled)
+            onUpdate('partner', 'direct', 'mfi')
+        }}
+      />
+    )
+    rows.push({
+      key, label: t(BALANCER_OPTIONS[key].label),
+      active: !!applied?.[key]?.enabled,
+      required: !!criteria.portfolio[key]?.enabled,
+      control: key !== 'pb_partner' ? row : (
+        <div key={key}>
+          {partnerUnavailable && <p className="kl-unavailable-note" id={partnerNoteId}>{partnerUnavailable}</p>}
+          <UnavailableSection reason={partnerUnavailable} describedBy={partnerNoteId} onActivate={askForPartnerBalancing}>
+            {row}
+          </UnavailableSection>
+        </div>
+      ),
+    })
+  }
 
-      <Card className="mt-3">
+  function renderRows(items: CriterionRow[], extra: boolean) {
+    const first = items[0]?.key === 'exclude_portfolio_loans' ? items[0] : null
+    const rest = first ? items.slice(1) : items
+    return <>
+      {!extra && <>
+        {!lenderId && (
+          <Alert variant="warning" className="py-2" style={{ fontSize: 13 }}>
+            {tx('set_lender_id_required', {
+              link: (
+                <a
+                  href="#"
+                  className="alert-link"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    showLenderIDModal()
+                  }}
+                >
+                  {t('set_lender_id_2')}
+                </a>
+              ),
+            })}
+          </Alert>
+        )}
+        <PortfolioLoansLoadingNotice />
+      </>}
+      {first?.control}
+      {!!rest.length && <Card className="mt-3">
         <Card.Header>{t('portfolio_balancing')}</Card.Header>
         <Card.Body>
           <p style={{ fontSize: 13 }}>{t('balance_lending_across_partners')}</p>
-
-          {PORTFOLIO_BALANCERS.map((key) => {
-            const row = (
-              <BalancingRow
-                key={key}
-                name={key}
-                active={!!applied?.[key]?.enabled}
-                meta={BALANCER_OPTIONS[key]}
-                value={portfolio[key] as BalancerConfig | undefined}
-                hint={key === 'pb_partner' ? partnerHint : undefined}
-                hintId={partnerHintId}
-                onChange={(val) => {
-                  onUpdate('portfolio', key, val)
-                  // Only the switch going on: a lender who changes the settings of a balance
-                  // by partner kept while choosing Both keeps Both.
-                  if (key === 'pb_partner' && mode === 'both' && !pbPartner?.enabled && val.enabled)
-                    onUpdate('partner', 'direct', 'mfi')
-                }}
-              />
-            )
-            if (key !== 'pb_partner') return row
-            // One wrapper in every mode, so the row keeps its place when MFI Only is chosen.
-            return (
-              <div key={key}>
-                {partnerUnavailable && <p className="kl-unavailable-note" id={partnerNoteId}>{partnerUnavailable}</p>}
-                <UnavailableSection reason={partnerUnavailable} describedBy={partnerNoteId} onActivate={askForPartnerBalancing}>
-                  {row}
-                </UnavailableSection>
-              </div>
-            )
-          })}
+          {rest.map(item => item.control)}
         </Card.Body>
-      </Card>
+      </Card>}
     </>
-  )
+  }
+
+  return <CriteriaRows group="portfolio" rows={rows} renderRows={renderRows} />
 }
 
 // ---------------------------------------------------------------------------
@@ -1934,7 +1973,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
 
   return (
     <div data-aikl="criteria-tabs">
-      <Tabs
+      <CriteriaLayout tab={activeTab}>{editing => <Tabs
         activeKey={activeTab}
         onSelect={(k) => {
           setActiveTab(k ?? 'borrower')
@@ -1982,12 +2021,12 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
           </div>
         </Tab>
 
-        <Tab eventKey="rss" title={t('rss')}>
+        {!editing && <Tab eventKey="rss" title={t('rss')}>
           <div className="pt-2">
             <RSSPanel criteria={criteria} />
           </div>
-        </Tab>
-      </Tabs>
+        </Tab>}
+      </Tabs>}</CriteriaLayout>
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { Container, Col, Row, Alert } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
+import { RequestedCriterion } from '../lib/criteriaLayout'
 import { LoanComparison } from './LoanComparison'
 import LoanListItem from './LoanListItem'
 import Loan from './Loan'
@@ -116,13 +117,18 @@ export function Search() {
     setHasHadLoans(true)
   }
 
+  const [requestedField, setRequestedField] = useState<string>()
   function editCriterion(id: string) {
     if (!showCriteria) toggleShowCriteria()
     const [group, key] = id.split('.')
     const field = key === 'include' || key === 'exclude' ? 'exclude_portfolio_loans' : key
+    setRequestedField(field)
     useUtilsStore.getState().setAiCriteriaTab(group === 'loan' ? 'borrower' : group)
     requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>('.kl-search-criteria-col .tab-pane.active [data-aikl="crit-' + field + '"]')
+      setRequestedField(undefined)
+      const panel = document.querySelector('.kl-search-criteria-col .tab-pane.active')
+      const row = panel?.querySelector<HTMLElement>('[data-field="' + field + '"]')
+        ?? panel?.querySelector<HTMLElement>('[data-aikl="crit-' + field + '"]')
       if (!row) return
       const disabled = row.closest<HTMLElement>('[inert]')?.parentElement
       const target = disabled ?? row.querySelector<HTMLElement>('input:not([type="hidden"]):not(:disabled), [role="slider"], select')
@@ -153,7 +159,7 @@ export function Search() {
         {/* Criteria panel */}
         {showCriteria && (
           <Col md={critCol} className="kl-search-criteria-col">
-            <Criteria />
+            <RequestedCriterion.Provider value={requestedField}><Criteria /></RequestedCriterion.Provider>
           </Col>
         )}
 
