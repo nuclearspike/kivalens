@@ -1,12 +1,14 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
-import { DEFAULT_LAYOUT, RequestedCriterion, orderedFields, readLayout, saveLayout, type CriteriaGroup, type Layout, type LayoutPreference } from '../lib/criteriaLayout'
+import {
+  LayoutContext, RequestedCriterion, orderedFields, tabLayout, useSearchLayout,
+  type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
+} from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
 import { Button } from '../ui'
 import LayoutEditor, { type LayoutField } from './LayoutEditor'
 
-const SavedLayout = createContext<Layout>({})
 const Editor = createContext<{
   title: string
   hint: string
@@ -26,13 +28,43 @@ function Sliders() {
   </svg>
 }
 
+export function LayoutChoices() {
+  const { t } = useI18n()
+  const { settings, apply, open } = useSearchLayout()
+  const [failed, setFailed] = useState(false)
+  const name = useId()
+  const choices: { id: LayoutChoice; label: string; detail: string }[] = [
+    { id: 'all', label: t('layout_all'), detail: t('layout_all_detail') },
+    { id: 'simple', label: t('layout_simple'), detail: t('layout_simple_detail') },
+    { id: 'repayment', label: t('layout_repayment'), detail: t('layout_repayment_detail') },
+    { id: 'purpose', label: t('layout_purpose'), detail: t('layout_purpose_detail') },
+    { id: 'custom', label: t('layout_custom'), detail: t('layout_custom_detail') },
+  ]
+  return <div className="kl-layout-choices">
+    <p className="kl-home-note">{t('layout_panel_hint')}</p>
+    <div className="kl-layout-options" role="radiogroup" aria-label={t('layout_panel_title')}>
+      {choices.map(({ id, label, detail }) => {
+        if (id === 'custom' && !settings.custom) return null
+        return <label key={id}>
+          <input type="radio" name={name} value={id} checked={settings.choice === id}
+            aria-label={label} aria-describedby={name + id}
+            onChange={() => setFailed(!apply({ ...settings, choice: id }))} />
+          <span><strong>{label}</strong><span id={name + id} className="kl-home-note">{detail}</span></span>
+        </label>
+      })}
+    </div>
+    {failed && <p role="alert">{t('layout_choice_failed')}</p>}
+    <button type="button" className="kl-link-button" aria-haspopup="dialog"
+      onClick={e => { setFailed(false); open(e.currentTarget) }}>
+      <Sliders />{t('layout_edit')}
+    </button>
+  </div>
+}
+
 // The native dialog puts the whole search behind the editor and confines focus.
 // Keep the original tab mounted, including its text drafts and portfolio reads.
-function LayoutDialog({ panels, saved, onClose }: {
-  panels: Panel[]
-  saved: Layout
-  onClose: (next?: Layout) => void
-}) {
+function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutController }) {
+  const { saved, settings, apply, close: onClose } = layout
   const { t } = useI18n()
   const [draft, setDraft] = useState(saved)
   const [failed, setFailed] = useState(false)
@@ -73,8 +105,13 @@ function LayoutDialog({ panels, saved, onClose }: {
         <button type="button" className="kl-link-button" onClick={() => setDraft({})}>{t('layout_defaults')}</button>
         <Button variant="outline-secondary" onClick={() => onClose()}>{t('cancel')}</Button>
         <Button variant="primary" onClick={() => {
-          if (!saveLayout(draft)) { setFailed(true); return }
-          onClose(draft)
+          if (draft !== saved) {
+            const next: LayoutSettings = Object.keys(draft).length
+              ? { choice: 'custom', custom: draft }
+              : { ...settings, choice: 'all' }
+            if (!apply(next)) { setFailed(true); return }
+          }
+          onClose()
         }}>{t('layout_save')}</Button>
       </div>
     </dialog>,
@@ -84,24 +121,17 @@ function LayoutDialog({ panels, saved, onClose }: {
 
 export function CriteriaLayout({ tab, panels, children }: { tab: string; panels: Panel[]; children: ReactNode }) {
   const { t } = useI18n()
-  const [saved, setSaved] = useState(readLayout)
-  const [editing, setEditing] = useState(false)
-  const open = useRef<HTMLButtonElement>(null)
-  const close = (next?: Layout) => {
-    if (next) setSaved(next)
-    setEditing(false)
-    requestAnimationFrame(() => open.current?.focus({ preventScroll: true }))
-  }
-  return <SavedLayout.Provider value={saved}>
+  const layout = useSearchLayout()
+  return <LayoutContext.Provider value={layout}>
     <div className="kl-layout-shell">
-      {tab !== 'rss' && <button type="button" className="kl-customize kl-link-button" ref={open}
-        aria-haspopup="dialog" onClick={() => setEditing(true)}>
+      {tab !== 'rss' && <button type="button" className="kl-customize kl-link-button"
+        aria-haspopup="dialog" onClick={e => layout.open(e.currentTarget)}>
         <Sliders />{t('layout_customize')}
       </button>}
       {children}
     </div>
-    {editing && <LayoutDialog panels={panels} saved={saved} onClose={close} />}
-  </SavedLayout.Provider>
+    {layout.editing && <LayoutDialog panels={panels} layout={layout} />}
+  </LayoutContext.Provider>
 }
 
 export interface CriterionRow extends LayoutField {
@@ -120,26 +150,29 @@ export function CriteriaRows(props: RowProps) {
   const editor = useContext(Editor)
   if (!editor) return <SearchRows {...props} />
   const { group, rows } = props
-  const layout = editor.draft[group] ?? DEFAULT_LAYOUT
+  const layout = tabLayout(editor.draft, group, rows)
   return <LayoutEditor group={group} title={editor.title} hint={editor.hint}
     fields={orderedFields(rows, layout.order)} layout={layout}
     onChange={next => editor.change(group, next)} />
 }
+
+const allCriteria: Layout = {}
 
 function SearchRows({ group, rows, renderRows = items => items.map(item => item.control) }: RowProps) {
   const { t, number } = useI18n()
   const requested = useContext(RequestedCriterion)
   const id = useId()
   const [focus, setFocus] = useState<string>()
-  const [extra, setExtra] = useState<{ layout: LayoutPreference; keys: string[] }>()
+  const [extra, setExtra] = useState<{ layout: Layout; keys: string[] }>()
   const callout = useUtilsStore(s => s.aiCallout)
-  const saved = useContext(SavedLayout)[group] ?? DEFAULT_LAYOUT
+  const layout = useContext(LayoutContext)?.saved ?? allCriteria
+  const saved = tabLayout(layout, group, rows)
   const ordered = orderedFields(rows, saved.order)
   const hidden = ordered.filter(f => saved.hidden.includes(f.key) && !f.active && !f.required &&
     focus !== f.key && requested !== f.key && callout?.target !== 'crit-' + f.key)
   // Keep an expanded list stable as someone changes a value. On collapse,
   // every filter now in use returns to its place in the main list.
-  const additional = extra?.layout === saved ? ordered.filter(f => extra.keys.includes(f.key)) : []
+  const additional = extra?.layout === layout ? ordered.filter(f => extra.keys.includes(f.key)) : []
   const expanded = additional.length > 0
   const main = ordered.filter(f => !(expanded ? additional : hidden).includes(f))
   const focusedKey = (target: EventTarget | null) => target instanceof Element
@@ -152,7 +185,7 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
       {renderRows(main, false)}
       {(expanded || hidden.length > 0) && <button type="button" className="kl-layout-more kl-link-button"
         aria-expanded={expanded} aria-controls={id}
-        onClick={() => setExtra(expanded ? undefined : { layout: saved, keys: hidden.map(f => f.key) })}>
+        onClick={() => setExtra(expanded ? undefined : { layout, keys: hidden.map(f => f.key) })}>
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
           <path d="M4 2l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" />
         </svg>

@@ -15,6 +15,7 @@ import { postedAt, showMatches, useSavedMatches, useMatchView } from '../lib/sav
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
 import { criteriaDetails, describeCriteria, labelOf, partnerLinesNotApplied, valueOf, type DescribeDeps } from '../lib/describeCriteria'
+import { LayoutChoices } from './CriteriaLayout'
 import { SearchActions } from './SearchActions'
 import { removalSuggestions, type RemovalSuggestion } from '../lib/removalSuggestions'
 import { buildBasketMix, concentrationWarnings, sanitizeLimits } from '../lib/basketMix'
@@ -277,6 +278,9 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         <p>{t('home_search_from_saved', { name: t(startedFrom) })}</p>
       ) : null}
       <SearchActions lines={lines} kept={notApplied} deps={deps} edit={onEdit} />
+    </Card>,
+    <Card key="layout" title={t('layout_panel_title')}>
+      <LayoutChoices />
     </Card>,
   ]
   for (const stage of stages) {

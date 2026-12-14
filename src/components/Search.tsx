@@ -7,7 +7,7 @@ import { Container, Col, Row, Alert } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
-import { RequestedCriterion } from '../lib/criteriaLayout'
+import { LayoutContext, RequestedCriterion, useSearchLayout } from '../lib/criteriaLayout'
 import { LoanComparison } from './LoanComparison'
 import LoanListItem from './LoanListItem'
 import Loan from './Loan'
@@ -96,6 +96,7 @@ export function Search() {
   }, [routeLoanId, setSelectedId])
 
   const [showCriteria, toggleShowCriteria] = useShowCriteria()
+  const layout = useSearchLayout(showCriteria ? undefined : toggleShowCriteria)
   const [hasHadLoans, setHasHadLoans] = useState(false)
   const [showBulkAdd, setShowBulkAdd] = useState(false)
 
@@ -140,11 +141,10 @@ export function Search() {
   const openBulkAdd = useCallback(() => setShowBulkAdd(true), [])
 
   // Column widths matching the old app's 4-3-5 grid
-  const critCol = showCriteria ? 4 : 0
   const listCol = 3
   const detailCol = showCriteria ? 5 : 9
 
-  return (
+  return <LayoutContext.Provider value={layout}>
     <Container fluid className="px-2">
       {showBulkAdd ? <BulkAddModal candidates={filteredLoans} onHide={() => setShowBulkAdd(false)} /> : null}
       {notification ? (
@@ -155,9 +155,10 @@ export function Search() {
       {/* On a phone the criteria stack above the results, so the notice comes first there. */}
       <LenderIdNotice className="d-md-none" />
       <Row>
-        {/* Criteria panel */}
-        {showCriteria && (
-          <Col md={critCol} className="kl-search-criteria-col">
+        {/* The full-screen editor uses these field definitions even when the
+            column is hidden. Only a confirmed layout change reveals it. */}
+        {(showCriteria || layout.editing) && (
+          <Col md={4} hidden={!showCriteria} className="kl-search-criteria-col">
             <RequestedCriterion.Provider value={requestedField}><Criteria /></RequestedCriterion.Provider>
           </Col>
         )}
@@ -221,7 +222,7 @@ export function Search() {
         </Col>
       </Row>
     </Container>
-  )
+  </LayoutContext.Provider>
 }
 
 export default Search
