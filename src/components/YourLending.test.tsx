@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
-import YourLending, { BreakdownLabel, SliceChart } from './YourLending'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router-dom'
+import { act, cleanup, render as renderOnly, screen } from '@testing-library/react'
+import YourLending, { SliceChart } from './YourLending'
+import { BAR_ROW_PX } from '../lib/lendingBreakdown'
+import BreakdownBars from './BreakdownBars'
 import { useCriteriaStore, useUtilsStore } from '../stores'
 import { createKivaLoans, getKivaLoans } from '../api/kiva'
 import { recordedResponse } from '../test/upstream'
 import en from '../i18n/locales/en'
+
+// A chart's bars open Search, so every chart is drawn inside the app's router.
+const render = (ui: ReactElement) => renderOnly(ui, { wrapper: MemoryRouter })
 
 // The store's own read of the lender's figures, kept before any test swaps it for a stand-in.
 const storeFetchBalancerData = useCriteriaStore.getState().fetchBalancerData
@@ -20,7 +27,7 @@ async function settle() {
 function cardStates(container: HTMLElement) {
   return [...container.querySelectorAll('.card')].map((card) => [
     card.querySelector('.card-header')?.textContent,
-    card.querySelector('.recharts-responsive-container') ? 'chart' : card.textContent?.includes(en.loading_ellipsis) ? 'loading' : card.querySelector('.card-body')?.textContent,
+    card.querySelector('.kl-bars') ? 'chart' : card.textContent?.includes(en.loading_ellipsis) ? 'loading' : card.querySelector('.card-body')?.textContent,
   ])
 }
 
@@ -58,10 +65,8 @@ function deferred<T>() {
 describe('YourLending > SliceChart', () => {
   afterEach(cleanup)
 
-  // Asserts the loading→success transition itself, not sort order or
-  // localization — those happen inside data handed to Recharts, whose jsdom
-  // rendering isn't reliable to assert against directly (see the file-level
-  // comment above).
+  // Asserts the loading→success transition itself; the bars as drawn are
+  // YourLendingBars.test.tsx's.
   it('shows loading, then clears it once the fetch succeeds', async () => {
     const d = deferred<{ slices: unknown[] }>()
     const fetchBalancerData = vi.fn(() => d.promise)
@@ -269,12 +274,8 @@ describe('a bar’s label', () => {
 
   it('carries its whole name for hover, however short the label column cuts it', () => {
     const name = 'Asociación de Mujeres Microempresarias de la Región Andina (AMMRA)'
-    const { container } = render(
-      <svg>
-        <BreakdownLabel x={0} y={0} width={130} fontSize={12} payload={{ value: name }} />
-      </svg>,
-    )
-    expect(container.querySelector('g > title')?.textContent).toBe(name)
+    const { container } = render(<BreakdownBars rows={[{ key: '1', name, count: 3, label: `${name}: 3 loans` }]} labelledBy="none" onChoose={() => {}} />)
+    expect(container.querySelector('.kl-bar-name')?.getAttribute('title')).toBe(name)
   })
 })
 
@@ -364,8 +365,8 @@ describe('a chart on its way', () => {
       held.resolve(result)
     })
     await settle()
-    const chart = container.querySelector<HTMLElement>('.recharts-responsive-container')
-    const after = { height: chart?.style.height, notes: container.querySelectorAll('.kl-breakdown-note').length }
+    // Every bar is a row BAR_ROW_PX high (main.scss holds .kl-bar to it: chartFocus.test.ts).
+    const after = { height: `${container.querySelectorAll('.kl-bars > li').length * BAR_ROW_PX}px`, notes: container.querySelectorAll('.kl-breakdown-note').length }
     const room = container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight
     unmount()
     return { before, after, held: room }
@@ -373,25 +374,25 @@ describe('a chart on its way', () => {
 
   it('holds the place of a full chart and its note at the size they will have', async () => {
     const { before, after } = await sizes('activity')
-    expect(after).toEqual({ height: '320px', notes: 1 })
+    expect(after).toEqual({ height: '360px', notes: 1 })
     expect(before).toEqual(after)
   })
 
   it('shows the gender chart’s rule from the start, at the gender chart’s size', async () => {
     const { before, after } = await sizes('gender')
-    expect(after).toEqual({ height: '86px', notes: 1 })
+    expect(after).toEqual({ height: '90px', notes: 1 })
     expect(before).toEqual(after)
   })
 
   it('keeps the room it held when a chart comes in smaller, and remembers the chart’s size for the next visit', async () => {
     const first = await sizes('region')
-    expect(first.after).toEqual({ height: '216px', notes: 0 })
+    expect(first.after).toEqual({ height: '240px', notes: 0 })
     // Before it has ever been seen: every region Kiva lists, which this visit keeps.
-    expect(first.before).toEqual({ height: '268px', notes: 0 })
-    expect(first.held).toBe('268px')
+    expect(first.before).toEqual({ height: '300px', notes: 0 })
+    expect(first.held).toBe('300px')
     const second = await sizes('region')
     expect(second.before).toEqual(second.after)
-    expect(second.held).toBe('216px')
+    expect(second.held).toBe('240px')
   })
 
   it('never gives up room it held while the same chart reloads for another lender or language', async () => {
@@ -401,10 +402,10 @@ describe('a chart on its way', () => {
     const { container } = render(<SliceChart sliceBy="region" label="region" />)
     await act(async () => answer(result))
     await settle()
-    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('268px')
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('300px')
     // 8 regions are now remembered; reloading must not shrink to them while it reads.
     act(() => useUtilsStore.setState({ lenderId: 'otherlender' }))
-    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('268px')
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('300px')
   })
 
   it('holds at least the room it drew, whatever another tab remembers meanwhile', async () => {
@@ -415,11 +416,11 @@ describe('a chart on its way', () => {
     const { container } = render(<SliceChart sliceBy="region" label="region" />)
     await act(async () => answer(result))
     await settle()
-    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('216px')
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-chart')?.style.minHeight).toBe('240px')
     // Another tab saves a smaller shape; this chart reloads and keeps the 8 rows it drew.
     localStorage.setItem('kl_your_lending_shapes', JSON.stringify({ region: { rows: 3, cut: false } }))
     act(() => useUtilsStore.setState({ lenderId: 'otherlender' }))
-    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('216px')
+    expect(container.querySelector<HTMLElement>('.kl-breakdown-pending')?.style.height).toBe('240px')
   })
 
   it('keeps the room it held when the figures fail or are empty', async () => {
@@ -429,7 +430,7 @@ describe('a chart on its way', () => {
       const { container, unmount } = render(<SliceChart sliceBy="activity" label="activity" />)
       await settle()
       const box = container.querySelector<HTMLElement>('.kl-breakdown-status')
-      expect(box?.style.minHeight).toBe('320px')
+      expect(box?.style.minHeight).toBe('360px')
       expect(container.querySelectorAll('.kl-breakdown-note')).toHaveLength(1)
       unmount()
     }
@@ -489,15 +490,13 @@ describe('a chart’s figures in words', () => {
     useUtilsStore.setState({ lenderId: 'examplelender' })
     const { container } = render(<SliceChart sliceBy="gender" label={en.by_gender} />)
     await settle()
-    const list = container.querySelector('ul.visually-hidden')!
-    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+    // Each bar is named by its figures: a button where it opens Search, a picture where it cannot.
+    expect([...container.querySelectorAll('.kl-bar')].map((bar) => bar.getAttribute('aria-label'))).toEqual([
       'Female: 3,021 loans (77.5%)',
       'Male: 850 loans (21.8%)',
       'Unspecified: 26 loans (0.7%)',
     ])
-    const heading = container.querySelector('.card-header')!
-    expect(heading.id).toBeTruthy()
-    expect(list.id).toBeTruthy()
+    expect(screen.getByRole('list', { name: en.by_gender })).toBe(container.querySelector('ul.kl-bars'))
   })
 })
 

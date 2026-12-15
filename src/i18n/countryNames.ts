@@ -77,3 +77,8 @@ export function localizeCountryName(locale: string, englishName: string): string
   }
   return displayNames.get(locale)?.of(code) ?? undefined
 }
+
+/** The ISO 3166 code of a country Kiva names in English, or undefined for a name that matches none. */
+export function countryCodeOf(englishName: string): string | undefined {
+  return englishNameIndex().get(normalize(englishName))
+}

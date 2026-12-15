@@ -1,12 +1,17 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Row, Col, Card } from '../ui'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Text } from 'recharts'
-import type { ComponentProps } from 'react'
-import { useCriteriaStore, useUtilsStore } from '../stores'
+import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
+import { getKivaLoans } from '../api/kiva'
 import { useI18n } from '../i18n'
 import { useLatestRef } from '../lib/useLatestRef'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
+import { freshThen } from '../lib/freshCriteria'
+import { pluralCategory } from '../lib/pluralCategory'
+import { breakdownLookups, breakdownSearch } from '../lib/breakdownSearch'
 import {
+  BAR_ROW_PX,
+  DIRECT_PARTNER_ID,
   LENDING_BREAKDOWNS,
   expectedShape,
   lendingBreakdown,
@@ -16,38 +21,20 @@ import {
   type BreakdownRow,
   type LendingBreakdown,
 } from '../lib/lendingBreakdown'
+import type { Criteria } from '../types'
 import LenderIdPitch from './LenderIdPitch'
+import BreakdownBars, { type BarRow } from './BreakdownBars'
 
 // "Your Lending" — charts of how the signed-in lender's past loans break down,
 // from Kiva's SuperGraph data (the same source the portfolio balancers use).
 
-// Every chart gives each bar the same height and its labels the same column, so
-// the six read as one set whatever number of bars each one has.
-const BAR_ROW_PX = 26
-const CHART_MARGIN = { left: 8, right: 16, top: 4, bottom: 4 }
-const LABEL_WIDTH = 130
-const chartHeight = (rows: number) => rows * BAR_ROW_PX + CHART_MARGIN.top + CHART_MARGIN.bottom
-
-/**
- * A bar's label: up to two lines in the label column, then cut short with "…", with
- * the whole name on hover. Long field-partner names would otherwise run into the
- * next bar's label.
- */
-export function BreakdownLabel({ payload, ...props }: ComponentProps<typeof Text> & { payload?: { value?: unknown } }) {
-  const name = String(payload?.value ?? '')
-  return (
-    <g>
-      <title>{name}</title>
-      <Text {...props} maxLines={2}>
-        {name}
-      </Text>
-    </g>
-  )
-}
+const chartHeight = (rows: number) => rows * BAR_ROW_PX
 
 /** `label` is the chart's title, already in the lender's language. */
 export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; label: string }) {
-  const { t, data, number, percent } = useI18n()
+  const { t, data, number, percent, locale } = useI18n()
+  const navigate = useNavigate()
+  const startFresh = useCriteriaStore((s) => s.startFresh)
   const fetchBalancerData = useCriteriaStore((s) => s.fetchBalancerData)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null)
@@ -137,6 +124,60 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...effectDeps])
 
+  // Each bar offers today's fundraising loans of its kind on Search (Paul, 2026-12-15).
+  // The lookups and the counts read the loan engine behind getKivaLoans(), which
+  // `loans` and `lenderLoansLoading` stand for; a count is read when its menu opens.
+  const loans = useLoanStore((s) => s.loans)
+  const lenderLoansLoading = useLoanStore((s) => s.lenderLoansLoading)
+  const { bars, searches } = useMemo(() => {
+    const searches = new Map<string, Criteria>()
+    if (!breakdown) return { bars: [] as BarRow[], searches }
+    const kl = getKivaLoans()
+    const lookups = breakdownLookups(kl.loansFromKiva ?? [], kl.partnersFromKiva ?? [])
+    // Literal keys, so the catalog check can see each one is translated.
+    const actionLabel = (row: BreakdownRow): string => {
+      switch (sliceBy) {
+        case 'sector':
+          return t('search_sector_loans', { name: row.name })
+        case 'activity':
+          return t('search_activity_loans', { name: row.name })
+        case 'country':
+          return t('search_country_loans', { name: row.name })
+        case 'region':
+          return t('search_region_loans', { name: row.name })
+        case 'gender':
+          return row.id === 'female' ? t('search_loans_to_women') : t('search_loans_to_men')
+        case 'partner':
+          return row.id === DIRECT_PARTNER_ID ? t('search_direct_loans') : t('search_partner_loans', { name: row.name })
+      }
+    }
+    const bars = breakdown.rows.map((row): BarRow => {
+      const figures = t(pluralCategory(locale, row.value) === 'one' ? 'count_loans_percent_percent_one' : 'count_loans_percent_percent', {
+        count: number(row.value),
+        percent: percent(row.percent, 1),
+      })
+      const label = t('breakdown_figure', { name: row.name, figures })
+      const search = breakdownSearch(sliceBy, row.id, row.slice, lookups)
+      if (search) searches.set(row.id, search)
+      return {
+        key: row.id,
+        name: row.name,
+        count: row.value,
+        label,
+        detail: label,
+        action: search ? { label: actionLabel(row), count: () => (kl.isReady() ? kl.matching(freshThen(search)).length : null) } : undefined,
+      }
+    })
+    return { bars, searches }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [breakdown, sliceBy, loans, lenderLoansLoading, t, locale, number, percent])
+  const searchBar = (key: string) => {
+    const search = searches.get(key)
+    if (!search) return
+    startFresh(search)
+    navigate('/search')
+  }
+
   // The gender rule does not depend on the figures, so it is on the card from the start.
   const genderRule = sliceBy === 'gender' ? <p className="kl-breakdown-note">{t('gender_breakdown_rule', { unspecified: data('Unspecified') })}</p> : null
   // Each chart draws as soon as its own figures arrive. Until then it holds the room
@@ -158,10 +199,7 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
       {genderRule}
     </div>
   )
-  // The chart is named by its card's title and described by its figures in words, which a
-  // screen reader also reads in place (the drawn bars carry their numbers only in a tooltip).
   const headingId = useId()
-  const figuresId = useId()
   return (
     <Card>
       <Card.Header id={headingId}>{label}</Card.Header>
@@ -181,30 +219,8 @@ export function SliceChart({ sliceBy, label }: { sliceBy: LendingBreakdown; labe
         ) : (
           <div className="kl-breakdown">
             <div className="kl-breakdown-chart" style={{ minHeight: chartHeight(reserved.rows) }}>
-            <ResponsiveContainer width="100%" height={chartHeight(breakdown.rows.length)}>
-              <BarChart data={breakdown.rows} layout="vertical" margin={CHART_MARGIN} aria-labelledby={headingId} aria-describedby={figuresId}>
-                <XAxis type="number" hide />
-                <YAxis type="category" dataKey="name" width={LABEL_WIDTH} tick={(props: ComponentProps<typeof BreakdownLabel>) => <BreakdownLabel {...props} fontSize={12} />} />
-                <Tooltip
-                  formatter={(value, _name, item) => {
-                    const p = (item as unknown as { payload?: BreakdownRow }).payload
-                    return [t('count_loans_percent_percent', { count: number(value), percent: percent(p?.percent ?? 0, 1) }), p?.name ?? '']
-                  }}
-                />
-                <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+              <BreakdownBars rows={bars} labelledBy={headingId} onChoose={searchBar} />
             </div>
-            <ul className="visually-hidden" id={figuresId}>
-              {breakdown.rows.map((row) => (
-                <li key={row.id}>
-                  {t('breakdown_figure', {
-                    name: row.name,
-                    figures: t('count_loans_percent_percent', { count: number(row.value), percent: percent(row.percent, 1) }),
-                  })}
-                </li>
-              ))}
-            </ul>
             {breakdown.sliceCount > breakdown.rows.length ? (
               <p className="kl-breakdown-note">{t('showing_top_of', { shown: number(breakdown.rows.length), count: number(breakdown.sliceCount) })}</p>
             ) : null}

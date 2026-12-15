@@ -12,11 +12,22 @@ export type LendingBreakdown = (typeof LENDING_BREAKDOWNS)[number]
 /** How many bars a chart draws; the rest are counted in its note. */
 export const BREAKDOWN_ROWS = 12
 
+/**
+ * How high each bar's row is, in pixels: every chart gives each bar the same height and
+ * its label the same column, so the six read as one set whatever number of bars each
+ * has, and a chart's height is known before its figures arrive. main.scss holds .kl-bar
+ * to it (chartFocus.test.ts).
+ */
+export const BAR_ROW_PX = 30
+
 /** Kiva's partner id for loans with no field partner (its lookup names it null). */
 export const DIRECT_PARTNER_ID = '-1'
 
 export interface BreakdownRow {
   id: string
+  /** The slice's name as Kiva sent it, in English (a partner's own name): what a search matches. */
+  slice: string
+  /** The name shown, in the lender's language. */
   name: string
   value: number
   percent: number
@@ -46,6 +57,7 @@ export function lendingBreakdown(sliceBy: string, slices: readonly BalancerSlice
     .slice(0, BREAKDOWN_ROWS)
     .map((slice) => ({
       id: String(slice.id),
+      slice: String(slice.name ?? slice.id),
       value: slice.value,
       percent: slice.percent,
       name:

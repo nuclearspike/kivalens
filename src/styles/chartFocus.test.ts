@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { BAR_ROW_PX } from '../lib/lendingBreakdown'
 
 // Paul, 2026-12-15: a click on a chart rang the whole plot "as if every element of
 // the graph" were selected. The chart library (Recharts 3) gives each drawing layer
@@ -34,8 +35,8 @@ describe('a click on a chart never rings the whole chart', () => {
   })
 })
 
-describe('a partner’s sector bars', () => {
-  const bars = block('.btn.kl-sector-bar')
+describe('a chart’s bars (a partner’s sectors, Your Lending)', () => {
+  const bars = block('.btn.kl-bar')
 
   it('ring the one bar reached by keyboard', () => {
     expect(bars).toMatch(/&:focus-visible\s*\{\s*outline:\s*2px solid var\(--kl-focus-ring\)/)
@@ -44,5 +45,11 @@ describe('a partner’s sector bars', () => {
   it('tint the bar pointed at and the bar whose action is open, never with a chosen fill', () => {
     expect(bars).toMatch(/&:hover,\s*&\[aria-expanded='true'\]\s*\{\s*background-color:\s*var\(--kl-green-light\);/)
     expect(bars).not.toMatch(/--kl-on-accent|\$flatly-primary/)
+  })
+})
+
+describe('a chart’s bar rows', () => {
+  it('are as high as the room a Your Lending chart holds for each bar while it loads', () => {
+    expect(block('.kl-bar')).toMatch(new RegExp(`\\n\\s*height: ${BAR_ROW_PX}px;`))
   })
 })

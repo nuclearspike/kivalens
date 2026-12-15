@@ -1491,31 +1491,33 @@ ul.spacedList li {
 
 // A field partner's fundraising loans by sector (PartnerSectorChart.tsx): one row
 // a sector, the whole row one button that offers that sector's loans on Search.
-// Each bar is as long, against the largest, as its count; the count stands at its
-// end, so no number waits for a hover.
-.kl-sector-chart {
+// Bars drawn as a list (BreakdownBars.tsx): a partner's loans by sector, and each
+// Your Lending chart. Each bar is as long, against the largest, as its count; the
+// count stands at its end, so no number waits for a hover. Every row is 30px high,
+// so a chart's height is known before its figures arrive (YourLending.tsx).
+.kl-bars {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.kl-sector-bar {
+.kl-bar {
   display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
+  grid-template-columns: 130px minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
   width: 100%;
-  min-height: 30px;
-  padding: 3px 8px 3px 0;
+  height: 30px;
+  padding: 0 8px 0 0;
   font-size: 12px;
-  line-height: 1.25;
+  line-height: 13px;
   text-align: left;
   color: var(--kl-text);
 }
 
 // The row is a .btn (the dropdown's toggle): not centred, not one line, no
 // underline on hover, and no caret, since the bar is the control.
-.btn.kl-sector-bar {
+.btn.kl-bar {
   border: 0;
   border-radius: 4px;
   font-weight: 400;
@@ -1549,26 +1551,39 @@ ul.spacedList li {
   }
 }
 
-.kl-sector-name {
+// Two lines at most, then cut short with "…"; the whole name is the hover. Chrome
+// draws the "…" of a right-aligned line past the line's end, so the name has 10px of
+// room there, taken back from the column gap: its text stays where it was.
+.kl-bar-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-right: -10px;
+  padding-right: 10px;
+  overflow-wrap: anywhere;
   text-align: right;
 }
 
-.kl-sector-track {
+.kl-bar-track {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.kl-sector-fill {
+// --kl-share is the bar's count against the largest (BreakdownBars.tsx); the 4em
+// left over is the count's room.
+.kl-bar-fill {
   flex: none;
+  width: calc((100% - 4em) * var(--kl-share, 0));
   min-width: 3px;
   height: 20px;
   border-radius: 0 4px 4px 0;
   background: var(--kl-green);
 }
 
-.kl-sector-count {
+.kl-bar-count {
   flex: none;
   color: var(--kl-text-muted);
   font-variant-numeric: tabular-nums;
@@ -1576,12 +1591,17 @@ ul.spacedList li {
 
 // The menu keeps the 8px the dropdown leaves at each side of a narrow screen: its
 // words wrap rather than run to the edge.
-.kl-sector-menu {
+.kl-bar-menu {
   max-width: calc(100vw - 16px);
 }
 
+// The bar's figures, above its action where the bar does not show them all.
+.kl-bar-detail {
+  white-space: normal;
+}
+
 // The one action a bar offers: its words, then the number of loans it shows.
-.kl-sector-action {
+.kl-bar-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
