@@ -74,7 +74,7 @@
 }
 
 .kl-text-filter-label {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 textarea.form-control {
@@ -231,6 +231,220 @@ textarea.form-control {
   margin-top: 5px;
   color: $kiva-text-muted;
   font-size: 11px;
+}
+
+// ============================================================
+// Fields — a column of labelled controls (src/ui/Fields.tsx): the criteria tabs
+// on Search and the filters on the Partners page.
+//
+// A label sits beside its control only where the PANEL has room for both, and
+// above it everywhere else. The panel is what is measured (a container query),
+// not the window: these panels are a third of the window beside the results and
+// all of it on a phone. A window breakpoint does not know that, and seats a label
+// in a quarter of a 230px column, where a German label runs under its slider.
+//
+// Beside, every row shares one label column (subgrid): a quarter of the panel,
+// or the longest word among the panel's labels when that is wider. So a label
+// wraps between words, no word is broken or pushed under a control in any
+// language, and the controls line up down the panel.
+//
+// The rows are spaced by the panel (row-gap), never by a margin of their own.
+// A browser without container queries, or without subgrid, gets the stacked form.
+// ============================================================
+
+// The least a dropdown is given beside its switch before it takes the next line
+// instead: 156px at the 13px base. That holds the clear button and the arrow
+// (60px together), the padding (10px) and a chosen value of about ten letters with
+// its remove button (86px), so a short value such as a partner's status always
+// shows whole. Measured: at 124px the Dutch "Afrika" and "Azië" were cut to "A…".
+$field-pair-min: 12em;
+
+// The panel width from which a label sits beside its control: 429px at the 13px
+// base. It is the room the widest of the nine languages needs, measured in headless
+// Chrome on the rendered panels (analysis/filter-labels-2026-10-07): the widest
+// label column (Dutch "Terugbetalingsinterval", 144.2px), the column gap (12px),
+// the widest Any/All/None switch (Dutch "een of meer", 107.2px), its gap (4px) and
+// a dropdown at $field-pair-min (156px) come to 423.4px. In a narrower panel the
+// dropdown beside that switch would drop under it, so the panel stacks instead.
+// One width for every language: the same window is laid out the same way whatever
+// language it is read in. On Search that is a window of about 1335px or more, on
+// the Partners page about 1390px.
+$fields-beside-from: 33em;
+
+.kl-fields {
+  container-type: inline-size;
+  container-name: kl-fields;
+}
+
+.kl-fields-rows {
+  --kl-field-gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--kl-field-gap);
+
+  // Whatever is not a field (a note, a card, a warning) takes the panel's whole width.
+  > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  // A wrapper between the panel and its fields passes the columns on.
+  .kl-field-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    row-gap: var(--kl-field-gap);
+
+    > * {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+  }
+}
+
+// A field alone, outside a panel, is the stacked form.
+.kl-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  row-gap: 3px;
+  align-items: start;
+  min-width: 0;
+}
+
+// Stacked: the label and its note share the line over the control, the note at
+// the far end. When the line cannot hold the note beside the label's longest word
+// (a long word, larger text), the note takes the next line; the word is not broken.
+.kl-field-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  // No min-width here: beside its control, the cell's own longest word is what
+  // widens the shared label column. (min-width: 0 let the column stay a quarter
+  // of the panel and broke "Partnerorganisati|on" in two.)
+  //
+  // A label wraps between words. Only a word wider than the whole panel is
+  // broken, which beats cutting it off; it is not hyphenated, because a
+  // hyphenation point would let the label column shrink below the word.
+  overflow-wrap: break-word;
+  // Japanese wraps between phrases where the browser can tell them apart.
+  word-break: auto-phrase;
+
+  // The row's gap spaces a label from its control.
+  label,
+  .form-check {
+    margin-bottom: 0;
+  }
+}
+
+// What holds the label takes the room the note leaves, never less than the label's
+// longest word, and the label wraps inside it. The label itself keeps the width of
+// its words, so the dotted line under a label that has help stays under the words.
+.kl-field-name {
+  flex: 1 1 0%;
+  max-width: 100%;
+}
+
+// The note keeps its width (it does not shrink); a long label wraps beside it. The
+// room it holds does not follow its words: a range's note changes as a handle moves
+// ("Min – Max", then "12550 – 19950"), and a label that re-wrapped with it would
+// move every row below the slider being dragged. 7em holds the longest span a
+// slider can show. A note longer than the whole line wraps instead of running out.
+.kl-field-label > .kl-field-note {
+  flex: none;
+  min-width: 7em;
+  max-width: 100%;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: $kiva-text-muted;
+  text-align: right;
+}
+
+.kl-field-control,
+.kl-field-below {
+  min-width: 0;
+}
+
+.kl-field-below {
+  grid-column: 1 / -1;
+}
+
+.kl-fields-sm {
+  .kl-field-label {
+    font-size: 85%;
+  }
+
+  .kl-field-label > .kl-field-note {
+    font-size: 1em;
+  }
+}
+
+// A switch and the dropdown it governs: side by side while the dropdown keeps
+// $field-pair-min, otherwise the dropdown takes the next line at full width.
+.kl-field-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px;
+
+  // Match the adjacent select as the text grows. On its own line the
+  // switch keeps its usual minimum height.
+  > .dropdown {
+    display: flex;
+    align-self: stretch;
+    .kl-aan-toggle { height: auto; min-height: 34px; }
+  }
+
+  > .kl-field-grow {
+    flex: 1 1 $field-pair-min;
+    min-width: 0;
+  }
+
+  // Words between the parts (a number, "loans per", a dropdown) sit on their middle line.
+  &.kl-field-pair-centered {
+    align-items: center;
+    gap: 6px;
+    > .form-control {
+      align-self: stretch;
+      height: auto;
+      min-height: 34px;
+    }
+  }
+
+  // A dropdown that only ever holds one short word (Partner, Country, Sector,
+  // Activity) keeps its line with less: the word, the arrow and the padding.
+  > .kl-field-grow.kl-field-grow-short {
+    flex-basis: 7.5em;
+  }
+}
+
+@container kl-fields (min-width: #{$fields-beside-from}) {
+  .kl-fields-rows {
+    --kl-field-gap: 8px;
+    grid-template-columns: fit-content(25%) minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  // Beside: the note goes under the label, in the label's column.
+  .kl-field-label {
+    display: block;
+  }
+
+  .kl-field-label > .kl-field-note {
+    min-width: 0;
+    margin-left: 0;
+    text-align: left;
+  }
+
+  // A slider's handles are taller than a line of text: lowered, they sit level
+  // with the label beside them.
+  .kl-field-range > .kl-field-control {
+    padding-top: 8px;
+  }
 }
 
 // BS3 input-group look for LabeledNumber-style composites

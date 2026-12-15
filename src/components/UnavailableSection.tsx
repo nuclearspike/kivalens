@@ -26,6 +26,9 @@ const FOCUSABLE =
  *
  * Both states render inside one `display: contents` host, so there is a stable element
  * to find that first control in after the section's own wrapper is gone.
+ *
+ * Inside a Fields panel the wrapper and its body pass the panel's columns on
+ * (`kl-field-group`), so greyed rows keep the label column of the rows around them.
  */
 export default function UnavailableSection({
   reason,
@@ -77,7 +80,7 @@ export default function UnavailableSection({
         children
       ) : onActivate ? (
         <div
-          className="kl-unavailable"
+          className="kl-unavailable kl-field-group"
           role="button"
           tabIndex={0}
           aria-haspopup="dialog"
@@ -88,21 +91,21 @@ export default function UnavailableSection({
           // screen reader's activation clicks the element that has the button role.
           onClick={() => void activate()}
         >
-          <div className="kl-unavailable-body" inert>
+          <div className="kl-unavailable-body kl-field-group" inert>
             {children}
           </div>
           <div className="kl-unavailable-layer" aria-hidden="true" />
         </div>
       ) : (
         <div
-          className="kl-unavailable"
+          className="kl-unavailable kl-field-group"
           role="group"
           tabIndex={0}
           aria-disabled="true"
           aria-describedby={describedBy}
           title={reason}
         >
-          <div className="kl-unavailable-body" inert>
+          <div className="kl-unavailable-body kl-field-group" inert>
             {children}
           </div>
         </div>

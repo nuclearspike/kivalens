@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { CSSProperties } from 'react'
 import ReactSelect, { components as RSComponents } from 'react-select'
-import type { GroupBase, Props, OptionProps, MenuListProps } from 'react-select'
+import type { GroupBase, Props, OptionProps, MenuListProps, MultiValueGenericProps, SingleValueProps } from 'react-select'
 import { useI18n } from '../i18n'
 
 type SortMode = 'abc' | 'count'
@@ -38,6 +38,21 @@ interface KLDistExtra {
 
 type AnyOption = OptionProps<unknown, boolean, GroupBase<unknown>>
 type AnyMenuList = MenuListProps<unknown, boolean, GroupBase<unknown>>
+type AnyChipLabel = MultiValueGenericProps<unknown, boolean, GroupBase<unknown>>
+type AnySingleValue = SingleValueProps<unknown, boolean, GroupBase<unknown>>
+
+// A chosen value is shortened with an ellipsis when its dropdown is narrower than
+// its name (a long name, a narrow column, a long translation). Its hover gives the
+// whole name, on the chips of a multi-select and on a single select's value alike.
+function ChipLabel(props: AnyChipLabel) {
+  // react-select spreads innerProps onto the chip's own element, though it types them as a class name only.
+  const innerProps = { ...props.innerProps, title: labelOf(props.data) } as AnyChipLabel['innerProps']
+  return <RSComponents.MultiValueLabel {...props} innerProps={innerProps} />
+}
+
+function ChosenValue(props: AnySingleValue) {
+  return <RSComponents.SingleValue {...props} innerProps={{ ...props.innerProps, title: labelOf(props.data) }} />
+}
 
 function DistOption(op: AnyOption) {
   const sp = op.selectProps as unknown as KLDistExtra
@@ -116,7 +131,8 @@ function DistMenuList(ml: AnyMenuList) {
 }
 
 // Stable module-level identity — react-select reconciles these like its own defaults.
-const DIST_COMPONENTS = { Option: DistOption, MenuList: DistMenuList }
+const VALUE_COMPONENTS = { MultiValueLabel: ChipLabel, SingleValue: ChosenValue }
+const DIST_COMPONENTS = { ...VALUE_COMPONENTS, Option: DistOption, MenuList: DistMenuList }
 
 /**
  * react-select with a stable class prefix so main.scss can restyle it. When
@@ -156,13 +172,19 @@ export default function KLSelect<
   }, [hasDist, options, distribution, sortMode])
 
   if (!hasDist) {
-    return <ReactSelect classNamePrefix="Select" options={options} components={components} {...rest} />
+    const plainProps = {
+      classNamePrefix: 'Select',
+      options,
+      components: components ? { ...VALUE_COMPONENTS, ...components } : VALUE_COMPONENTS,
+      ...rest,
+    } as unknown as Props<Option, IsMulti, Group>
+    return <ReactSelect {...plainProps} />
   }
 
   // components is undefined for the criteria selects, so this is the stable
   // DIST_COMPONENTS constant (stable Option/MenuList refs either way). Per-instance
   // data rides through selectProps (kl* props) instead of through new closures.
-  const mergedComponents = components ? { ...components, ...DIST_COMPONENTS } : DIST_COMPONENTS
+  const mergedComponents = components ? { ...VALUE_COMPONENTS, ...components, Option: DistOption, MenuList: DistMenuList } : DIST_COMPONENTS
   const allProps = {
     classNamePrefix: 'Select',
     options: sortedOptions,

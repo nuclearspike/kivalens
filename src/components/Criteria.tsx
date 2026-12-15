@@ -133,7 +133,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
             if (isOpen) refreshNames()
           }}
         >
-          <Dropdown.Toggle size="sm" id="saved-search-dropdown" style={{ flex: 1 }} data-aikl="saved-searches">
+          <Dropdown.Toggle size="sm" id="saved-search-dropdown" className="btn-wrap" style={{ flex: 1 }} data-aikl="saved-searches">
             {lastSwitch ? `‘${t(lastSwitch)}’` : t('saved_searches')}
           </Dropdown.Toggle>
           <Dropdown.Menu className="kl-saved-switcher-menu" style={{ maxHeight: 400, overflowY: 'auto', fontSize: 12 }}>

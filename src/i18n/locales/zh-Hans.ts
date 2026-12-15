@@ -2,6 +2,7 @@ const catalog: Record<string, string> = {
   'whats_new': '最新动态',
   'whats_new_heading': '过去六个月的主要更新',
   'whats_new_empty': '过去六个月没有更新。',
+  'news_filter_labels': '在窄屏上，搜索和合作伙伴页面的筛选条件名称现在会显示在相应控件的上方。',
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',

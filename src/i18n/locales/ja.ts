@@ -2,6 +2,7 @@ const catalog: Record<string, string> = {
   'whats_new': '新着情報',
   'whats_new_heading': '過去6か月の主な変更点',
   'whats_new_empty': '過去6か月に変更はありません。',
+  'news_filter_labels': '画面の幅が狭いときは、検索ページとパートナーページで、フィルター名が各操作欄の上に表示されます。',
   'news_criteria_topics': '検索条件をテーマ別または列ごとに選択できます。複数のテーマを組み合わせることもできます。',
   'news_criteria_keys': '矢印キーで条件を移動するには、まずハンドルをクリックするか、Tabキーでハンドルに移動します。',
   'news_filter_count': 'フィルターの削除ボタンにポインターを合わせると、削除後に検索結果の件数がどう変わるかを確認できます。',

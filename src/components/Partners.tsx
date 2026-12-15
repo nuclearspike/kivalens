@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import { useLatestRef } from '../lib/useLatestRef'
 import { markOpenIntent, useRevealOnOpen } from '../lib/useRevealOnOpen'
-import { Container, Button, Badge, ListGroup, Form, Row, Col, OverlayTrigger, Popover } from '../ui'
+import { Container, Button, Badge, ListGroup, Form, Fields, Field, OverlayTrigger, Popover } from '../ui'
 import Select from './KLSelect'
 import AanDropdown, { type AanCounts, type AanMode } from './AanDropdown'
 import { PARTNER_SLIDER_HELP, RELIGION_HELP, RangeExactControl } from './CriteriaTabs'
@@ -81,17 +81,22 @@ function optionsToCsv(options: readonly SelectOption[]) {
 }
 
 
+// One filter of the page: its label, and beside or under it the control. The rows are
+// laid out by the shared Fields panel (src/ui/Fields.tsx), like the criteria on Search.
 function FilterRow({
   label,
   aan,
-  subLabel,
+  note,
   hint,
+  kind,
   children,
 }: {
   label: string
   aan?: React.ReactNode
-  subLabel?: React.ReactNode
+  /** Short text that belongs with the label: the span a range is set to. */
+  note?: React.ReactNode
   hint?: string
+  kind?: 'range'
   children: React.ReactNode
 }) {
   const { t } = useI18n()
@@ -104,30 +109,24 @@ function FilterRow({
       placement="top"
       overlay={<Popover id={`pop-${label}`}><Popover.Body>{localizedHint}</Popover.Body></Popover>}
     >
-      <Form.Label className="small" style={{ borderBottom: 'var(--kl-text-muted) 1px dotted', cursor: 'help' }}>
+      <Form.Label style={{ borderBottom: 'var(--kl-text-muted) 1px dotted', cursor: 'help' }}>
         {localizedLabel}
       </Form.Label>
     </OverlayTrigger>
   ) : (
-    <Form.Label className="small">{localizedLabel}</Form.Label>
+    <Form.Label>{localizedLabel}</Form.Label>
   )
   return (
-    <Row className="mb-2 align-items-start">
-      <Col md={3}>
-        {labelEl}
-        {subLabel}
-      </Col>
-      <Col md={9}>
-        {aan ? (
-          <div className="d-flex gap-1 align-items-start">
-            <div className="flex-shrink-0">{aan}</div>
-            <div className="flex-grow-1">{children}</div>
-          </div>
-        ) : (
-          children
-        )}
-      </Col>
-    </Row>
+    <Field kind={kind} label={labelEl} note={note}>
+      {aan ? (
+        <div className="kl-field-pair">
+          {aan}
+          <div className="kl-field-grow">{children}</div>
+        </div>
+      ) : (
+        children
+      )}
+    </Field>
   )
 }
 
@@ -166,16 +165,13 @@ export function RangeRow({
 
   return (
     <FilterRow
+      kind="range"
       label={label}
       hint={hint}
-      subLabel={
-        <div className="small text-muted">
-          {displayMin} - {displayMax}
-        </div>
-      }
+      note={<>{displayMin} - {displayMax}</>}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 8 }}>
-        <div {...trackProps} style={{ flex: 1 }}>
+      <div className="kl-field-slider">
+        <div {...trackProps}>
           <RangeHistogram bins={bins} spec={spec} lo={lo} hi={hi} hoverBin={activeBin} />
           {tip && (
             <div className="kl-range-tip" role="status" style={{ '--at': tip.at } as React.CSSProperties}>
@@ -524,168 +520,170 @@ export function Component() {
               onChange={(e) => setNameSearch(e.target.value)}
             />
 
-            <FilterRow
-              label={t('status')}
-              aan={
-                <AanDropdown
-                  id="partner-aan-dropdown"
-                  getCounts={() => countAanModes('status')}
-                  value={String(filters.status_all_any_none ?? 'any')}
-                  onChange={(v) => updateFilter('status_all_any_none', v)}
+            <Fields size="sm">
+              <FilterRow
+                label={t('status')}
+                aan={
+                  <AanDropdown
+                    id="partner-aan-dropdown"
+                    getCounts={() => countAanModes('status')}
+                    value={String(filters.status_all_any_none ?? 'any')}
+                    onChange={(v) => updateFilter('status_all_any_none', v)}
+                  />
+                }
+              >
+                <Select
+                  isMulti
+                  placeholder=""
+                  options={localizedOptions.statuses}
+                  value={csvToOptions(filters.status, localizedOptions.statuses)}
+                  distribution={graphFor('status')}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('status', optionsToCsv(value as readonly SelectOption[]))}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              }
-            >
-              <Select
-                isMulti
-                placeholder=""
-                options={localizedOptions.statuses}
-                value={csvToOptions(filters.status, localizedOptions.statuses)}
-                distribution={graphFor('status')}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('status', optionsToCsv(value as readonly SelectOption[]))}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
+              </FilterRow>
 
-            <FilterRow
-              label={t('countries')}
-              aan={
-                <AanDropdown
-                  id="partner-aan-dropdown"
-                  getCounts={() => countAanModes('country_code')}
-                  value={String(filters.country_code_all_any_none ?? 'any')}
-                  onChange={(v) => updateFilter('country_code_all_any_none', v)}
+              <FilterRow
+                label={t('countries')}
+                aan={
+                  <AanDropdown
+                    id="partner-aan-dropdown"
+                    getCounts={() => countAanModes('country_code')}
+                    value={String(filters.country_code_all_any_none ?? 'any')}
+                    onChange={(v) => updateFilter('country_code_all_any_none', v)}
+                  />
+                }
+              >
+                <Select
+                  isMulti
+                  placeholder=""
+                  options={localizedOptions.countries}
+                  value={csvToOptions(filters.country_code, localizedOptions.countries)}
+                  distribution={graphFor('country_code')}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('country_code', optionsToCsv(value as readonly SelectOption[]))}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              }
-            >
-              <Select
-                isMulti
-                placeholder=""
-                options={localizedOptions.countries}
-                value={csvToOptions(filters.country_code, localizedOptions.countries)}
-                distribution={graphFor('country_code')}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('country_code', optionsToCsv(value as readonly SelectOption[]))}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
+              </FilterRow>
 
-            <FilterRow
-              label={t('region_2')}
-              aan={
-                <AanDropdown
-                  id="partner-aan-dropdown"
-                  getCounts={() => countAanModes('region')}
-                  value={String(filters.region_all_any_none ?? 'any')}
-                  onChange={(v) => updateFilter('region_all_any_none', v)}
+              <FilterRow
+                label={t('region_2')}
+                aan={
+                  <AanDropdown
+                    id="partner-aan-dropdown"
+                    getCounts={() => countAanModes('region')}
+                    value={String(filters.region_all_any_none ?? 'any')}
+                    onChange={(v) => updateFilter('region_all_any_none', v)}
+                  />
+                }
+              >
+                <Select
+                  isMulti
+                  placeholder=""
+                  options={localizedOptions.regions}
+                  value={csvToOptions(filters.region, localizedOptions.regions)}
+                  distribution={graphFor('region')}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('region', optionsToCsv(value as readonly SelectOption[]))}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              }
-            >
-              <Select
-                isMulti
-                placeholder=""
-                options={localizedOptions.regions}
-                value={csvToOptions(filters.region, localizedOptions.regions)}
-                distribution={graphFor('region')}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('region', optionsToCsv(value as readonly SelectOption[]))}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
+              </FilterRow>
 
-            <FilterRow
-              label={t('social_performance_2')}
-              aan={
-                <AanDropdown
-                  canAll
-                  id="partner-aan-dropdown"
-                  getCounts={() => countAanModes('social_performance', true)}
-                  value={String(filters.social_performance_all_any_none ?? 'all')}
-                  onChange={(v) => updateFilter('social_performance_all_any_none', v)}
+              <FilterRow
+                label={t('social_performance_2')}
+                aan={
+                  <AanDropdown
+                    canAll
+                    id="partner-aan-dropdown"
+                    getCounts={() => countAanModes('social_performance', true)}
+                    value={String(filters.social_performance_all_any_none ?? 'all')}
+                    onChange={(v) => updateFilter('social_performance_all_any_none', v)}
+                  />
+                }
+              >
+                <Select
+                  isMulti
+                  placeholder=""
+                  options={localizedOptions.socialPerformance}
+                  value={csvToOptions(filters.social_performance, localizedOptions.socialPerformance)}
+                  distribution={graphFor('social_performance')}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('social_performance', optionsToCsv(value as readonly SelectOption[]))}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              }
-            >
-              <Select
-                isMulti
-                placeholder=""
-                options={localizedOptions.socialPerformance}
-                value={csvToOptions(filters.social_performance, localizedOptions.socialPerformance)}
-                distribution={graphFor('social_performance')}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('social_performance', optionsToCsv(value as readonly SelectOption[]))}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
+              </FilterRow>
 
-            <FilterRow label={t('charges_interest')}>
-              <Select
-                placeholder=""
-                options={localizedOptions.charges}
-                value={localizedOptions.charges.find((o) => o.value === String(filters.charges_fees_and_interest ?? '')) ?? null}
-                distribution={chargesGraph}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('charges_fees_and_interest', (value as SelectOption | null)?.value ?? '')}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
-
-            <FilterRow
-              label={t('religion')}
-              hint={RELIGION_HELP}
-              aan={
-                <AanDropdown
-                  id="partner-aan-dropdown"
-                  getCounts={() => countAanModes('religion')}
-                  value={String(filters.religion_all_any_none ?? 'any')}
-                  onChange={(v) => updateFilter('religion_all_any_none', v)}
+              <FilterRow label={t('charges_interest')}>
+                <Select
+                  placeholder=""
+                  options={localizedOptions.charges}
+                  value={localizedOptions.charges.find((o) => o.value === String(filters.charges_fees_and_interest ?? '')) ?? null}
+                  distribution={chargesGraph}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('charges_fees_and_interest', (value as SelectOption | null)?.value ?? '')}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              }
-            >
-              <Select
-                isMulti
-                placeholder=""
-                options={localizedOptions.religions}
-                value={csvToOptions(filters.religion, localizedOptions.religions)}
-                distribution={graphFor('religion')}
-                sortMode={sortMode}
-                onSortMode={setSortMode}
-                onChange={(value) => updateFilter('religion', optionsToCsv(value as readonly SelectOption[]))}
-                menuPortalTarget={document.body}
-                styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              />
-            </FilterRow>
+              </FilterRow>
 
-            {Object.entries(PARTNER_SLIDERS)
-              .filter(([key]) => atheistOptionsReady || (key !== 'secular_rating' && key !== 'social_rating'))
-              .map(([key, config]) => (
-                <RangeRow
-                  key={key}
-                  label={config.label}
-                  min={config.min}
-                  max={sliderMaxima[key] ?? config.max}
-                  step={config.step}
-                  minVal={filters[`${key}_min`]}
-                  maxVal={filters[`${key}_max`]}
-                  hint={PARTNER_SLIDER_HELP[key]}
-                  bins={sliderBins?.[key]}
-                  rangeHint={PARTNER_RANGE_HINTS[key]}
-                  totalFor={rangeTotals('partner', key)}
-                  onChange={(nextMin, nextMax) => {
-                    updateFilter(`${key}_min`, nextMin)
-                    updateFilter(`${key}_max`, nextMax)
-                  }}
+              <FilterRow
+                label={t('religion')}
+                hint={RELIGION_HELP}
+                aan={
+                  <AanDropdown
+                    id="partner-aan-dropdown"
+                    getCounts={() => countAanModes('religion')}
+                    value={String(filters.religion_all_any_none ?? 'any')}
+                    onChange={(v) => updateFilter('religion_all_any_none', v)}
+                  />
+                }
+              >
+                <Select
+                  isMulti
+                  placeholder=""
+                  options={localizedOptions.religions}
+                  value={csvToOptions(filters.religion, localizedOptions.religions)}
+                  distribution={graphFor('religion')}
+                  sortMode={sortMode}
+                  onSortMode={setSortMode}
+                  onChange={(value) => updateFilter('religion', optionsToCsv(value as readonly SelectOption[]))}
+                  menuPortalTarget={document.body}
+                  styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
                 />
-              ))}
+              </FilterRow>
+
+              {Object.entries(PARTNER_SLIDERS)
+                .filter(([key]) => atheistOptionsReady || (key !== 'secular_rating' && key !== 'social_rating'))
+                .map(([key, config]) => (
+                  <RangeRow
+                    key={key}
+                    label={config.label}
+                    min={config.min}
+                    max={sliderMaxima[key] ?? config.max}
+                    step={config.step}
+                    minVal={filters[`${key}_min`]}
+                    maxVal={filters[`${key}_max`]}
+                    hint={PARTNER_SLIDER_HELP[key]}
+                    bins={sliderBins?.[key]}
+                    rangeHint={PARTNER_RANGE_HINTS[key]}
+                    totalFor={rangeTotals('partner', key)}
+                    onChange={(nextMin, nextMax) => {
+                      updateFilter(`${key}_min`, nextMin)
+                      updateFilter(`${key}_max`, nextMax)
+                    }}
+                  />
+                ))}
+            </Fields>
           </div>
         </div>
 

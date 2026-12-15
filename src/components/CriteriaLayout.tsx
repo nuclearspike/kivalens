@@ -6,7 +6,7 @@ import {
   type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
 } from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
-import { Button } from '../ui'
+import { Button, Fields } from '../ui'
 import LayoutEditor, { type LayoutField } from './LayoutEditor'
 
 const Editor = createContext<{
@@ -272,7 +272,7 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
     ? target.closest('[data-aikl^="crit-"]')?.getAttribute('data-aikl')?.slice(5) : undefined
 
   return (
-    <div className="kl-criterion-rows"
+    <Fields className="kl-criterion-rows"
       onFocusCapture={e => setFocus(focusedKey(e.target))}
       onBlurCapture={e => setFocus(focusedKey(e.relatedTarget))}>
       {renderRows(main, false)}
@@ -284,7 +284,9 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
         </svg>
         {expanded ? t('layout_less') : t('layout_more', { count: number(hidden.length) })}
       </button>}
-      <div id={id} hidden={!expanded}>{expanded && renderRows(additional, true)}</div>
-    </div>
+      <div id={id} className={expanded ? 'kl-field-group' : undefined} hidden={!expanded}>
+        {expanded && renderRows(additional, true)}
+      </div>
+    </Fields>
   )
 }

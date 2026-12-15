@@ -167,6 +167,16 @@
   border-radius: $radius-sm;
 }
 
+// A button's label stays on one line (nowrap, above). Where a button is held by
+// something narrow, a long translation then runs out of it: cut off inside a
+// clipping column, or widening the page where nothing clips. With .btn-wrap the
+// label takes more lines instead and the button stays inside whatever holds it.
+.btn-wrap {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .btn-xs {
   padding: 1px 5px;
   font-size: 13px;

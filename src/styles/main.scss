@@ -1482,6 +1482,18 @@ ul.spacedList li {
   position: relative;
 }
 
+// A range's control: the slider takes the room, the exact-value button keeps its own.
+.kl-field-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  > .kl-range {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
 .kl-range-hist {
   position: absolute;
   left: 13px;
@@ -1583,6 +1595,11 @@ ul.spacedList li {
 
 // The same note, as a hint under a switch it belongs to (the switch keeps its mb-1).
 .kl-unavailable-note.kl-balance-hint {
+  margin: 0;
+}
+
+// Among the rows of a Fields panel the panel's own gap spaces the note.
+.kl-fields-rows .kl-unavailable-note {
   margin: 0;
 }
 
@@ -1740,16 +1757,22 @@ textarea {
 }
 
 // Reset and the saved-search dropdown, above the criteria or, with the criteria
-// hidden, above the results.
+// hidden, above the results. The row wraps: in a narrow column a long translation
+// (German "Gespeicherte Suchen", Dutch "Opgeslagen zoekopdrachten") puts Saved
+// Searches on a line of its own instead of cutting it off at the column's edge,
+// and its own label wraps (btn-wrap) when even that line is too short.
 .kl-search-switcher {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  align-items: center;
+  align-items: stretch;
   margin-bottom: 8px;
 
-  .dropdown {
-    flex: 1;
+  > .dropdown {
+    display: flex;
+    flex: 1 1 max-content;
     min-width: 0;
+    max-width: 100%;
   }
 
   // History is a button the width of its word, like Reset; Saved Searches,

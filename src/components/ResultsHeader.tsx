@@ -20,11 +20,12 @@ export default function ResultsHeader({
   return (
     <>
       {!showCriteria && <SearchSwitcher />}
+      {/* Two halves of a narrow column: a long translation wraps inside its button (btn-wrap). */}
       <ButtonGroup className="top-only d-flex" style={{ marginBottom: 0 }}>
-        <Button onClick={onToggleCriteria} className="w-50">
+        <Button onClick={onToggleCriteria} className="w-50 btn-wrap">
           {t(showCriteria ? 'hide_criteria' : 'show_criteria')}
         </Button>
-        <Button onClick={onBulkAdd} className="w-50" data-aikl="bulk-add">
+        <Button onClick={onBulkAdd} className="w-50 btn-wrap" data-aikl="bulk-add">
           {t('bulk_add')}
         </Button>
       </ButtonGroup>

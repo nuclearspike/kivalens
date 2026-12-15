@@ -1,14 +1,5 @@
 [data-aikl="criteria-tabs"] { container-type: inline-size; }
 
-.kl-search-criteria-col .kl-search-switcher {
-  flex-wrap: wrap;
-  .dropdown:not(.kl-history-dropdown) {
-    flex-basis: max-content;
-    max-width: 100%;
-    > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  }
-}
-
 .kl-layout-choices {
   container-type: inline-size;
   display: flex;
@@ -99,7 +90,7 @@
     align-items: center;
     gap: 6px;
     min-height: 36px;
-    margin-block: 0 8px;
+    justify-self: start;
     font-weight: 600;
     &[aria-expanded="true"] svg { transform: rotate(90deg); }
   }

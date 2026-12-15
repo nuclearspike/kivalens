@@ -2,6 +2,7 @@ const catalog: Record<string, string> = {
   'whats_new': 'Novidades',
   'whats_new_heading': 'Destaques dos últimos seis meses',
   'whats_new_empty': 'Nenhuma mudança nos últimos seis meses.',
+  'news_filter_labels': 'Em telas estreitas, os nomes dos filtros agora aparecem acima dos controles em Buscar e Parceiros.',
   'news_criteria_topics': 'Selecione critérios de busca por tema ou por coluna. Você pode combinar vários temas.',
   'news_criteria_keys': 'Para mover um critério com as teclas de seta, primeiro clique na alça ou pressione Tab até chegar a ela.',
   'news_filter_count': 'Passe o cursor sobre o botão de remover um filtro para ver como o número de resultados mudaria.',

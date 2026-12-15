@@ -65,6 +65,20 @@ for (const [path, status, method = 'GET'] of [
     if (!validCsp) badHeaders.push('content-security-policy')
     check(`${method} ${url} answers ${status} with all security headers`, response.status === status && badHeaders.length === 0,
       badHeaders.length ? `status ${response.status}, missing or unexpected: ${badHeaders.join(', ')}` : String(response.status))
+    // The site and collector ship separately. A healthy but outdated Worker
+    // can still show raw keys or put an imported criterion under Other.
+    if (path === '/dashboard.js') {
+      const js = await response.text()
+      for (const [key, name] of [
+        ['aboutWhatsNew', 'About › What’s New'],
+        ['limit_results', 'Results cap (imported search)'],
+        ['limit_results', 'Borrower'],
+        ['partner_country_code', 'Partner country (imported search)'],
+        ['partner_country_code', 'Partner'],
+      ]) {
+        check(`dashboard maps ${key} to ${name}`, js.includes(`${JSON.stringify(key)}:${JSON.stringify(name)}`))
+      }
+    }
     if (method === 'OPTIONS') {
       check('beacon preflight allows KivaLens to POST', response.headers.get('access-control-allow-origin') === ORIGIN
         && response.headers.get('access-control-allow-methods') === 'POST, OPTIONS' && response.headers.get('vary') === 'Origin')

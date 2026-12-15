@@ -1,5 +1,5 @@
 [
-  { "date": "2026-12-14", "items": ["news_criteria_topics", "news_criteria_keys", "news_filter_count"] },
+  { "date": "2026-12-14", "items": ["news_filter_labels", "news_criteria_topics", "news_criteria_keys", "news_filter_count"] },
   { "date": "2026-12-13", "items": ["news_layout", "news_compare", "news_saved", "news_bulk", "news_replacement"] },
   { "date": "2026-12-12", "items": ["news_words", "news_forecast"] },
   { "date": "2026-12-10", "items": ["news_summary"] },

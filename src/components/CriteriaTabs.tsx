@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId, useImperativeHandle, type Ref } from 'react'
 import { useLatestRef } from '../lib/useLatestRef'
-import { Row, Col, Tab, Tabs, Form, Dropdown, Card, Alert, OverlayTrigger, Popover, Modal, Button } from '../ui'
+import { Row, Col, Tab, Tabs, Form, Field, FieldRows, Dropdown, Card, Alert, OverlayTrigger, Popover, Modal, Button } from '../ui'
 import Select from './KLSelect'
 import type { MultiValue, SingleValue } from 'react-select'
 import Slider from 'rc-slider'
@@ -199,45 +199,44 @@ function InputRow({
   )
 
   return (
-    <Row className="mb-2" data-aikl={`crit-${fieldKey}`} data-active={active}>
-      <Col md={3}>
-        <Form.Label id={labelId} htmlFor={id} className="kl-text-filter-label">{label}</Form.Label>
-      </Col>
-      <Col md={9}>
-        <div className="kl-text-filter-controls">
-          <AanDropdown
-            id={`${id}-mode`}
-            labelledBy={labelId}
-            value={mode}
-            canAll
-            onChange={(nextMode) => {
-              if (local !== value) onChange(local)
-              onModeChange(nextMode)
-            }}
-            getCounts={() => countModes(local)}
-          />
-          <Form.Control
-            id={id}
-            type="text"
-            size="sm"
-            value={local}
-            onChange={(e) => setLocal(e.target.value)}
-            onPaste={(e) => {
-              // A single-line input would strip pasted line breaks and join the terms.
-              const pasted = e.clipboardData.getData('text')
-              if (!/[\r\n]/.test(pasted)) return
-              e.preventDefault()
-              const input = e.currentTarget
-              input.setRangeText(pasted.replace(/[\r\n]+/g, ' '), input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end')
-              setLocal(input.value)
-            }}
-            placeholder={placeholder}
-            aria-describedby={hintId}
-          />
-        </div>
-        <Form.Text id={hintId} className="text-muted">{hint}</Form.Text>
-      </Col>
-    </Row>
+    <Field
+      label={<Form.Label id={labelId} htmlFor={id} className="kl-text-filter-label">{label}</Form.Label>}
+      data-aikl={`crit-${fieldKey}`}
+      data-active={active}
+    >
+      <div className="kl-text-filter-controls">
+        <AanDropdown
+          id={`${id}-mode`}
+          labelledBy={labelId}
+          value={mode}
+          canAll
+          onChange={(nextMode) => {
+            if (local !== value) onChange(local)
+            onModeChange(nextMode)
+          }}
+          getCounts={() => countModes(local)}
+        />
+        <Form.Control
+          id={id}
+          type="text"
+          size="sm"
+          value={local}
+          onChange={(e) => setLocal(e.target.value)}
+          onPaste={(e) => {
+            // A single-line input would strip pasted line breaks and join the terms.
+            const pasted = e.clipboardData.getData('text')
+            if (!/[\r\n]/.test(pasted)) return
+            e.preventDefault()
+            const input = e.currentTarget
+            input.setRangeText(pasted.replace(/[\r\n]+/g, ' '), input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end')
+            setLocal(input.value)
+          }}
+          placeholder={placeholder}
+          aria-describedby={hintId}
+        />
+      </div>
+      <Form.Text id={hintId} className="text-muted">{hint}</Form.Text>
+    </Field>
   )
 }
 
@@ -332,41 +331,42 @@ function SelectRow({
   )
 
   return (
-    <Row className="mb-2 align-items-start" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined} data-active={active}>
-      <Col md={3}>{labelEl}</Col>
-      <Col md={9}>
-        <div style={{ display: 'flex', gap: 4, alignItems: 'flex-start' }}>
-          {onAanChange ? (
-            <AanDropdown value={aanValue ?? ''} onChange={onAanChange} canAll={canAll} getCounts={aanCounts} />
-          ) : null}
-          <div style={{ flex: 1 }}>
-            <Select<SelectOption, boolean>
-              isMulti={isMulti}
-              options={localizedOptions}
-              value={selectedOptions}
-              onChange={handleChange as (newVal: MultiValue<SelectOption> | SingleValue<SelectOption>) => void}
-              onFocus={(e) => {
-                if (Date.now() < selfSuppressUntil.current) return
-                onInspect?.((e.target as HTMLElement)?.getBoundingClientRect?.().top)
-              }}
-              onMenuOpen={() => onInspect?.()}
-              onMenuClose={() => {
-                selfSuppressUntil.current = Date.now() + 300
-              }}
-              onBlur={onInspectEnd}
-              placeholder=""
-              isClearable={isMulti}
-              menuPortalTarget={document.body}
-              styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-              distribution={distribution}
-              distributionNote={distributionNote}
-              sortMode={sortMode}
-              onSortMode={onSortMode}
-            />
-          </div>
+    <Field
+      label={labelEl}
+      data-aikl={fieldKey ? `crit-${fieldKey}` : undefined}
+      data-active={active}
+    >
+      <div className="kl-field-pair">
+        {onAanChange ? (
+          <AanDropdown value={aanValue ?? ''} onChange={onAanChange} canAll={canAll} getCounts={aanCounts} />
+        ) : null}
+        <div className="kl-field-grow">
+          <Select<SelectOption, boolean>
+            isMulti={isMulti}
+            options={localizedOptions}
+            value={selectedOptions}
+            onChange={handleChange as (newVal: MultiValue<SelectOption> | SingleValue<SelectOption>) => void}
+            onFocus={(e) => {
+              if (Date.now() < selfSuppressUntil.current) return
+              onInspect?.((e.target as HTMLElement)?.getBoundingClientRect?.().top)
+            }}
+            onMenuOpen={() => onInspect?.()}
+            onMenuClose={() => {
+              selfSuppressUntil.current = Date.now() + 300
+            }}
+            onBlur={onInspectEnd}
+            placeholder=""
+            isClearable={isMulti}
+            menuPortalTarget={document.body}
+            styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
+            distribution={distribution}
+            distributionNote={distributionNote}
+            sortMode={sortMode}
+            onSortMode={onSortMode}
+          />
         </div>
-      </Col>
-    </Row>
+      </div>
+    </Field>
   )
 }
 
@@ -544,40 +544,38 @@ export function SliderRow({
   )
 
   return (
-    <Row className="mb-3" data-aikl={fieldKey ? `crit-${fieldKey}` : undefined} data-active={active}>
-      <Col md={3}>
-        {labelEl}
-        <div style={{ fontSize: 12, color: 'var(--kl-text-muted)' }}>
-          {displayMin} &ndash; {displayMax}
+    <Field
+      kind="range"
+      label={labelEl}
+      note={<>{displayMin} &ndash; {displayMax}</>}
+      data-aikl={fieldKey ? `crit-${fieldKey}` : undefined}
+      data-active={active}
+    >
+      <div className="kl-field-slider">
+        <div {...trackProps}>
+          <RangeHistogram bins={bins} spec={spec} lo={lo} hi={hi} hoverBin={activeBin} />
+          {tip && (
+            <div className="kl-range-tip" role="status" style={{ '--at': tip.at } as React.CSSProperties}>
+              {tip.lines.map((line, i) => (
+                <div key={i} className={i > 0 ? 'kl-range-tip-total' : undefined}>{line}</div>
+              ))}
+              {tip.note && <div className="kl-range-tip-note">{tip.note}</div>}
+            </div>
+          )}
+          <Slider range {...sliderProps} />
         </div>
-      </Col>
-      <Col md={9} style={{ paddingTop: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div {...trackProps} style={{ flex: 1 }}>
-            <RangeHistogram bins={bins} spec={spec} lo={lo} hi={hi} hoverBin={activeBin} />
-            {tip && (
-              <div className="kl-range-tip" role="status" style={{ '--at': tip.at } as React.CSSProperties}>
-                {tip.lines.map((line, i) => (
-                  <div key={i} className={i > 0 ? 'kl-range-tip-total' : undefined}>{line}</div>
-                ))}
-                {tip.note && <div className="kl-range-tip-note">{tip.note}</div>}
-              </div>
-            )}
-            <Slider range {...sliderProps} />
-          </div>
-          <RangeExactControl
-            label={label}
-            helpText={helpText}
-            min={oMin}
-            max={oMax}
-            step={step}
-            minVal={minVal}
-            maxVal={maxVal}
-            onChange={onChange}
-          />
-        </div>
-      </Col>
-    </Row>
+        <RangeExactControl
+          label={label}
+          helpText={helpText}
+          min={oMin}
+          max={oMax}
+          step={step}
+          minVal={minVal}
+          maxVal={maxVal}
+          onChange={onChange}
+        />
+      </div>
+    </Field>
   )
 }
 
@@ -600,52 +598,53 @@ function LimitResultRow({
   const limitBy = typeof by === 'string' && LIMIT_BY_VALUES.includes(by) ? by : null
 
   return (
-    <Row className="mb-2" data-aikl="crit-limit_to" data-active={active}>
-      <Col md={3}>
+    <Field
+      label={
         <Form.Check
           type="checkbox"
           label={<strong>{t('limit_top')}</strong>}
           checked={!!v.enabled}
           onChange={(e) => onChange({ ...v, enabled: e.target.checked })}
         />
-      </Col>
-      <Col md={9}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <Form.Control
-            type="number"
-            size="sm"
-            style={{ width: 60 }}
-            min={1}
-            // The count the filter keeps (limitToCount): an imported one it cannot read is 1.
-            value={limitToCount(v)}
-            disabled={!v.enabled}
-            // A whole number of at least 1, as the filter reads it (limitToCount).
-            onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
+      }
+      data-aikl="crit-limit_to"
+      data-active={active}
+    >
+      <div className="kl-field-pair kl-field-pair-centered">
+        <Form.Control
+          type="number"
+          size="sm"
+          style={{ width: 60 }}
+          min={1}
+          // The count the filter keeps (limitToCount): an imported one it cannot read is 1.
+          value={limitToCount(v)}
+          disabled={!v.enabled}
+          // A whole number of at least 1, as the filter reads it (limitToCount).
+          onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
+        />
+        <span style={{ fontSize: 12 }}>{t('loans_per')}</span>
+        <div className="kl-field-grow kl-field-grow-short">
+          <Select<SelectOption, false>
+            options={[
+              { value: 'Partner', label: t('partner_2') },
+              { value: 'Country', label: t('country_2') },
+              { value: 'Sector', label: t('sector_2') },
+              { value: 'Activity', label: t('activity_2') },
+            ]}
+            // The group the filter limits by; one it does not know (an imported value) shows none.
+            value={limitBy ? { value: limitBy, label: t(LIMIT_BY_LABEL_KEY[limitBy]) } : null}
+            isDisabled={!v.enabled}
+            isClearable={false}
+            onChange={(opt) => onChange({ ...v, limit_by: opt?.value ?? 'Partner' })}
+            // Portal the menu out of the scrollable criteria panel; otherwise
+            // hovering the bottom option scrolls the container and react-select
+            // resets the highlight back to the first option.
+            menuPortalTarget={document.body}
+            styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
           />
-          <span style={{ fontSize: 12 }}>{t('loans_per')}</span>
-          <div style={{ flex: 1 }}>
-            <Select<SelectOption, false>
-              options={[
-                { value: 'Partner', label: t('partner_2') },
-                { value: 'Country', label: t('country_2') },
-                { value: 'Sector', label: t('sector_2') },
-                { value: 'Activity', label: t('activity_2') },
-              ]}
-              // The group the filter limits by; one it does not know (an imported value) shows none.
-              value={limitBy ? { value: limitBy, label: t(LIMIT_BY_LABEL_KEY[limitBy]) } : null}
-              isDisabled={!v.enabled}
-              isClearable={false}
-              onChange={(opt) => onChange({ ...v, limit_by: opt?.value ?? 'Partner' })}
-              // Portal the menu out of the scrollable criteria panel; otherwise
-              // hovering the bottom option scrolls the container and react-select
-              // resets the highlight back to the first option.
-              menuPortalTarget={document.body}
-              styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
-            />
-          </div>
         </div>
-      </Col>
-    </Row>
+      </div>
+    </Field>
   )
 }
 
@@ -807,111 +806,106 @@ function BalancingRow({
   }, [...effectDeps])
 
   return (
-    <Row className="mb-3" data-aikl={`crit-${name}`} data-active={active && !loading && !refused}>
-      <Col md={3}>
-        <Form.Label style={{ whiteSpace: 'nowrap' }}>{t(meta.label)}</Form.Label>
-      </Col>
-      <Col md={9}>
-        <Form.Check
-          type="checkbox"
-          label={t('enable_filter')}
-          checked={!!v.enabled}
-          onChange={(e) => onChange({ ...v, enabled: e.target.checked })}
-          aria-describedby={hint ? hintId : undefined}
-          className="mb-1"
-        />
-        {v.enabled ? (
-          <>
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
-              <Dropdown>
-                <Dropdown.Toggle size="sm" variant="primary" id={`bal-hs-${name}`}>
-                  {t(v.hideshow === 'show' ? 'show' : 'hide')}
-                </Dropdown.Toggle>
-                <Dropdown.Menu>
-                  <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'show' })}>{t('only_show')}</Dropdown.Item>
-                  <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'hide' })}>{t('hide_all')}</Dropdown.Item>
-                </Dropdown.Menu>
-              </Dropdown>
-              <span>{t('category_have', { category: t(meta.label).toLocaleLowerCase() })}</span>
-              <Dropdown>
-                <Dropdown.Toggle size="sm" variant="primary" id={`bal-lg-${name}`}>
-                  {v.ltgt === 'gt' ? '>' : '<'}
-                </Dropdown.Toggle>
-                <Dropdown.Menu>
-                  <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'lt' })}>&lt; {t('less_than')}</Dropdown.Item>
-                  <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'gt' })}>&gt; {t('more_than')}</Dropdown.Item>
-                </Dropdown.Menu>
-              </Dropdown>
-              <Form.Control
-                type="number"
-                size="sm"
-                style={{ width: 60 }}
-                value={v.percent ?? 0}
-                onChange={(e) => onChange({ ...v, percent: parseFloat(e.target.value) || 0 })}
-              />
-              <span>{t('percent_my')}</span>
-              <Dropdown>
-                <Dropdown.Toggle size="sm" variant="primary" id={`bal-aa-${name}`}>
-                  {t(v.allactive === 'all' ? 'total' : 'active')}
-                </Dropdown.Toggle>
-                <Dropdown.Menu>
-                  <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'active' })}>{t('active_portfolio')}</Dropdown.Item>
-                  <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'all' })}>{t('total_portfolio')}</Dropdown.Item>
-                </Dropdown.Menu>
-              </Dropdown>
-            </div>
-
-            <div className="mt-2">
-              {loading ? <Alert variant="info" className="py-1">{t('loading_data_kiva_ellipsis')}</Alert> : null}
-              {!loading && lenderId && refused ? (
-                <div className="text-muted" style={{ fontSize: 13 }}>
-                  {tx('portfolio_not_returned', {
-                    retry: (
-                      <button type="button" className="kl-link-button" onClick={retryPortfolioReads}>
-                        {t('try_again')}
-                      </button>
-                    ),
-                  })}
-                </div>
-              ) : null}
-              {!loading && lenderId && !refused ? (
-                <div>
-                  <span style={{ fontSize: 13 }}>
-                    {t('matching_count_loans_these_category', {
-                      count: slices.length,
-                      category: t(meta.label).toLocaleLowerCase(),
-                      visibility: t(v.hideshow === 'show' ? 'shown' : 'hidden'),
-                    })}
-                  </span>
-                  {slices.length > 0 ? (
-                    <ul style={{ overflowY: 'auto', maxHeight: 200, fontSize: 12, marginTop: 4 }}>
-                      {slices.map((slice, i) => (
-                        <li key={i}>
-                          {percent(slice.percent, 3)}:{' '}
-                          {slice.name ? localizeSliceName(meta.sliceBy, slice.name, sector) : slice.name}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {lastUpdated ? (
-                    <p style={{ fontSize: 11, color: 'var(--kl-text-muted)' }}>
-                      {t('last_updated_time', { time: date(Number(lastUpdated) * 1000, { dateStyle: 'medium', timeStyle: 'short' }) })}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </>
-        ) : null}
-      </Col>
-      {hint && (
-        <Col xs={12}>
-          <p className="kl-unavailable-note kl-balance-hint" id={hintId}>
-            {hint}
-          </p>
-        </Col>
+    <Field
+      label={<Form.Label>{t(meta.label)}</Form.Label>}
+      below={hint && (
+        <p className="kl-unavailable-note kl-balance-hint" id={hintId}>{hint}</p>
       )}
-    </Row>
+      data-aikl={`crit-${name}`}
+      data-active={active && !loading && !refused}
+    >
+      <Form.Check
+        type="checkbox"
+        label={t('enable_filter')}
+        checked={!!v.enabled}
+        onChange={(e) => onChange({ ...v, enabled: e.target.checked })}
+        aria-describedby={hint ? hintId : undefined}
+        className="mb-1"
+      />
+      {v.enabled ? (
+        <>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+            <Dropdown>
+              <Dropdown.Toggle size="sm" variant="primary" id={`bal-hs-${name}`}>
+                {t(v.hideshow === 'show' ? 'show' : 'hide')}
+              </Dropdown.Toggle>
+              <Dropdown.Menu>
+                <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'show' })}>{t('only_show')}</Dropdown.Item>
+                <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'hide' })}>{t('hide_all')}</Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
+            <span>{t('category_have', { category: t(meta.label).toLocaleLowerCase() })}</span>
+            <Dropdown>
+              <Dropdown.Toggle size="sm" variant="primary" id={`bal-lg-${name}`}>
+                {v.ltgt === 'gt' ? '>' : '<'}
+              </Dropdown.Toggle>
+              <Dropdown.Menu>
+                <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'lt' })}>&lt; {t('less_than')}</Dropdown.Item>
+                <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'gt' })}>&gt; {t('more_than')}</Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
+            <Form.Control
+              type="number"
+              size="sm"
+              style={{ width: 60 }}
+              value={v.percent ?? 0}
+              onChange={(e) => onChange({ ...v, percent: parseFloat(e.target.value) || 0 })}
+            />
+            <span>{t('percent_my')}</span>
+            <Dropdown>
+              <Dropdown.Toggle size="sm" variant="primary" id={`bal-aa-${name}`}>
+                {t(v.allactive === 'all' ? 'total' : 'active')}
+              </Dropdown.Toggle>
+              <Dropdown.Menu>
+                <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'active' })}>{t('active_portfolio')}</Dropdown.Item>
+                <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'all' })}>{t('total_portfolio')}</Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
+          </div>
+
+          <div className="mt-2">
+            {loading ? <Alert variant="info" className="py-1">{t('loading_data_kiva_ellipsis')}</Alert> : null}
+            {!loading && lenderId && refused ? (
+              <div className="text-muted" style={{ fontSize: 13 }}>
+                {tx('portfolio_not_returned', {
+                  retry: (
+                    <button type="button" className="kl-link-button" onClick={retryPortfolioReads}>
+                      {t('try_again')}
+                    </button>
+                  ),
+                })}
+              </div>
+            ) : null}
+            {!loading && lenderId && !refused ? (
+              <div>
+                <span style={{ fontSize: 13 }}>
+                  {t('matching_count_loans_these_category', {
+                    count: slices.length,
+                    category: t(meta.label).toLocaleLowerCase(),
+                    visibility: t(v.hideshow === 'show' ? 'shown' : 'hidden'),
+                  })}
+                </span>
+                {slices.length > 0 ? (
+                  <ul style={{ overflowY: 'auto', maxHeight: 200, fontSize: 12, marginTop: 4 }}>
+                    {slices.map((slice, i) => (
+                      <li key={i}>
+                        {percent(slice.percent, 3)}:{' '}
+                        {slice.name ? localizeSliceName(meta.sliceBy, slice.name, sector) : slice.name}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {lastUpdated ? (
+                  <p style={{ fontSize: 11, color: 'var(--kl-text-muted)' }}>
+                    {t('last_updated_time', { time: date(Number(lastUpdated) * 1000, { dateStyle: 'medium', timeStyle: 'short' }) })}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </Field>
   )
 }
 
@@ -1395,7 +1389,7 @@ export function PortfolioCriteriaPanel({
       active: !!applied?.[key]?.enabled,
       required: !!criteria.portfolio[key]?.enabled,
       control: key !== 'pb_partner' ? row : (
-        <div key={key}>
+        <div key={key} className="kl-field-group">
           {partnerUnavailable && <p className="kl-unavailable-note" id={partnerNoteId}>{partnerUnavailable}</p>}
           <UnavailableSection reason={partnerUnavailable} describedBy={partnerNoteId} onActivate={askForPartnerBalancing}>
             {row}
@@ -1431,11 +1425,11 @@ export function PortfolioCriteriaPanel({
         <PortfolioLoansLoadingNotice />
       </>}
       {first?.control}
-      {!!rest.length && <Card className="mt-3">
+      {!!rest.length && <Card>
         <Card.Header>{t('portfolio_balancing')}</Card.Header>
         <Card.Body>
           <p style={{ fontSize: 13 }}>{t('balance_lending_across_partners')}</p>
-          {rest.map(item => item.control)}
+          <FieldRows>{rest.map(item => item.control)}</FieldRows>
         </Card.Body>
       </Card>}
     </>

@@ -5,6 +5,7 @@
 export { Container, Row, Col } from './Grid'
 export { Button, ButtonGroup } from './Button'
 export { Form } from './Form'
+export { Fields, FieldRows, Field } from './Fields'
 export { Card, ListGroup, Badge, Alert } from './Surfaces'
 export { Tabs, Tab } from './Tabs'
 export { Modal } from './Modal'
