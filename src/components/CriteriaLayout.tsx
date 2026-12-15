@@ -1,8 +1,8 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import {
-  LayoutContext, RequestedCriterion, orderedFields, tabLayout, useSearchLayout,
+  LayoutContext, RequestedCriterion, orderedFields, setFieldChecks, tabLayout, useSearchLayout,
   type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
 } from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
@@ -14,7 +14,7 @@ const Editor = createContext<{
   hint: string
   draft: Layout
   change: (group: CriteriaGroup, layout: LayoutPreference) => void
-  trackActive: (group: CriteriaGroup, layout: LayoutPreference, fields: LayoutField[]) => void
+  register: (column: Column) => void
 } | null>(null)
 
 interface Panel {
@@ -62,14 +62,85 @@ export function LayoutChoices() {
   </div>
 }
 
+interface Column {
+  group: CriteriaGroup
+  title: string
+  fields: LayoutField[]
+}
+
+interface DraftColumn extends Column {
+  layout: LayoutPreference
+}
+
+function selectFields(draft: Layout, columns: DraftColumn[], checked: (field: LayoutField) => boolean) {
+  let next = draft
+  for (const { group, layout, fields } of columns) {
+    const updated = setFieldChecks(layout, fields, checked)
+    if (updated !== layout) next = { ...next, [group]: updated }
+  }
+  return next
+}
+
+// Unlike the full layouts on the welcome panel, topics can be combined.
+// Each field belongs to one topic, so clearing it leaves the others intact.
+function LayoutTopics({ columns, onSelect }: {
+  columns: DraftColumn[]
+  onSelect: (members: DraftColumn[], checked: boolean) => void
+}) {
+  const { t, locale } = useI18n()
+  const list = new Intl.ListFormat(locale, { type: 'unit' })
+  const topics = [
+    { label: t('layout_repayment'), keys: ['repayment_interval', 'currency_exchange_loss_liability', 'repaid_in',
+      'partner_risk_rating', 'partner_arrears', 'loans_at_risk_rate', 'partner_default', 'currency_exchange_loss_rate'] },
+    { label: t('layout_purpose'), keys: ['use', 'sector', 'activity', 'themes', 'tags', 'pb_sector', 'pb_activity'] },
+    { label: t('religion'), keys: ['religion', 'secular_rating'] },
+    { label: t('layout_social'), keys: ['social_performance', 'social_rating'] },
+    { label: t('borrowers'), keys: ['name', 'borrower_count', 'percent_female', 'age', 'pb_gender'] },
+    { label: t('location'), keys: ['country_code', 'region', 'pb_country', 'pb_region'] },
+    { label: t('layout_funding'), keys: ['bonus_credit_eligibility', 'still_needed', 'loan_amount',
+      'dollars_per_hour', 'percent_funded', 'expiring_in_days', 'disbursal_in_days'] },
+    { label: t('layout_partner_profile'), keys: ['direct', 'partners', 'years_on_kiva', 'loans_posted',
+      'fundraising_loan_count', 'pb_partner'] },
+    { label: t('layout_partner_finances'), keys: ['charges_fees_and_interest', 'portfolio_yield', 'profit'] },
+    { label: t('layout_results'), keys: ['sort', 'limit_to', 'limit_results', 'exclude_portfolio_loans'] },
+  ]
+
+  return <div className="kl-layout-topics" role="group" aria-label={t('layout_topics')}>
+    {topics.map(({ label, keys }) => {
+      const members = columns.map(column => ({
+        ...column, fields: column.fields.filter(f => keys.includes(f.key)),
+      })).filter(column => column.fields.length)
+      if (!members.length) return null
+      const checks = members.flatMap(({ fields, layout }) => fields.map(f => !layout.hidden.includes(f.key)))
+      const all = checks.every(Boolean)
+      const pressed = all || (checks.some(Boolean) ? 'mixed' : false)
+      const action = all ? t('layout_clear_topic') : t('layout_select_topic')
+      const lines = members.map(({ title, fields }) => title + ' · ' + list.format(fields.map(f => f.label)))
+      return <button key={keys[0]} type="button" aria-pressed={pressed} title={[action, ...lines].join('\n')}
+        onClick={() => onSelect(members, !all)}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {all ? <path d="M2 8l4 4 8-9" /> : <>
+            <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2" strokeWidth="1.4" />
+            {pressed === 'mixed' && <path d="M5 8h6" />}
+          </>}
+        </svg>
+        {label}
+      </button>
+    })}
+  </div>
+}
+
 // The native dialog puts the whole search behind the editor and confines focus.
 // Keep the original tab mounted, including its text drafts and portfolio reads.
 function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutController }) {
   const { saved, settings, apply, close: onClose } = layout
   const { t } = useI18n()
   const [draft, setDraft] = useState(saved)
-  const activeChanges = useRef<Layout>({})
-  const [matchesActive, setMatchesActive] = useState(false)
+  // Sections report which rows exist. The draft is the only source of check states.
+  const [sections, register] = useReducer(
+    (prev: Partial<Record<CriteriaGroup, Column>>, column: Column) => ({ ...prev, [column.group]: column }), {},
+  )
   const [failed, setFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -82,23 +153,11 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
     return () => el.close()
   }, [])
 
-  // Each section knows which fields actually apply, including fields that
-  // depend on the partner mode or on portfolio data. Only change checkboxes.
-  const trackActive = (group: CriteriaGroup, current: LayoutPreference, fields: LayoutField[]) => {
-    const changes = activeChanges.current
-    const hidden = new Set(current.hidden)
-    let changed = false
-    for (const { key, active } of fields) {
-      const visible = !hidden.has(key)
-      if (visible === !!active) continue
-      changed = true
-      if (active) hidden.delete(key)
-      else hidden.add(key)
-    }
-    if (changed) changes[group] = { order: current.order, hidden: [...hidden] }
-    else delete changes[group]
-    setMatchesActive(Object.keys(changes).length === 0)
-  }
+  const columns = Object.values(sections).map(column => ({
+    ...column, layout: tabLayout(draft, column.group, column.fields),
+  }))
+  const activeOnly = selectFields(draft, columns, field => !!field.active)
+  const matchesActive = activeOnly === draft
   const change = (group: CriteriaGroup, layout: LayoutPreference) =>
     setDraft(prev => ({ ...prev, [group]: layout }))
   return createPortal(
@@ -113,8 +172,10 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
           <p id={hint}>{t('layout_hint')}</p>
         </header>
         <div className="kl-layout-columns">
+          <LayoutTopics columns={columns}
+            onSelect={(members, checked) => setDraft(selectFields(draft, members, () => checked))} />
           {panels.map(panel => (
-            <Editor.Provider key={panel.key} value={{ title: panel.title, hint, draft, change, trackActive }}>
+            <Editor.Provider key={panel.key} value={{ title: panel.title, hint, draft, change, register }}>
               {panel.content}
             </Editor.Provider>
           ))}
@@ -123,7 +184,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
       <div className="kl-layout-actions">
         {failed && <p role="alert">{t('layout_save_failed')}</p>}
         <Button variant="outline-success" disabled={matchesActive} aria-current={matchesActive}
-          onClick={() => setDraft({ ...draft, ...activeChanges.current })}>
+          onClick={() => setDraft(activeOnly)}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
             <path d={matchesActive ? 'M2 8l4 4 8-9' : 'M2 3h12L9 9v4l-2 1V9z'} />
           </svg>
@@ -177,9 +238,11 @@ export function CriteriaRows(props: RowProps) {
   const editor = useContext(Editor)
   const { group, rows } = props
   const layout = editor && tabLayout(editor.draft, group, rows)
+  const register = editor?.register
+  const title = editor?.title
   useLayoutEffect(() => {
-    if (editor && layout) editor.trackActive(group, layout, rows)
-  }, [editor, group, layout, rows])
+    if (register && title) register({ group, title, fields: rows })
+  }, [register, title, group, rows])
   if (!editor || !layout) return <SearchRows {...props} />
   return <LayoutEditor group={group} title={editor.title} hint={editor.hint}
     fields={orderedFields(rows, layout.order)} layout={layout}

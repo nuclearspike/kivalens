@@ -50,6 +50,24 @@ export function tabLayout(layout: Layout, group: CriteriaGroup, fields: { key: s
   return { order, hidden: fields.map(f => f.key).filter(key => !order.includes(key)) }
 }
 
+// Change only the checkboxes in this selection. Keep order, unavailable fields
+// and untouched preset columns intact.
+export function setFieldChecks<T extends { key: string }>(
+  layout: LayoutPreference, fields: T[], checked: (field: T) => boolean,
+): LayoutPreference {
+  const hidden = new Set(layout.hidden)
+  let changed = false
+  for (const field of fields) {
+    const show = checked(field)
+    const visible = !hidden.has(field.key)
+    if (visible === show) continue
+    if (show) hidden.delete(field.key)
+    else hidden.add(field.key)
+    changed = true
+  }
+  return changed ? { ...layout, hidden: [...hidden] } : layout
+}
+
 function isPreset(value: unknown): value is Preset {
   return typeof value === 'string' && Object.hasOwn(presets, value)
 }

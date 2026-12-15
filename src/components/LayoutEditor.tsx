@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { useI18n } from '../i18n'
-import { moveField, type CriteriaGroup, type LayoutPreference } from '../lib/criteriaLayout'
+import { moveField, setFieldChecks, type CriteriaGroup, type LayoutPreference } from '../lib/criteriaLayout'
 
 export interface LayoutField {
   key: string
@@ -57,15 +57,7 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
   const checked = fields.filter(f => !layout.hidden.includes(f.key)).length
   const allChecked = checked === fields.length
 
-  const setAll = (show: boolean) => {
-    // Preserve the saved choices for conditional fields absent from this column.
-    const hidden = new Set(layout.hidden)
-    for (const { key } of fields) {
-      if (show) hidden.delete(key)
-      else hidden.add(key)
-    }
-    onChange({ ...layout, hidden: [...hidden] })
-  }
+  const setAll = (show: boolean) => onChange(setFieldChecks(layout, fields, () => show))
 
   useEffect(() => () => {
     if (drag.current?.frame) cancelAnimationFrame(drag.current.frame)
