@@ -109,6 +109,7 @@
 body:has(.kl-layout-dialog[open]) { overflow: hidden; }
 .kl-layout-dialog[open] {
   --layout-gap: clamp(12px, 1.5vw, 24px);
+  container: layout / inline-size;
   position: fixed;
   inset: 0;
   width: 100%;
@@ -167,6 +168,7 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
 }
 
 .kl-layout-editor {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   max-height: 100%;
@@ -175,20 +177,42 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
   border-radius: 8px;
   background: var(--kl-bg);
   overflow: hidden;
+
+  input[type="checkbox"] { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--kl-green); cursor: pointer; }
 }
 
 .kl-layout-heading {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 10px;
-  flex-wrap: wrap;
-  padding: 12px 14px;
+  gap: 0 8px;
+  padding: 8px 14px;
   background: var(--kl-green-light);
   color: var(--kl-text-strong);
   h3 { margin: 0; font-size: 1.05rem; font-weight: 650; line-height: 1.4; }
   span { font-size: .92em; }
   strong { margin-left: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    margin: 0;
+    min-height: 38px;
+    line-height: 1.3;
+    font-weight: 600;
+    cursor: pointer;
+    &:hover { text-decoration: underline; }
+    &:has(:focus-visible) { outline: 2px solid var(--kl-focus-ring); outline-offset: 2px; }
+  }
+}
+
+// Keep Select All on the same line in every column, even when the counts change.
+@container (max-width: 25em) {
+  .kl-layout-heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .kl-layout-list {
@@ -244,7 +268,6 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     &:has(:not(:checked)[type="checkbox"]) { color: var(--kl-text-muted); }
   }
   small { align-self: center; padding-inline: 10px; color: var(--kl-text-muted); }
-  input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--kl-green); cursor: pointer; }
 }
 
 .kl-layout-actions {
@@ -264,6 +287,8 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     min-height: 38px;
     padding: 7px 11px;
     white-space: normal;
+    hyphens: auto;
+    overflow-wrap: break-word;
     line-height: 1.3;
     svg { flex: none; }
     &[aria-current="true"] { opacity: 1; background: var(--kl-green-light); color: var(--kl-green-text); }
@@ -275,6 +300,18 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     > .kl-customize { grid-area: 1 / 1 / 2 / -1; justify-self: end; margin: 0; border: 0; min-height: 32px; }
     > .nav-tabs { grid-area: 2 / 1 / 3 / -1; }
   }
+}
+
+// At larger text sizes, stack the lists before the column headings run out of room.
+@container layout (max-width: 54em) {
+  .kl-layout-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content;
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+  .kl-layout-editor { max-height: none; }
+  .kl-layout-list { overflow: visible; }
 }
 
 // On narrow or short displays all three sections share a scroll area. Keep
@@ -306,5 +343,5 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
 
 @media (pointer: coarse) {
   .kl-layout-list button { min-height: 44px; width: 44px; }
-  .kl-layout-actions button { min-height: 44px; }
+  .kl-layout-actions button, .kl-layout-heading label { min-height: 44px; }
 }

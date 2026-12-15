@@ -369,6 +369,79 @@ it('reports a failed preset save and lets the lender retry the choice', () => {
   expect(layoutPanel().queryByRole('alert')).toBeNull()
 })
 
+const selectAll = (section: string) => within(group(section)).getByRole('checkbox', { name: 'Select All' })
+const fieldChecks = (section: string) => within(group(section)).getAllByRole('listitem').map(item => ({
+  field: item.dataset.field, checked: within(item).getByRole('checkbox').matches(':checked'),
+}))
+
+it('selects every Partner criterion in one step and preserves the other column choices and custom order', () => {
+  search()
+  choose('Simple')
+  click('Customize layout')
+  const before = useCriteriaStore.getState().lastKnown
+  check('Tags', 'Borrower')
+  check('Countries', 'Your Portfolio')
+  fireEvent.keyDown(within(group('Partner')).getByRole('button', { name: 'Move Region' }), { key: 'Home' })
+  const borrower = fieldChecks('Borrower')
+  const portfolio = fieldChecks('Your Portfolio')
+  const partner = fieldChecks('Partner').map(item => ({ ...item, checked: true }))
+  expect(partner[0].field).toBe('region')
+  const all = selectAll('Partner')
+  expect(all).toBePartiallyChecked()
+  expect(all).toHaveAccessibleDescription(/Partner/)
+  fireEvent.click(all)
+  expect(all).toBeChecked()
+  expect(fieldChecks('Partner')).toEqual(partner)
+  expect(fieldChecks('Borrower')).toEqual(borrower)
+  expect(fieldChecks('Your Portfolio')).toEqual(portfolio)
+  expect(group('Partner')).toHaveTextContent(`${partner.length} / ${partner.length}`)
+  click('Save layout')
+  expect(useCriteriaStore.getState().lastKnown).toEqual(before)
+  cleanup()
+  search()
+  click('Customize')
+  expect(fieldChecks('Borrower')).toEqual(borrower)
+  expect(fieldChecks('Partner')).toEqual(partner)
+  expect(fieldChecks('Your Portfolio')).toEqual(portfolio)
+})
+
+it('tracks all, some and none separately in each column and discards bulk edits on Cancel', () => {
+  panel()
+  click('Customize')
+  for (const section of ['Borrower', 'Partner', 'Your Portfolio']) {
+    const all = selectAll(section)
+    expect(all).toBeChecked()
+    fireEvent.click(all)
+    expect(all).not.toBePartiallyChecked()
+    expect(all).not.toBeChecked()
+    expect(fieldChecks(section).every(item => !item.checked)).toBe(true)
+    fireEvent.click(within(within(group(section)).getByRole('list')).getAllByRole('checkbox')[0])
+    expect(all).toBePartiallyChecked()
+    fireEvent.click(all)
+    expect(fieldChecks(section).every(item => item.checked)).toBe(true)
+    fireEvent.click(all)
+  }
+  expect(button('Active only')).toBeDisabled()
+  fireEvent.click(selectAll('Borrower'))
+  expect(button('Active only')).toBeEnabled()
+  click('Active only')
+  expect(selectAll('Borrower')).not.toBeChecked()
+  click('Cancel')
+  click('Customize')
+  expect(within(editor()).queryAllByRole('checkbox', { checked: false })).toHaveLength(0)
+})
+
+it('preserves preferences for fields outside the current list when the lender selects all', () => {
+  const partner = { order: ['region', 'country_code'], hidden: ['country_code', 'region'] }
+  localStorage.setItem('kl_criteria_layout_v1', JSON.stringify({ partner }))
+  panel()
+  click('Customize')
+  fireEvent.click(selectAll('Partner'))
+  click('Save layout')
+  expect(JSON.parse(localStorage.getItem('kl_criteria_layout_v1')!).partner)
+    .toEqual({ order: partner.order, hidden: ['country_code'] })
+})
+
 it('checks only active fields across all three sections without changing order or search values', () => {
   useUtilsStore.setState({ lenderId: 'lender-a' })
   useCriteriaStore.setState({ lastKnown: { ...monthly, partner: { direct: 'mfi', region: 'Africa' } } })

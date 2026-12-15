@@ -53,7 +53,19 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
   const [tools, setTools] = useState<string>()
   const [message, setMessage] = useState('')
   const titleId = useId()
+  const countId = useId()
   const checked = fields.filter(f => !layout.hidden.includes(f.key)).length
+  const allChecked = checked === fields.length
+
+  const setAll = (show: boolean) => {
+    // Preserve the saved choices for conditional fields absent from this column.
+    const hidden = new Set(layout.hidden)
+    for (const { key } of fields) {
+      if (show) hidden.delete(key)
+      else hidden.add(key)
+    }
+    onChange({ ...layout, hidden: [...hidden] })
+  }
 
   useEffect(() => () => {
     if (drag.current?.frame) cancelAnimationFrame(drag.current.frame)
@@ -99,9 +111,9 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
         setDrop(old => old?.to === -1 ? old : { from, to: -1 })
         return
       }
-      const scroller = source.scrollHeight > source.clientHeight
-        ? source : source.closest('.kl-layout-workspace')
-      if (scroller && scroller.scrollHeight > scroller.clientHeight) {
+      const scroller = [source, source.closest('.kl-layout-columns'), source.closest('.kl-layout-workspace')]
+        .find(el => el && el.scrollHeight > el.clientHeight)
+      if (scroller) {
         const box = scroller.getBoundingClientRect()
         const speed = d.y < box.top + 36 ? -9 : d.y > box.bottom - 36 ? 9 : 0
         if (speed) scroller.scrollBy(0, speed)
@@ -128,8 +140,16 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
 
   return <section className="kl-layout-editor" data-group={group} aria-labelledby={titleId}>
     <div className="kl-layout-heading">
-      <h3 id={titleId}>{title}</h3>
-      <span>{t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
+      <div>
+        <h3 id={titleId}>{title}</h3>
+        <span id={countId}>{t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
+      </div>
+      <label>
+        <input type="checkbox" aria-describedby={`${titleId} ${countId}`} checked={allChecked}
+          ref={input => { if (input) input.indeterminate = checked > 0 && !allChecked }}
+          onChange={event => setAll(event.currentTarget.checked)} />
+        {t('select_all')}
+      </label>
     </div>
     <ol ref={list} className="kl-layout-list" data-outside={drop?.to === -1} aria-labelledby={titleId}>
       {fields.map(({ key, label, active }, i) => {
