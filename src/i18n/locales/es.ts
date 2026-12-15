@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personalizar',
   'layout_title': 'Personalizar criterios de búsqueda',
   'layout_always': 'Mostrar siempre',
-  'layout_hint': 'Desmarca una casilla para ocultar un criterio que no uses. Los criterios activos siguen visibles. Arrastra el control o usa las flechas para cambiar el orden dentro de cada sección.',
+  'layout_hint': 'Desmarca una casilla para ocultar un criterio que no uses. Los criterios activos siguen visibles. Arrastra el tirador de seis puntos para mover un criterio dentro de su columna. Para usar el teclado, primero haz clic en el tirador o pulsa Tab hasta llegar a él. Luego pulsa la flecha hacia arriba o hacia abajo.',
   'layout_save': 'Guardar diseño',
   'layout_active_only': 'Solo activos',
   'layout_defaults': 'Restaurar valores iniciales',

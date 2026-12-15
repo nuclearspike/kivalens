@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': '自定义',
   'layout_title': '自定义搜索条件',
   'layout_always': '始终显示',
-  'layout_hint': '取消勾选即可隐藏未使用的条件。生效的条件始终显示。拖动手柄或使用方向键可在各分区内调整顺序。',
+  'layout_hint': '取消勾选即可隐藏未使用的条件。生效的条件始终显示。拖动六点手柄可在同一列内移动条件。要使用键盘，请先点击手柄，或按 Tab 键将焦点移到手柄上。然后按向上或向下箭头键。',
   'layout_save': '保存布局',
   'layout_active_only': '仅选已启用项',
   'layout_defaults': '恢复默认布局',

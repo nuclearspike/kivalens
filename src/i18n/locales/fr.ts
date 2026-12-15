@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personnaliser',
   'layout_title': 'Personnaliser les critères de recherche',
   'layout_always': 'Toujours afficher',
-  'layout_hint': 'Décochez une case pour masquer un critère inutilisé. Les critères actifs restent visibles. Dans chaque section, faites glisser une poignée ou utilisez les flèches pour modifier l’ordre.',
+  'layout_hint': 'Décochez une case pour masquer un critère inutilisé. Les critères actifs restent visibles. Faites glisser la poignée à six points pour déplacer un critère dans sa colonne. Pour utiliser le clavier, cliquez d’abord sur la poignée ou utilisez la touche Tab pour l’atteindre. Appuyez ensuite sur la flèche vers le haut ou le bas.',
   'layout_save': 'Enregistrer la disposition',
   'layout_active_only': 'Critères actifs seuls',
   'layout_defaults': 'Rétablir les valeurs par défaut',

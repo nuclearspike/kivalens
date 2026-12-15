@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personalizar',
   'layout_title': 'Personalizar critérios de busca',
   'layout_always': 'Mostrar sempre',
-  'layout_hint': 'Desmarque a caixa para ocultar um critério que não usa. Os critérios ativos ficam sempre visíveis. Arraste a alça ou use as setas para alterar a ordem dentro de cada seção.',
+  'layout_hint': 'Desmarque a caixa para ocultar um critério que não usa. Os critérios ativos ficam sempre visíveis. Arraste a alça de seis pontos para mover um critério na mesma coluna. Para usar o teclado, primeiro clique na alça ou pressione Tab até chegar a ela. Depois, pressione a seta para cima ou para baixo.',
   'layout_save': 'Salvar layout',
   'layout_active_only': 'Só ativos',
   'layout_defaults': 'Restaurar padrões',

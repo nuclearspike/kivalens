@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Anpassen',
   'layout_title': 'Suchkriterien anpassen',
   'layout_always': 'Immer anzeigen',
-  'layout_hint': 'Entferne das Häkchen, um ein ungenutztes Kriterium auszublenden. Aktive Kriterien bleiben sichtbar. Ändere die Reihenfolge innerhalb eines Bereichs mit dem Ziehgriff oder den Pfeiltasten.',
+  'layout_hint': 'Entferne das Häkchen, um ein ungenutztes Kriterium auszublenden. Aktive Kriterien bleiben sichtbar. Ziehe den Griff mit den sechs Punkten, um ein Kriterium innerhalb der Spalte zu verschieben. Klicke für die Tastatursteuerung zuerst auf den Griff oder wähle ihn mit der Tabulatortaste aus. Drücke dann die Pfeiltaste nach oben oder unten.',
   'layout_save': 'Layout speichern',
   'layout_active_only': 'Nur aktive',
   'layout_defaults': 'Standard wiederherstellen',

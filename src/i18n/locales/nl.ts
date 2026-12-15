@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Aanpassen',
   'layout_title': 'Zoekcriteria aanpassen',
   'layout_always': 'Altijd tonen',
-  'layout_hint': 'Haal het vinkje weg om een ongebruikt criterium te verbergen. Actieve criteria blijven zichtbaar. Versleep de greep of gebruik de pijltoetsen om de volgorde binnen elke sectie te wijzigen.',
+  'layout_hint': 'Haal het vinkje weg om een ongebruikt criterium te verbergen. Actieve criteria blijven zichtbaar. Versleep de greep met zes stippen om een criterium binnen de kolom te verplaatsen. Wil je het toetsenbord gebruiken? Klik dan eerst op de greep of ga er met Tab naartoe. Druk daarna op de pijltoets omhoog of omlaag.',
   'layout_save': 'Indeling opslaan',
   'layout_active_only': 'Alleen actieve',
   'layout_defaults': 'Standaard herstellen',

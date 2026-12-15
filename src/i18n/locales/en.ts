@@ -19,7 +19,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Customize',
   'layout_title': 'Customize search criteria',
   'layout_always': 'Always show',
-  'layout_hint': 'Clear a box to hide an unused criterion. Active criteria stay visible. Drag a handle or use the arrow keys to reorder criteria within each section.',
+  'layout_hint': 'Clear a box to hide an unused criterion. Active criteria stay visible. Drag the six-dot handle to move a criterion within its column. To use the keyboard, first click the handle or use Tab to reach it. Then press the Up or Down arrow key.',
   'layout_save': 'Save layout',
   'layout_active_only': 'Active only',
   'layout_defaults': 'Restore defaults',

@@ -16,7 +16,7 @@ const catalog: Record<string, string> = {
   'layout_customize': 'Personalizza',
   'layout_title': 'Personalizza i criteri di ricerca',
   'layout_always': 'Mostra sempre',
-  'layout_hint': 'Deseleziona la casella per nascondere un criterio inutilizzato. I criteri attivi restano visibili. Trascina la maniglia o usa i tasti freccia per cambiare l’ordine in ciascuna sezione.',
+  'layout_hint': 'Deseleziona la casella per nascondere un criterio inutilizzato. I criteri attivi restano visibili. Trascina la maniglia con i sei puntini per spostare un criterio nella colonna. Per usare la tastiera, fai prima clic sulla maniglia o premi Tab per raggiungerla. Poi premi il tasto freccia su o giù.',
   'layout_save': 'Salva disposizione',
   'layout_active_only': 'Solo attivi',
   'layout_defaults': 'Ripristina predefiniti',

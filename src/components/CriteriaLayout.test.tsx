@@ -242,6 +242,24 @@ it('ignores drops in other lists, even when pointer capture sends the drop to th
   }
 })
 
+it('explains how to reach the handle before the arrow keys move a criterion', () => {
+  panel()
+  click('Customize')
+  const handle = within(group('Borrower')).getByRole('button', { name: 'Move Tags' })
+  const instructions = /Drag the six-dot handle.*first click the handle or use Tab to reach it\. Then press the Up or Down arrow key\./
+  expect(within(editor()).getByText(instructions)).toBeVisible()
+  expect(handle).toHaveAccessibleDescription(instructions)
+
+  const order = () => within(group('Borrower')).getAllByRole('listitem').map(item => item.dataset.field)
+  const before = order()
+  fireEvent.click(handle)
+  fireEvent.keyDown(handle, { key: 'ArrowUp' })
+  expect(order().indexOf('tags')).toBe(before.indexOf('tags') - 1)
+  expect(handle).toHaveFocus()
+  fireEvent.keyDown(handle, { key: 'ArrowDown' })
+  expect(order()).toEqual(before)
+})
+
 it('does not pull focus back when the lender moves straight to another section', async () => {
   panel()
   click('Customize')
