@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -366,7 +366,17 @@ describe("a partner's Show loans", () => {
   it('resets first, then shows just that partner’s loans, as one step', () => {
     act(() => criteria().setCriteria(withLoan({ sector: 'Retail', country_code: 'KE', loan_amount_min: 500 })))
     const partner = { id: 246, name: 'ADICLA', status: 'active', countries: [], start_date: '2020-01-01' } as unknown as Partner
-    useLoanStore.setState({ loans: [{ id: 1, partner_id: 246, status: 'fundraising', sector: 'Retail' } as unknown as KivaLoan] })
+    const loans = [{ id: 1, partner_id: 246, status: 'fundraising', sector: 'Retail', loan_amount: 1000, funded_amount: 0 } as unknown as KivaLoan]
+    // Show loans is offered with the count of the search it starts, which the loan
+    // engine runs: the partner and its loan are loaded there too.
+    const kl = getKivaLoans()
+    const saved = { ready: kl.isReadyFlag, loans: kl.loansFromKiva, partners: kl.partnersFromKiva, active: kl.activePartners }
+    onTestFinished(() => Object.assign(kl, { isReadyFlag: saved.ready, loansFromKiva: saved.loans, partnersFromKiva: saved.partners, activePartners: saved.active }))
+    kl.partnersFromKiva = []
+    kl.processPartners([partner])
+    kl.loansFromKiva = loans
+    kl.isReadyFlag = true
+    useLoanStore.setState({ loans })
     const before = useCriteriaHistory.getState().history.entries.length
     let where = ''
     function Where() {

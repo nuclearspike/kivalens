@@ -1,10 +1,14 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button } from '../ui'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts'
 import type { Partner } from '../types'
 import { useLoanStore, useCriteriaStore } from '../stores'
+import { getKivaLoans } from '../api/kiva'
+import { freshThen } from '../lib/freshCriteria'
+import { countBySector, partnerLoansSearch } from '../lib/partnerLoans'
+import { pluralCategory } from '../lib/pluralCategory'
 import KivaImage from './KivaImage'
+import PartnerSectorChart from './PartnerSectorChart'
 import { useI18n } from '../i18n'
 
 interface PartnerDetailProps {
@@ -38,40 +42,34 @@ function safeWebsiteUrl(value: unknown): string | null {
 }
 
 export default function PartnerDetail({ partner, showStatus = true }: PartnerDetailProps) {
-  const { t, data, sector, date, number, currency, percent } = useI18n()
+  const { t, data, date, number, currency, percent, locale } = useI18n()
   const navigate = useNavigate()
   const loans = useLoanStore((s) => s.loans)
+  // The lender's own loans are left out of a search; when they arrive, the counts follow.
+  const lenderLoansLoading = useLoanStore((s) => s.lenderLoansLoading)
   const startFresh = useCriteriaStore((s) => s.startFresh)
 
-  const fundraisingLoans = useMemo(
-    () =>
-      partner.status !== 'active'
-        ? []
-        : loans.filter((l) => l.partner_id === partner.id && l.status === 'fundraising'),
-    [loans, partner.id, partner.status],
+  // This partner's loans as its Show loans search finds them (Reset, then the
+  // partner, in MFI Only): counted by that search, so the count here, each bar of
+  // the sector chart and the Search page they open all give one number. The search
+  // leaves out loans already fully funded and, with a Lender ID, loans the lender
+  // has already lent to (Search says how many of those it hides).
+  const partnerLoans = useMemo(
+    () => (partner.status !== 'active' ? [] : getKivaLoans().matching(freshThen(partnerLoansSearch(partner.id)))),
+    // `loans` and `lenderLoansLoading` stand for the loan data and the lender's
+    // portfolio behind getKivaLoans(), which the call reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loans, lenderLoansLoading, partner.id, partner.status],
   )
-  const loanCount = fundraisingLoans.length
+  const loanCount = partnerLoans.length
+  // Lives in PartnerDetail so it renders on BOTH the Partners page and the loan Partner tab.
+  const sectorRows = useMemo(() => countBySector(partnerLoans), [partnerLoans])
 
-  // Sector distribution of this partner's CURRENT fundraising loans. Lives in
-  // PartnerDetail so it renders on BOTH the Partners page and the loan Partner tab.
-  const sectorData = useMemo(() => {
-    const counts: Record<string, number> = {}
-    for (const l of fundraisingLoans) {
-      const s = l.sector || 'Unknown'
-      counts[s] = (counts[s] || 0) + 1
-    }
-    return Object.entries(counts)
-      .map(([name, value]) => ({ name: sector(name), value }))
-      .sort((a, b) => b.value - a.value)
-  }, [fundraisingLoans, sector])
-
-  // This partner's loans and nothing else: what Reset sets, then the partner —
-  // one change, so it is one step in the criteria history and no filter left
-  // over from an earlier search hides any of them. MFI Only, because partner
-  // filters apply only there (Reset's Both would leave this one inert) and a
-  // field partner's loans are MFI loans by definition.
-  const searchLoans = () => {
-    startFresh({ loan: {}, partner: { direct: 'mfi', partners: partner.id.toString() }, portfolio: {} })
+  // This partner's loans and nothing else, or its loans in one sector: what Reset
+  // sets, then the partner, as one change, so it is one step in the criteria
+  // history and no filter left over from an earlier search hides any of them.
+  const searchLoans = (sector?: string) => {
+    startFresh(partnerLoansSearch(partner.id, sector))
     navigate('/search')
   }
 
@@ -88,9 +86,9 @@ export default function PartnerDetail({ partner, showStatus = true }: PartnerDet
           style={{ background: 'var(--kl-green-light)' }}
         >
           <span>
-            {t('count_fundraising_loans', { count: number(loanCount) })}
+            {t(pluralCategory(locale, loanCount) === 'one' ? 'count_fundraising_loans_one' : 'count_fundraising_loans', { count: number(loanCount) })}
           </span>
-          <Button size="sm" variant="success" onClick={searchLoans}>
+          <Button size="sm" variant="success" onClick={() => searchLoans()}>
              {t('show_loans')}
           </Button>
         </div>
@@ -192,19 +190,7 @@ export default function PartnerDetail({ partner, showStatus = true }: PartnerDet
         </div>
       </div>
 
-      {sectorData.length > 0 && (
-        <div className="mt-3">
-          <h3>{t('fundraising_loans_sector')}</h3>
-          <ResponsiveContainer width="100%" height={Math.max(120, sectorData.length * 30)}>
-            <BarChart data={sectorData} layout="vertical" margin={{ left: 8, right: 24, top: 4, bottom: 4 }}>
-              <XAxis type="number" hide allowDecimals={false} />
-              <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+      {sectorRows.length > 0 && <PartnerSectorChart rows={sectorRows} onSearchSector={searchLoans} />}
 
       {partner.kl_sp && partner.kl_sp.length > 0 && partner.social_performance_strengths && (
         <div className="mt-3">

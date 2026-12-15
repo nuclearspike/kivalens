@@ -1473,6 +1473,122 @@ ul.spacedList li {
   color: var(--kl-text-muted);
 }
 
+// Every chart the chart library draws (Recharts). Its drawing layers carry
+// tabindex="-1" so Tab skips them, which also lets a click focus one, and the
+// browser then rang the whole plot as if every bar had been chosen. No layer is
+// ever a keyboard target, so none shows a ring. The chart itself (tabindex 0,
+// where arrow keys move between its points) keeps its ring for keyboard focus;
+// a click on it shows none.
+.recharts-wrapper {
+  g[tabindex='-1']:focus {
+    outline: none;
+  }
+
+  .recharts-surface:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+// A field partner's fundraising loans by sector (PartnerSectorChart.tsx): one row
+// a sector, the whole row one button that offers that sector's loans on Search.
+// Each bar is as long, against the largest, as its count; the count stands at its
+// end, so no number waits for a hover.
+.kl-sector-chart {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-sector-bar {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 8px 3px 0;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: left;
+  color: var(--kl-text);
+}
+
+// The row is a .btn (the dropdown's toggle): not centred, not one line, no
+// underline on hover, and no caret, since the bar is the control.
+.btn.kl-sector-bar {
+  border: 0;
+  border-radius: 4px;
+  font-weight: 400;
+  white-space: normal;
+
+  &::after {
+    display: none;
+  }
+
+  &:hover,
+  &:focus,
+  &[aria-expanded='true'] {
+    color: var(--kl-text);
+    text-decoration: none;
+  }
+
+  // Pointing at a row and the row whose action is open are one light tint; the
+  // bar and its words keep their colours (rule 44: never a chosen fill).
+  &:hover,
+  &[aria-expanded='true'] {
+    background-color: var(--kl-green-light);
+  }
+
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--kl-focus-ring);
+    outline-offset: 1px;
+  }
+}
+
+.kl-sector-name {
+  text-align: right;
+}
+
+.kl-sector-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-sector-fill {
+  flex: none;
+  min-width: 3px;
+  height: 20px;
+  border-radius: 0 4px 4px 0;
+  background: var(--kl-green);
+}
+
+.kl-sector-count {
+  flex: none;
+  color: var(--kl-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+// The menu keeps the 8px the dropdown leaves at each side of a narrow screen: its
+// words wrap rather than run to the edge.
+.kl-sector-menu {
+  max-width: calc(100vw - 16px);
+}
+
+// The one action a bar offers: its words, then the number of loans it shows.
+.kl-sector-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: normal;
+}
+
 // The distribution histogram behind a range slider (RangeHistogram.tsx). It
 // spans the rail exactly — the slider is inset 13px each side, above — and
 // stands on the rail's top edge (the rail starts 21px down a 27px slider), so it
