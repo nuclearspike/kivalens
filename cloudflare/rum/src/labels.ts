@@ -89,6 +89,7 @@ export const PAGES: Record<string, string> = {
   options: 'Options',
   about: 'About',
   aboutAdvanced: 'About › Advanced',
+  aboutWhatsNew: 'About › What’s New',
   privacy: 'Privacy',
   autolend: 'Auto-Lending',
   outdated: 'Outdated link',

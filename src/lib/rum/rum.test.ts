@@ -38,6 +38,7 @@ describe('which pages report', () => {
     expect(routeLabel('/partners/246')).toBe('partner')
     expect(routeLabel('/search')).toBe('search')
     expect(routeLabel('/about/advanced')).toBe('aboutAdvanced')
+    expect(routeLabel('/about/whats-new')).toBe('aboutWhatsNew')
     expect(routeLabel('/')).toBe('root')
     expect(routeLabel('/lender/jane-doe-1987')).toBe('other')
     expect(deviceClass(375)).toBe('mobile')

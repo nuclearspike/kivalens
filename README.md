@@ -78,7 +78,21 @@ builtins only).
 
 ## Releasing
 
-Rules for changes and releases are in [AGENTS.md](AGENTS.md). In short:
+Rules for changes and releases are in [AGENTS.md](AGENTS.md).
+
+Before each deploy, update **About → What’s New** in the release commit.
+
+1. Add the release date (YYYY-MM-DD in America/Denver) at the top of [src/releaseNotes.json](src/releaseNotes.json).
+   For another release on the same day, add items under the existing date.
+2. Give each new bullet a unique `news_` key. Write a short sentence in each of the nine
+   [language files](src/i18n/locales). Say what a lender can do or which problem the release fixes.
+   For maintenance, describe the work briefly. Omit internal identifiers and private details.
+3. Keep earlier dates and their notes. The tab automatically omits dates older than six calendar months.
+   You can remove expired groups and their translations together.
+
+The language check validates the list and its translations. Both deploy commands compare the
+candidate commit with Heroku's branch before either push, even with a saved gate result.
+A repeat check of the same commit needs no extra note.
 
 ```bash
 node scripts/gate.mjs <commit>               # build a clean copy and run every check

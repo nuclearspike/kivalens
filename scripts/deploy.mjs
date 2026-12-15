@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { judgeServerLog } from './serverLog.mjs'
 import { buildsToCompare, gateBuildDays, herokuBuildDays } from './buildDay.mjs'
 import { stepProblems } from './gateSteps.mjs'
+import { checkReleaseUpdate } from './releaseNotes.mjs'
 import { holdBranch, localBranchProblem, pushArgs, releaseOnSignals, stopGroup } from './deployPush.mjs'
 import { commitRelease, mergeReleases, rollbackTarget, servedRelease, slugOf, slugsOfCommit } from './herokuReleases.mjs'
 
@@ -264,6 +265,13 @@ for (const remote of ['origin', 'heroku']) {
   }
   const n = git('rev-list', '--count', `${head}..${sha}`)
   done(`${remote} ${BRANCH}`, `${head.slice(0, 8)} → ${short}, ${n} commit${n === '1' ? '' : 's'}`)
+}
+
+// Require a fresh What’s New entry before either push, including with --gate.
+try {
+  done('What’s New', checkReleaseUpdate(git, summary.herokuBefore, sha))
+} catch (error) {
+  fail('What’s New', error.message)
 }
 
 // 2. What production runs now, for the rollback command.

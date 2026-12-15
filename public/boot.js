@@ -37,6 +37,7 @@
     '/options',
     '/about',
     '/about/advanced',
+    '/about/whats-new',
     '/privacy',
     '/outdated',
   ]

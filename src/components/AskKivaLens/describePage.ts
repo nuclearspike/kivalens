@@ -14,6 +14,7 @@ const PAGE_LABELS: Partial<Record<RouteId, string>> = {
   options: 'the Options page',
   about: 'the About page',
   aboutAdvanced: 'the About page (Advanced tab: contact details, the API, reporting problems)',
+  aboutWhatsNew: 'the About page (What’s New tab: changes in the past six months)',
   teams: 'the Teams page',
   mfiGame: 'the MFI Game page (about MFI Builder, the microfinance management game at mfi.kivalens.org)',
 }

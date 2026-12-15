@@ -611,11 +611,73 @@ body {
 }
 
 #about-tabs.about-tabs {
+  // About has three destinations. Keep them all in view even where the
+  // longer criteria tab lists use horizontal scrolling.
+  flex-wrap: wrap;
+  overflow: visible;
   margin-bottom: 0 !important;
 
+  .nav-item {
+    display: flex;
+
+    @media (max-width: 36rem) {
+      flex: 1 0 max-content;
+    }
+  }
+
   .nav-link {
-    padding: 6px 12px;
+    flex: 1;
+    margin: 0;
+    padding: 6px clamp(4px, 3vw - 6px, 12px);
     font-size: 0.95rem;
+    white-space: nowrap;
+  }
+}
+
+.about-news {
+  max-width: 66rem;
+  font-size: 1rem;
+  line-height: 1.55;
+
+  h2 {
+    font-size: 1.25rem;
+    margin: 0.5rem 0;
+  }
+
+  section {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 0.4rem 1rem;
+    padding-block: 1rem;
+
+    + section {
+      border-top: 1px solid var(--kl-border);
+    }
+
+    @media (max-width: 48rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  h3 {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: 600;
+    color: var(--kl-green-text);
+  }
+
+  ul {
+    margin: 0;
+    padding-inline-start: 1.25rem;
+  }
+
+  li + li {
+    margin-top: 0.35rem;
+  }
+
+  li::marker {
+    color: var(--kl-green-text);
   }
 }
 

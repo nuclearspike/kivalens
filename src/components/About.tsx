@@ -4,6 +4,8 @@ import { showLenderIDModal } from '../lib/showLenderIdModal'
 import { useUtilsStore } from '../stores'
 import { useI18n } from '../i18n'
 import SupportEntries from '../support/SupportEntries'
+import { recentReleases } from '../../scripts/releaseNotes.mjs'
+import releaseNotes from '../releaseNotes.json'
 
 function KivaLink({ path, children }: { path: string; children: React.ReactNode }) {
   return (
@@ -25,6 +27,7 @@ function NewTabLink({ href, children, ...props }: React.AnchorHTMLAttributes<HTM
 const TAB_PATHS: Record<string, string> = {
   'getting-started': '/about',
   advanced: '/about/advanced',
+  'whats-new': '/about/whats-new',
 }
 
 export default function About() {
@@ -34,8 +37,8 @@ export default function About() {
   const navigate = useNavigate()
   // The router matches paths without regard to case, so /About/Advanced opens
   // this page too and has to open it on the tab it names.
-  const activeTab =
-    pathname.toLowerCase().replace(/\/+$/, '') === TAB_PATHS.advanced ? 'advanced' : 'getting-started'
+  const path = pathname.toLowerCase().replace(/\/+$/, '')
+  const activeTab = Object.keys(TAB_PATHS).find(key => TAB_PATHS[key] === path) ?? 'getting-started'
 
   return (
     <Container className="py-3">
@@ -173,7 +176,32 @@ export default function About() {
             })}
           </p>
         </Tab>
+        <Tab eventKey="whats-new" title={t('whats_new')} className="about-news">
+          <WhatsNew />
+        </Tab>
       </Tabs>
     </Container>
+  )
+}
+
+function WhatsNew() {
+  const { t, date } = useI18n()
+  const releases = recentReleases(releaseNotes)
+  if (!releases.length) return <p>{t('whats_new_empty')}</p>
+
+  return (
+    <>
+      <h2>{t('whats_new_heading')}</h2>
+      {releases.map(({ date: day, items }) => (
+        <section key={day}>
+          <h3>
+            <time dateTime={day}>{date(day, { dateStyle: 'long', timeZone: 'UTC' })}</time>
+          </h3>
+          <ul>
+            {items.map(key => <li key={key}>{t(key)}</li>)}
+          </ul>
+        </section>
+      ))}
+    </>
   )
 }

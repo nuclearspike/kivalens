@@ -27,6 +27,7 @@ import ts from 'typescript'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { notesPath, releaseKeys } from './releaseNotes.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -200,6 +201,12 @@ function loadCatalogKeys(locale) {
 const catalogs = Object.fromEntries(LOCALES.map((l) => [l, loadCatalogKeys(l)]))
 const enKeys = new Set(Object.keys(catalogs.en))
 const { keys: used, locations, staleConstRefs } = referencedKeys(path.join(ROOT, 'src'), enKeys)
+
+// About renders each release bullet with t(key) from the dated list.
+for (const key of releaseKeys(JSON.parse(fs.readFileSync(path.join(ROOT, notesPath), 'utf8')))) {
+  used.add(key)
+  locations.set(key, notesPath)
+}
 
 let failed = false
 const fail = (msg) => { console.error(`✘ ${msg}`); failed = true }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
@@ -21,11 +21,20 @@ import { buildSitemap } from '../../server/sitemap.mjs'
  * directly. let's simplify the options".
  */
 
+// Fixed dates keep the navigation tests independent of which releases are current.
+vi.mock('../releaseNotes.json', () => ({ default: [
+  { date: '2026-12-14', items: ['future'] },
+  { date: '2026-12-13', items: ['layout_active_only', 'compare_all'] },
+  { date: '2026-06-13', items: ['rss'] },
+  { date: '2026-06-12', items: ['old'] },
+] }))
+
 function renderAbout(at: string) {
   const router = createMemoryRouter(
     [
       { path: '/about', element: <About /> },
       { path: '/about/advanced', element: <About /> },
+      { path: '/about/whats-new', element: <About /> },
     ],
     { initialEntries: [at] },
   )
@@ -79,6 +88,54 @@ describe('the About page, one address per tab', () => {
     const before = router.state.location.key
     fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }))
     expect(router.state.location.key).toBe(before)
+  })
+})
+
+describe('What’s New on About', () => {
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('puts the new tab after Advanced, with the last six months of highlights in date order', () => {
+    // Still December 13 in Denver. Labels must not shift a day west of UTC.
+    vi.setSystemTime(new Date('2026-12-14T02:30:00Z'))
+    const router = renderAbout('/about')
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Getting Started', 'Advanced', 'What’s New'])
+    fireEvent.click(screen.getByRole('tab', { name: 'What’s New' }))
+    expect(router.state.location.pathname).toBe('/about/whats-new')
+    expect(selectedTab()).toHaveTextContent('What’s New')
+    const pane = screen.getByRole('tabpanel')
+    expect(Array.from(pane.querySelectorAll('time'), label => [label.dateTime, label.textContent])).toEqual([
+      ['2026-12-13', 'December 13, 2026'],
+      ['2026-06-13', 'June 13, 2026'],
+    ])
+    expect(Array.from(pane.querySelectorAll('ul li'), li => li.textContent)).toEqual(['Active only', 'Compare all', 'RSS'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }))
+    expect(router.state.location.pathname).toBe('/about/advanced')
+    expect(screen.queryByText('Compare all')).toBeNull()
+  })
+
+  it('accepts a direct link and gives an empty state when the last release ages out', () => {
+    vi.setSystemTime(new Date('2027-07-01T12:00:00Z'))
+    renderAbout('/About/Whats-New/')
+    expect(selectedTab()).toHaveTextContent('What’s New')
+    expect(screen.getByText('No changes in the past six months.')).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel').querySelector('ul')).toBeNull()
+  })
+
+  it('has a shareable About address from the first page request through client navigation', async () => {
+    const pathname = '/about/whats-new'
+    expect(matchRoute(pathname)).toEqual({ id: 'aboutWhatsNew', param: null })
+    expect(pageOf(pathname)).toBe('about')
+    expect((await PAGES.aboutWhatsNew()).Component).toBe((await PAGES.about()).Component)
+    expect(pageMeta({ pathname })).toMatchObject({
+      title: 'What’s New · About · KivaLens',
+      canonical: 'https://www.kivalens.org/about/whats-new',
+      robots: 'index,follow',
+    })
+    expect(buildSitemap([])).toContain('<loc>https://www.kivalens.org/about/whats-new</loc>')
+    expect(readFileSync(path.join(process.cwd(), 'public/boot.js'), 'utf8')).toContain("'/about/whats-new',")
   })
 })
 

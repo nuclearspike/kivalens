@@ -15,6 +15,7 @@ export type RouteId =
   | 'options'
   | 'about'
   | 'aboutAdvanced'
+  | 'aboutWhatsNew'
   | 'privacy'
   | 'outdated'
 
