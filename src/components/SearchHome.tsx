@@ -14,10 +14,10 @@ import { clearLinkArrival, sameSearch, useLinkArrival } from '../lib/arrival'
 import { postedAt, showMatches, useSavedMatches, useMatchView } from '../lib/savedMatches'
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
-import { criteriaDetails, describeCriteria, labelOf, partnerLinesNotApplied, valueOf, type DescribeDeps } from '../lib/describeCriteria'
+import { criteriaDetails, describeCriteria, partnerLinesNotApplied, removalTitle, type DescribeDeps } from '../lib/describeCriteria'
 import { LayoutChoices } from './CriteriaLayout'
 import { SearchActions } from './SearchActions'
-import { removalSuggestions, type RemovalSuggestion } from '../lib/removalSuggestions'
+import { removalSuggestions, suggestionLine, type RemovalSuggestion } from '../lib/removalSuggestions'
 import { buildBasketMix, concentrationWarnings, sanitizeLimits } from '../lib/basketMix'
 import { lsj } from '../lib/localStorage'
 import { pluralCategory } from '../lib/pluralCategory'
@@ -54,11 +54,13 @@ const SAVED_SHOWN = 6
 const KEEP_ROOM = { visibility: 'hidden' } as const
 const DAY_MS = 86_400_000
 
+type CountedSuggestion = RemovalSuggestion & { count: number }
+
 interface HomeCounts {
   newTotal: number
   newMatch: number
   /** For a handful of results: the filters whose removal would find more. */
-  widen: RemovalSuggestion[]
+  widen: CountedSuggestion[]
 }
 
 function idle(fn: () => void): () => void {
@@ -132,7 +134,10 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   const stagesKey = stages.join(',')
 
   // Counted after paint, when the page is idle, and again when what they count changes.
-  const [counts, setCounts] = useState<HomeCounts | null>(null)
+  const catalogVersion = useLoanStore(s => s.catalogVersion)
+  const search = useMemo(() => ({ lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion }),
+    [lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion])
+  const [counts, setCounts] = useState<(HomeCounts & { search: typeof search }) | null>(null)
   useEffect(() => {
     if (!loansReady) return
     return idle(() => {
@@ -141,7 +146,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
       } catch (e) {
         // Placeholders never hang on "Counting…": the numbers are left out, and the
         // error still reaches the collector as an uncaught one (src/lib/rum/errors.ts).
-        setCounts({ newTotal: 0, newMatch: 0, widen: [] })
+        setCounts({ search, newTotal: 0, newMatch: 0, widen: [] })
         setTimeout(() => {
           throw e
         })
@@ -158,12 +163,14 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         newMatch = filteredLoans.filter((l) => postedAt(l as KivaLoan) > prev).length
       }
       const widen = has('few_results')
-        ? removalSuggestions(lastKnown, lenderId, kl).filter((s) => s.count > filteredLoans.length).slice(0, 3)
+        ? removalSuggestions(lastKnown, lenderId, kl)
+          .filter((s): s is CountedSuggestion => s.count !== undefined && s.count > filteredLoans.length)
+          .slice(0, 3)
         : []
-      setCounts({ newTotal, newMatch, widen })
+      setCounts({ search, newTotal, newMatch, widen })
     }
     // `has` reads `stages`, which stagesKey stands for.
-  }, [loansReady, allLoans, filteredLoans, savedSearches, lastKnown, lenderId, visit.previousEnd, stagesKey, balancerDataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loansReady, allLoans, search, savedSearches, visit.previousEnd, stagesKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const one = (v: number) => pluralCategory(locale, v) === 'one'
   const loansText = (count: number | undefined) =>
@@ -362,7 +369,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         </Card>,
       )
     } else if (stage === 'few_results') {
-      const widen = counts?.widen
+      // Never subtract a new result count from a previous search's preview.
+      const widen = counts?.search === search ? counts.widen.map(w => suggestionLine(w, deps)) : undefined
       cards.push(
         <Card key={stage} title={t(one(filteredLoans.length) ? 'home_few_title_one' : 'home_few_title', { count: number(filteredLoans.length) })}>
           {widen === undefined ? (
@@ -376,7 +384,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
                 {widen.map((w) => (
                   <li key={w.id} className="kl-home-row">
                     <span className="kl-home-row-name">
-                      <strong>{labelOf(w, t)}:</strong> {valueOf(w, deps) ?? t('on')}
+                      <strong>{w.label}:</strong> {w.value}
                     </span>
                     <span className="kl-home-row-count">{loansText(w.count)}</span>
                     <Button
@@ -386,7 +394,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
                         act(stage)
                         useCriteriaStore.getState().setCriteria(w.without(lastKnown))
                       }}
-                      aria-label={t('remove_label_value_count_loans', { label: labelOf(w, t), value: valueOf(w, deps) ?? t('on'), count: w.count })}
+                      title={removalTitle(w, w.count - filteredLoans.length, i18n)}
+                      aria-label={t('remove_label_value_count_loans', { label: w.label, value: w.value, count: number(w.count) })}
                     >
                       {t('home_few_remove')}
                     </Button>

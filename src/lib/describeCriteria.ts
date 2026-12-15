@@ -1,4 +1,5 @@
 import type { BalancerConfig, Criteria } from '../types'
+import type { useI18n } from '../i18n'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { FIELD_CHOICES, SORT_OPTIONS } from './criteriaOptions'
 import { APLUS_RANGE_FIELDS, DEFAULT_FEED_NAME, RANGES_PASSING_UNRATED } from '../../server/criteriaFields.mjs'
@@ -23,6 +24,8 @@ export interface CriteriaLine {
   label: string
   /** Null for a filter whose label says it all ("Balance by sector"). */
   value: string | null
+  /** Keep the bounds so a tooltip can format the rate without parsing translated text. */
+  range?: ActiveCrit['range']
 }
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
@@ -64,7 +67,7 @@ const CHOICE_LABEL = new Map(
  * when both are 3. A partner range that admits partners without a value of their own
  * (RANGES_PASSING_UNRATED) says so: "up to 3, or not rated".
  */
-function rangeText(id: string, range: NonNullable<ActiveCrit['range']>, deps: DescribeDeps): string {
+function rangeText(id: string, range: NonNullable<ActiveCrit['range']>, deps: Pick<DescribeDeps, 't' | 'number' | 'aplusApplied'>): string {
   const { t } = deps
   const n = (v: number) => deps.number?.(v) ?? String(v)
   const { min, max } = range
@@ -174,7 +177,7 @@ export function describeCriteria(c: Criteria, deps: DescribeDeps, options: Descr
     .map((it) => {
       const pb = it.id.startsWith('portfolio.pb_') ? it.id.slice('portfolio.'.length) : null
       const value = pb ? balancerRule(portfolio[pb] as BalancerConfig, pb.slice('pb_'.length), deps) : valueOf(it, deps)
-      return { id: it.id, label: labelOf(it, deps.t), value }
+      return { id: it.id, label: labelOf(it, deps.t), value, range: it.range }
     })
   const loan = (c.loan ?? {}) as Record<string, unknown>
   const sort = selectedSortLabel(loan.sort)
@@ -233,6 +236,22 @@ export function describeFeed(feed: FeedSettings, deps: DescribeDeps): CriteriaLi
 export function lineText(l: CriteriaLine): string {
   if (!l.value) return l.label
   return /[:：]/.test(l.label) ? `${l.label} — ${l.value}` : `${l.label}: ${l.value}`
+}
+
+/** Explain the change in the match count, never the projected total. */
+export function removalTitle(
+  line: CriteriaLine,
+  delta: number | undefined,
+  { t, number, currency }: Pick<ReturnType<typeof useI18n>, 't' | 'number' | 'currency'>,
+): string {
+  let criterion = lineText(line)
+  if (delta === undefined) return t('drop_criterion', { criterion })
+  if (line.id === 'loan.dollars_per_hour' && line.range) {
+    const range = rangeText(line.id, line.range, { t, number: v => currency(v, { min: 0, max: 6 }) })
+    criterion = lineText({ ...line, value: t('drop_hourly_range', { range }) })
+  }
+  if (delta === 0) return t('drop_criterion_same', { criterion })
+  return t(delta > 0 ? 'drop_criterion_more' : 'drop_criterion_fewer', { criterion, count: number(Math.abs(delta)) })
 }
 
 /** One line: "Sector: Agriculture · Country: Kenya". */

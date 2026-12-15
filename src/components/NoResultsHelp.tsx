@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { Alert, Button } from '../ui'
 import { useCriteriaStore } from '../stores/criteriaStore'
+import { useLoanStore } from '../stores/loanStore'
 import { useUtilsStore } from '../stores/utilsStore'
 import { getKivaLoans } from '../api/kiva'
-import { removalSuggestions } from '../lib/removalSuggestions'
-import { labelOf as criteriaLabel, valueOf as criteriaValue } from '../lib/describeCriteria'
+import { removalSuggestions, suggestionLine } from '../lib/removalSuggestions'
+import { lineText, removalTitle } from '../lib/describeCriteria'
 import { useI18n } from '../i18n'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 
@@ -12,7 +13,8 @@ import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 // causing zero results, with the count each removal would yield and a one-click
 // remove, plus an "Ask KivaLens" suggestion shortcut.
 export function NoResultsHelp() {
-  const { t, data, number } = useI18n()
+  const i18n = useI18n()
+  const { t, data, number } = i18n
   const lastKnown = useCriteriaStore((s) => s.lastKnown)
   const setCriteria = useCriteriaStore((s) => s.setCriteria)
   const startFresh = useCriteriaStore((s) => s.startFresh)
@@ -20,13 +22,13 @@ export function NoResultsHelp() {
   const openAskKl = useUtilsStore((s) => s.openAskKl)
   const lenderId = useUtilsStore((s) => s.lenderId)
 
-  const items = useMemo(() => removalSuggestions(lastKnown, lenderId, getKivaLoans()), [lastKnown, lenderId])
-
-  // Said the way the criteria history says it (src/lib/describeCriteria.ts):
-  // countries and field partners by name, exclusions as exclusions.
-  const labelOf = (it: Parameters<typeof criteriaLabel>[0]) => criteriaLabel(it, t)
-  const valueOf = (it: Parameters<typeof criteriaValue>[0]) =>
-    criteriaValue(it, kivaDescribeDeps(t, data, number)) ?? t('on')
+  const catalogVersion = useLoanStore(s => s.catalogVersion)
+  const balancerDataVersion = useLoanStore(s => s.balancerDataVersion)
+  // These versions track changes inside the same loan engine.
+  const suggestions = useMemo(() => removalSuggestions(lastKnown, lenderId, getKivaLoans()),
+    [lastKnown, lenderId, catalogVersion, balancerDataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  const deps = kivaDescribeDeps(t, data, number)
+  const items = suggestions.map(it => suggestionLine(it, deps))
 
   const chipBase: React.CSSProperties = {
     display: 'inline-flex',
@@ -59,23 +61,20 @@ export function NoResultsHelp() {
                   type="button"
                   style={{
                     ...chipBase,
-                    borderColor: it.count > 0 ? 'var(--kl-green)' : 'var(--kl-border-strong)',
+                    borderColor: it.count ? 'var(--kl-green)' : 'var(--kl-border-strong)',
                   }}
-                   title={t('remove_label_value_count_loans', { label: labelOf(it), value: valueOf(it), count: it.count })}
+                  title={removalTitle(it, it.count, i18n)}
+                  aria-label={t('drop_criterion', { criterion: lineText(it) })}
                   onClick={() => setCriteria(it.without(lastKnown))}
                 >
                   <span>
-                    <strong>{labelOf(it)}:</strong> {valueOf(it)}
+                    <strong>{it.label}:</strong> {it.value}
                   </span>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: it.count > 0 ? 'var(--kl-green-text)' : 'var(--kl-text-muted)',
-                    }}
-                  >
-                    {it.count > 0 ? `+${it.count}` : '0'}
-                  </span>
+                  {it.count !== undefined && (
+                    <span style={{ fontSize: 11, fontWeight: 700, color: it.count ? 'var(--kl-green-text)' : 'var(--kl-text-muted)' }}>
+                      {it.count > 0 ? '+' : ''}{number(it.count)}
+                    </span>
+                  )}
                   <span style={{ color: 'var(--kl-danger-text)', fontWeight: 700 }}>✕</span>
                 </button>
               ))}

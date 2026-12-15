@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import SearchHome from './SearchHome'
+import { NoResultsHelp } from './NoResultsHelp'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { useCriteriaHistory, resetCriteriaHistoryForTests } from '../stores/criteriaHistoryStore'
 import { getKivaLoans } from '../api/kiva'
@@ -342,6 +343,23 @@ describe('the lender’s own Kiva lending', () => {
   })
 })
 
+describe('filter removal with no results', () => {
+  it('explains the gain from zero and keeps the filter removable without an estimate', () => {
+    useCriteriaStore.setState({ lastKnown: withSector('Retail') })
+    kl.isReady = () => false
+    render(<I18nProvider><NoResultsHelp /></I18nProvider>)
+    const remove = screen.getByRole('button', { name: /Sector: Retail/ })
+    expect(remove).toHaveAttribute('title', 'Remove Sector: Retail')
+    expect(remove).not.toHaveTextContent('0')
+    kl.isReady = () => true
+    act(() => useLoanStore.setState(s => ({ catalogVersion: s.catalogVersion + 1 })))
+    expect(remove).toHaveTextContent('+3')
+    expect(remove).toHaveAttribute('title', 'Removing “Sector: Retail” would increase the number of results by 3.')
+    fireEvent.click(remove)
+    expect(useCriteriaStore.getState().lastKnown.loan.sector).toBeUndefined()
+  })
+})
+
 describe('a handful of results', () => {
   it('says which one filter to remove, with what the search would find, and removes it', async () => {
     const narrow = { ...withSector('Retail'), loan: { ...withSector('Retail').loan, age_min: 18, age_max: 20 } } as Criteria
@@ -356,7 +374,10 @@ describe('a handful of results', () => {
     // The word the app uses everywhere else. Paul, 2026-09-29: "i think 'remove' rather than
     // 'take out' is much clearer and translates better also".
     expect(remove).toHaveTextContent(/^Remove$/)
+    expect(remove).toHaveAttribute('title', 'Removing “Sector: Retail” would increase the number of results by 2.')
     fireEvent.click(remove)
+    // The old preview must disappear before the next idle count runs.
+    expect(remove).not.toBeInTheDocument()
     expect((useCriteriaStore.getState().lastKnown.loan as Record<string, unknown>).sector).toBeUndefined()
   })
 })
@@ -440,6 +461,36 @@ describe('the search on screen', () => {
     expect(within(partner).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['MFI / Direct: MFI Only', 'Risk Rating (stars): at least 3'])
     // A sort of its own is one of the lines, so the default is not claimed.
     expect(c).not.toHaveTextContent('Sorted by final repayment date, the default.')
+  })
+
+  it('explains the hourly rate and the increase, without confusing the increase with the new total', async () => {
+    const search = { ...f, loan: { ...f.loan, dollars_per_hour_min: 50 } } as Criteria
+    useCriteriaStore.setState({ lastKnown: search })
+    const withoutRate = Array<KivaLoan>(LOANS.length + 7191).fill(LOANS[0])
+    kl.filter = vi.fn((c: Criteria) => c.loan.dollars_per_hour_min == null ? withoutRate : LOANS) as never
+    renderHome()
+    const remove = within(card('Your search')).getByRole('button', { name: 'Remove $/hour: at least 50' })
+    expect(remove).toHaveAttribute('title', 'Remove $/hour: at least 50')
+    act(() => loansReady())
+    await waitFor(() => expect(remove).toHaveTextContent('+7,191'))
+    const hint = 'Removing “$/hour: at least $50 per hour” would increase the number of results by 7,191.'
+    expect(remove).toHaveAttribute('title', hint)
+    expect(remove).toHaveAccessibleDescription(hint)
+    act(() => useLoanStore.setState({ downloading: true }))
+    expect(remove).toHaveAttribute('title', 'Remove $/hour: at least 50')
+    expect(remove).not.toHaveTextContent('7,191')
+  })
+
+  it('distinguishes an unchanged count from a decrease when a filter is removed', async () => {
+    useCriteriaStore.setState({ lastKnown: withSector('Retail') })
+    loansReady(LOANS.slice(0, 3))
+    renderHome()
+    const remove = within(card('Your search')).getByRole('button', { name: 'Remove Sector: Retail' })
+    await waitFor(() => expect(remove).toHaveTextContent('+0'))
+    expect(remove).toHaveAttribute('title', 'Removing “Sector: Retail” would not change the number of results.')
+    act(() => loansReady())
+    await waitFor(() => expect(remove).toHaveTextContent('-1'))
+    expect(remove).toHaveAttribute('title', 'Removing “Sector: Retail” would decrease the number of results by 1.')
   })
 
   it('follows every change to the search, and holds its count line while the loans load', () => {

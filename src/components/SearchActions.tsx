@@ -3,7 +3,7 @@ import { getKivaLoans } from '../api/kiva'
 import { useI18n } from '../i18n'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { sameSearch } from '../lib/arrival'
-import { describeCriteria, lineText, type CriteriaLine, type DescribeDeps } from '../lib/describeCriteria'
+import { describeCriteria, lineText, removalTitle, type CriteriaLine, type DescribeDeps } from '../lib/describeCriteria'
 import { getPendingFilterReasons } from '../lib/filterReadiness'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { searchChanges, withoutLine, type Change } from '../lib/searchChanges'
@@ -19,7 +19,8 @@ interface Props {
 }
 
 export function SearchActions({ lines, kept, deps, edit }: Props) {
-  const { t, number } = useI18n()
+  const i18n = useI18n()
+  const { t, number } = i18n
   const criteria = useCriteriaStore(s => s.lastKnown)
   const setCriteria = useCriteriaStore(s => s.setCriteria)
   const results = useLoanStore(s => s.filteredLoans)
@@ -74,7 +75,7 @@ export function SearchActions({ lines, kept, deps, edit }: Props) {
       <div className="kl-summary-action">
         <button type="button" className="kl-link-button" onClick={() => edit?.(line.id)}>{title}</button>
         <button type="button" className="kl-drop-filter"
-          title={t('drop_criterion', { criterion: title })} aria-label={t('drop_criterion', { criterion: title })}
+          title={removalTitle(line, delta, i18n)} aria-label={t('drop_criterion', { criterion: title })}
           onClick={() => {
             const next = withoutLine(criteria, line.id)
             if (next) apply(next)
