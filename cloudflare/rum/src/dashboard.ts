@@ -87,7 +87,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .link { border: 0; background: none; color: var(--muted); text-decoration: underline; padding: 5px 4px; }
 .status { color: var(--muted); min-width: 10ch; }
 main { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 40px; max-width: 1280px; margin: 0 auto; }
-#report { display: flex; flex-direction: column; gap: 14px; }
+#report:not([hidden]) { display: flex; flex-direction: column; gap: 14px; }
 .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; min-width: 0; }
 .panel h2 { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 650; }
 .panel .note { color: var(--muted); margin: 0 0 8px; font-size: 13px; }
@@ -174,6 +174,10 @@ function syncControls() {
 }
 function remember() { put(VIEW, JSON.stringify({ period: state.period, host: state.host })); }
 function showKeyForm(message) {
+  // Invalidate a request or JSON read that still belongs to the previous key.
+  state.seq++;
+  chart = null;
+  $('report').replaceChildren();
   $('keyform').hidden = false; $('report').hidden = true; $('keyerror').textContent = message || ''; $('status').textContent = '';
   syncControls(); $('key').focus();
 }
