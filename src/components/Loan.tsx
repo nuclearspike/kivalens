@@ -308,16 +308,20 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
           <button className="btn btn-danger float_right" onClick={handleRemove}>
              {t('remove_basket')}
           </button>
+        ) : exceedsLimit ? (
+          <button className="btn btn-success float_right" disabled>
+            {t('lend')} · {t('basket_limit_reached')}
+          </button>
         ) : (
           // One button and no amount to pick beside it: a choice here would be one
           // Kiva never sees. Its hint names the amount the loan is added at.
           <button
             className="btn btn-success float_right"
-            disabled={exceedsLimit || loan.status !== 'fundraising' || detailLoading || detailError}
-            title={exceedsLimit ? t('basket_limit_reached') : t('lend_adds_at_amount', { amount: lendAmount })}
+            disabled={loan.status !== 'fundraising' || detailLoading || detailError}
+            title={t('lend_adds_at_amount', { amount: lendAmount })}
             onClick={handleLend}
           >
-            {t(exceedsLimit ? 'basket_limit_reached' : 'lend')}
+            {t('lend')}
           </button>
         )}
 
