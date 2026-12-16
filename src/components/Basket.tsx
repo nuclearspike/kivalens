@@ -13,6 +13,7 @@ import {
 } from 'recharts'
 import { Button, ButtonGroup } from '../ui'
 import { useLoanStore, useUtilsStore } from '../stores'
+import { CHECKOUT_FRESH_MS } from '../lib/searchStages'
 import { showConfirm } from '../lib/dialog'
 import type { BasketEntry } from '../stores'
 import BasketListItem from './BasketListItem'
@@ -511,72 +512,59 @@ export default function Basket() {
     if (selectedId != null && !inBasketIds) showBasket(null)
   }, [selectedId, inBasketIds, showBasket])
 
-  // T1.1 outcome closure: after a checkout, reconcile the basket with reality on
-  // return instead of blind-clearing. If the lender id is set, confirm which
-  // loans Kiva now shows as supported; otherwise ask. Never clears unconfirmed
-  // loans without the user's say-so.
-  const reconcilingRef = useRef(false)
+  // A checkout link is an attempt, never proof of payment. Only a new public
+  // portfolio match for this account can settle a loan without a manual choice.
+  const pending = useLoanStore(s => s.pendingCheckout)
+  const setChecked = (checked: number[]) => {
+    if (pending && pending === useLoanStore.getState().pendingCheckout) {
+      useLoanStore.setState({ pendingCheckout: { ...pending, checked } })
+    }
+  }
+  const [checkStatus, setCheckStatus] = useState<'idle' | 'busy' | 'failed' | 'expired'>('idle')
+  const checking = useRef<typeof pending>(null)
   const reconcileCheckout = useCallback(async () => {
-    if (reconcilingRef.current) return
-    const pending = useLoanStore.getState().pendingCheckout
-    if (!pending) return
-    // Drop stale checkouts (>24h) silently rather than nagging.
-    if (Date.now() - pending.at > 24 * 60 * 60 * 1000) {
-      clearPendingCheckout()
+    const attempt = useLoanStore.getState().pendingCheckout
+    if (!attempt || checking.current === attempt || !lenderId || attempt.account !== lenderId ||
+        !attempt.alreadySupported) return
+    if (Date.now() - attempt.at > CHECKOUT_FRESH_MS) {
+      setCheckStatus('expired')
       return
     }
-    reconcilingRef.current = true
-    // A lender who leaves the basket, or sets another lender ID, while Kiva is asked has the
-    // checkout checked on their next visit to the basket, which reconciles any pending one: nothing
-    // is removed or asked on a page they have left, or against another lender's loans.
-    const askedFor = lenderId
-    const stillHere = () => mounted.current && useUtilsStore.getState().lenderId === askedFor
+    checking.current = attempt
+    const stillHere = () => mounted.current && useUtilsStore.getState().lenderId === lenderId &&
+      useLoanStore.getState().pendingCheckout === attempt
+    setCheckStatus('busy')
     try {
-      let confirmed: number[] = []
-      if (lenderId) {
-        try {
-          const fundIds = await getKivaLoans().refreshLenderFundraisingLoans()
-          const fundSet = new Set(fundIds)
-          confirmed = pending.ids.filter((id) => fundSet.has(id))
-        } catch (e) {
-          // Verification unavailable: the lender is asked instead, and the error collector told.
-          console.warn('KivaLens: could not verify loans against Kiva; asking instead', e)
-          reportProblem(`Checking a checkout against the lender's loans at Kiva failed, so the lender was asked: ${reasonOf(e)}`)
-        }
-        if (!stillHere()) return
+      const supported = new Set(await getKivaLoans().refreshLenderFundraisingLoans(lenderId))
+      if (!stillHere()) return
+      const before = new Set(attempt.alreadySupported)
+      const confirmed = attempt.ids.filter(id => supported.has(id) && !before.has(id))
+      if (confirmed.length) {
+        batchRemoveFromBasket(confirmed, 'portfolio')
+        setBasketNotice(t('count_loans_confirmed_kiva_removed', { count: confirmed.length }))
       }
-      if (confirmed.length) batchRemoveFromBasket(confirmed)
-      const remaining = pending.ids.filter((id) => !confirmed.includes(id))
-      if (remaining.length === 0) {
-        setBasketNotice(
-          t('count_loans_confirmed_kiva_removed', { count: confirmed.length }),
-        )
-        clearPendingCheckout()
-      } else {
-        // Clear pending before awaiting the dialog so re-entry can't double-prompt.
-        clearPendingCheckout()
-        const message = confirmed.length
-          ? t('confirmed_confirmed_total_loans_kiva', { confirmed: confirmed.length, total: pending.ids.length })
-          : t('did_kiva_checkout_complete')
-        const ok = await showConfirm(message, {
-          title: t('confirm_lending'),
-          confirmLabel: t('yes_remove_them'),
-          cancelLabel: t('not_yet_keep_them'),
-        })
-        if (ok) {
-          batchRemoveFromBasket(remaining)
-          setBasketNotice(
-            t('count_loans_removed_basket_after', { count: remaining.length }),
-          )
-        }
-      }
+    } catch (error) {
+      reportProblem(`Checking a checkout against the lender's loans at Kiva failed, so the lender was asked: ${reasonOf(error)}`)
+      if (stillHere()) setCheckStatus('failed')
     } finally {
-      reconcilingRef.current = false
+      if (checking.current === attempt) {
+        checking.current = null
+        if (mounted.current) setCheckStatus(status => status === 'busy' ? 'idle' : status)
+      }
     }
-  }, [lenderId, batchRemoveFromBasket, clearPendingCheckout, setBasketNotice, t, mounted])
+  }, [lenderId, batchRemoveFromBasket, setBasketNotice, t, mounted])
+
+  const selected = pending?.checked ?? []
+  const removeSelected = () => {
+    if (!selected.length || pending !== useLoanStore.getState().pendingCheckout) return
+    batchRemoveFromBasket(selected, 'manual')
+    setBasketNotice(t('count_loans_removed_basket_after', { count: selected.length }))
+  }
 
   useEffect(() => {
-    void reconcileCheckout() // covers reload / navigating back to the basket
+    // Let the stores finish restoring the account and basket before the first check.
+    let active = true
+    queueMicrotask(() => { if (active) void reconcileCheckout() })
     const onVisible = () => {
       if (document.visibilityState === 'visible') void reconcileCheckout()
     }
@@ -589,6 +577,7 @@ export default function Basket() {
       }
     }
     return () => {
+      active = false
       document.removeEventListener('visibilitychange', onVisible)
       bc?.close()
     }
@@ -690,8 +679,8 @@ export default function Basket() {
 
   // Where Checkout at Kiva goes: the loans still raising money, at Kiva.
   const handoff = useMemo(
-    () => kivaHandoff(lendable.map((e) => ({ id: e.id, amount: e.amount }))),
-    [lendable],
+    () => pending ? null : kivaHandoff(lendable.map((e) => ({ id: e.id, amount: e.amount }))),
+    [lendable, pending],
   )
 
   const handleClear = async () => {
@@ -707,11 +696,13 @@ export default function Basket() {
   }
 
   // Loans are here and none of them can go. While they are still arriving it is too early to say.
-  const nothingToSend = !handoff && basketCount > 0 && !downloading
+  const nothingToSend = !pending && !handoff && basketCount > 0 && !downloading
   // The link itself takes the lender to Kiva. This only notes what went, so the
   // outcome can be reconciled when they come back to this tab.
   const noteCheckout = () => {
-    if (handoff) beginCheckout(handoff.loans.map((loan) => loan.id))
+    if (!handoff) return
+    setCheckStatus('idle')
+    beginCheckout(handoff.loans.map((loan) => loan.id))
   }
 
   // A loan the lender opens — from a row or from a band of the repayment chart —
@@ -823,6 +814,51 @@ export default function Basket() {
             <h3 style={{ margin: '0 0 8px' }}>
               {t('basket_count_loans_dollar_amount', { count: number(basketCount), amount: currency(amountSum, { min: 0, max: 2 }) })}
             </h3>
+            {pending && (
+              <fieldset className="kl-checkout-review">
+                <legend>{t('confirm_lending')}</legend>
+                {pending.resolved && <div className="kl-checkout-loans" role="status">
+                  {(['portfolio', 'manual', 'closed'] as const).map(kind => {
+                    const ids = pending.resolved?.[kind]
+                    if (!ids?.length) return null
+                    return <div key={kind}>
+                      <strong>{t(kind === 'portfolio' ? 'checkout_portfolio' : kind === 'manual' ? 'checkout_manual' : 'checkout_closed')}</strong>
+                      {ids.map(id => <div key={id}>{getKivaLoans()?.getById(id)?.name ?? t('loan')} · {id}</div>)}
+                    </div>
+                  })}
+                </div>}
+                <p>{t('checkout_select_paid')}</p>
+                {pending.account && pending.account === lenderId && pending.alreadySupported &&
+                  checkStatus !== 'expired' && (
+                  <div role="status">
+                    {checkStatus === 'failed' && <p>{t('checkout_check_failed')}</p>}
+                    <button type="button" className="kl-link-button" disabled={checkStatus === 'busy'}
+                      onClick={() => void reconcileCheckout()}>
+                      {t(checkStatus === 'busy' ? 'loading' : checkStatus === 'failed' ? 'try_again' : 'checkout_recheck')}
+                    </button>
+                  </div>
+                )}
+                {pending.ids.length > 1 && <label>
+                  <input type="checkbox" checked={selected.length === pending.ids.length}
+                    onChange={e => setChecked(e.target.checked ? pending.ids : [])} />
+                  {t('select_all')}
+                </label>}
+                <div className="kl-checkout-loans">
+                  {pending.ids.map(id => (
+                    <label key={id}>
+                      <input type="checkbox" checked={selected.includes(id)}
+                        onChange={e => setChecked(e.target.checked ? [...selected, id] : selected.filter(i => i !== id))} />
+                      <span>{basketEntries.find(entry => entry.id === id)?.loan?.name ?? t('loan')} · {id}</span>
+                    </label>
+                  ))}
+                </div>
+                <button type="button" className="btn btn-primary" disabled={!selected.length} onClick={removeSelected}>
+                  {t('checkout_remove_selected')}
+                </button>
+                <button type="button" className="btn btn-outline-secondary" disabled={!!selected.length}
+                  onClick={clearPendingCheckout}>{t('checkout_keep')}</button>
+              </fieldset>
+            )}
             <div className="kl-checkout">
               {handoff ? (
                 // A real link: the browser opens it in a new tab on any kind of click, and

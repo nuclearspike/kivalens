@@ -309,6 +309,26 @@ describe('usage statistics', () => {
     await store(report({ view: 'view-apex', host: 'kivalens.org', u: usage({ id: 'CCCCCCCCCCCCCCCCCCCCCC', born: '2026-10-10' }) }), T, 'kivalens.org')
   }
 
+  it('counts the latest layout per browser and the chosen fields without double counting reports', async () => {
+    const custom = { choice: 'custom', base: 'simple', fields: ['sector', 'direct'] }
+    await store(report({ view: 'view-old1', u: usage({ layout: { choice: 'repayment' } }) }), T - DAY_MS)
+    await store(report({ view: 'view-new1', u: usage({ layout: custom }) }))
+    await store(report({ view: 'view-new2', u: usage({ layout: custom }) }), T + 1)
+    await store(report({ view: 'view-new3', u: usage({ id: ID_B, layout: { choice: 'default' } }) }))
+    await store(report({ view: 'view-old2', u: usage({ id: 'CCCCCCCCCCCCCCCCCCCCCC' }) }))
+    const r = await stats(db, { from: '2026-10-04', to: '2026-10-10', host: 'www.kivalens.org' }, T)
+    expect(r.layouts).toMatchObject({ browsers: 2, choices: { custom: 1, default: 1 }, fields: { sector: 1, direct: 1 } })
+    expect(r.layouts.choices.repayment ?? 0).toBe(0)
+    expect(r.layouts.bases).toEqual({ simple: 1 })
+    expect(r.layouts.byBase.simple.hidden.country_code).toBe(1)
+    expect(r.layouts.byBase.simple.added.sector).toBeUndefined()
+    expect(r.layouts.hidden.country_code).toBe(1)
+    expect(JSON.stringify(r.layouts)).not.toContain(ID_B)
+    expect(parseUsage(usage({ layout: { ...custom, fields: ['secret', 'age'] } }), '2026-10-10')?.counts).not.toHaveProperty('layout')
+    expect(parseUsage(usage({ layout: { choice: 'custom', base: 'simple', fields: ['age', 'age'], value: 'Private' } }), '2026-10-10')?.counts.layout)
+      .toEqual({ choice: 'custom', base: 'simple', fields: ['age'] })
+  })
+
   it('counts each browser once, new on the day its number was made, with its lender ID and searches', async () => {
     await seed()
     const r = await stats(db, { from: '2026-10-04', to: '2026-10-10', host: 'www.kivalens.org' }, T)

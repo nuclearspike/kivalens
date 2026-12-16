@@ -217,6 +217,8 @@ export class Loans {
   loansFromKiva: KivaLoan[] = []
   partnersFromKiva: Partner[] = []
   lenderLoans: Record<string, number[]> = {}
+  // A failed lookup also ends in Complete but cannot establish a pre-checkout baseline.
+  lenderLoansVerified = false
   allDescriptionsLoaded = false
   isReadyFlag = false
   /** The catalog's first load failed and no catalog has arrived since: no count of it is coming. */
@@ -1375,17 +1377,21 @@ export class Loans {
   // Re-fetch the lender's currently-supported fundraising loans from Kiva's
   // public lenders/{id}/loans.json. Used both for portfolio exclusion and to
   // confirm (T1.1) which checked-out loans actually went through.
-  async refreshLenderFundraisingLoans(): Promise<number[]> {
+  async refreshLenderFundraisingLoans(expectedLender?: string): Promise<number[]> {
     const id = this.lenderId
-    if (!id) return []
+    if (!id || (expectedLender && expectedLender !== id)) return []
     const ids = await new LenderFundraisingLoans(id).ids()
-    this.lenderLoans[id] = ids
+    if (id === this.lenderId) {
+      this.lenderLoans[id] = ids
+      this.lenderLoansVerified = true
+    }
     return ids
   }
 
   setLender(lenderId?: string | null): void {
     const reading = this.lenderLoansState === LenderLoansState.Downloading
     if (!lenderId) {
+      this.lenderLoansVerified = false
       this.lenderRead++
       clearTimeout(this.lenderReadTimer)
       this.lenderId = ''
@@ -1397,6 +1403,7 @@ export class Loans {
     }
     // The same lender is already being read: one read is enough. Another lender is read anew.
     if (reading && lenderId === this.lenderId) return
+    this.lenderLoansVerified = false
     this.lenderId = lenderId
     if (!this.lenderLoans) this.lenderLoans = {}
     this.lenderLoans[lenderId] = []
@@ -1408,6 +1415,7 @@ export class Loans {
     this.notify({ lender_loans_event: 'started' })
 
     const processIds = (ids: number[]) => {
+      this.lenderLoansVerified = true
       this.lenderLoans[lenderId] = ids
       this.lenderLoansMessage = `Fundraising loans for ${lenderId} found: ${ids.length}`
       this.lenderLoansState = LenderLoansState.Complete
@@ -1416,6 +1424,7 @@ export class Loans {
     }
 
     const markFailed = () => {
+      this.lenderLoansVerified = false
       this.lenderLoans[lenderId] = []
       this.lenderLoansMessage =
         `Something went wrong when searching for loans for ${lenderId}. ` +

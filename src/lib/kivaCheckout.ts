@@ -32,7 +32,7 @@
  * rest the next part.
  */
 
-import { KIVA_LEND_AMOUNT, lendAmountFor } from '../../server/lendAmount.mjs'
+import { BASKET_MAX, KIVA_LEND_AMOUNT, lendAmountFor } from '../../server/lendAmount.mjs'
 
 // What every loan goes to Kiva at, and what one loan is added at. Kept where the
 // server's assistant can read them too.
@@ -109,7 +109,9 @@ export function kivaHandoff(basket: CheckoutLoan[]): KivaHandoff | null {
   const seen = new Set<number>()
   const all = basket.filter((loan) => sendable(loan) && !seen.has(loan.id) && seen.add(loan.id))
   if (all.length === 0) return null
-  const loans = all.slice(0, fits(all))
+  // A restored basket may predate the limit. The bundle asks for $25 per
+  // loan even if some loans needed less at the last refresh.
+  const loans = all.slice(0, Math.min(fits(all), Math.floor(BASKET_MAX / KIVA_LEND_AMOUNT)))
 
   const single = all.length === 1
   // The single-loan address has to name an amount. It is never more than every

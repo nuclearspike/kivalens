@@ -112,6 +112,10 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       setLenderId: (id: string, lenderObj: LenderObj | null = null) => {
         lenderAsk++
         const nextId = id.trim()
+        const attempt = useLoanStore.getState().pendingCheckout
+        if (attempt?.account && attempt.account !== nextId) {
+          useLoanStore.setState({ pendingCheckout: { ids: attempt.ids, at: attempt.at, checked: attempt.checked } })
+        }
         set((state) => {
           state.lenderId = nextId
           state.lenderObj = nextId ? lenderObj as never : null

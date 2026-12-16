@@ -95,6 +95,43 @@ describe('Checkout at Kiva', () => {
     expect(notes()).toHaveTextContent('At Kiva’s checkout you can change a loan’s amount and the donation Kiva suggests.')
   })
 
+  it('keeps an interrupted checkout, resolves only checked loans and protects a later addition', async () => {
+    const view = openBasket([[11, 25], [12, 25], [13, 25]], [loan(11), loan(12), loan(13), loan(14)])
+    fireEvent.click(checkout())
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    const stored = () => JSON.parse(localStorage.getItem('kivalens-basket')!).state
+    expect(stored().pendingCheckout?.ids).toEqual([11, 12, 13])
+    expect(checkout()).toBeDisabled()
+    view.unmount()
+    await act(async () => { await useLoanStore.persist.rehydrate() })
+    render(<I18nProvider><MemoryRouter><Basket /></MemoryRouter></I18nProvider>)
+    act(() => useLoanStore.getState().addToBasket(14))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Borrower 12/ }))
+    await act(async () => { await useLoanStore.persist.rehydrate() })
+    expect(stored().pendingCheckout.checked).toEqual([12])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove selected loans' }))
+    expect(stored().pendingCheckout.ids).toEqual([11, 13])
+    expect(screen.getByText('You marked as paid')).toBeVisible()
+    expect(screen.getByText('You marked as paid').parentElement).toHaveTextContent('Borrower 12')
+    expect(stored().basket.map((b: { loan_id: number }) => b.loan_id)).toEqual([11, 13, 14])
+    fireEvent.click(screen.getByRole('button', { name: 'Keep in basket' }))
+    expect(stored().pendingCheckout).toBeNull()
+    expect(checkout().getAttribute('href')).toContain('loanIds=11,13,14')
+  })
+
+  it('retires closed and discarded loans from the attempt before the same loan can be added again', () => {
+    openBasket([[11, 25], [12, 25]])
+    fireEvent.click(checkout())
+    act(() => {
+      const s = useLoanStore.getState()
+      s.closeBasketLoan(11)
+      s.removeFromBasket(12)
+      s.addToBasket(12)
+    })
+    expect(useLoanStore.getState().pendingCheckout).toBeNull()
+    expect(checkout().getAttribute('href')).toContain('instant-lending/12/')
+  })
+
   it('posts nothing: the page holds no form for Kiva and opens no window itself', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     const { container } = openBasket([[11, 25], [12, 25]])
@@ -169,8 +206,7 @@ describe('Checkout at Kiva', () => {
     const many = Array.from({ length: 700 }, (_, i) => [3_000_000 + i, 25] as [number, number])
     openBasket(many)
     const sent = new URL(checkout().getAttribute('href')!).searchParams.get('doneUrl')!.match(/\d{7}/g)!
-    expect(sent.length).toBeGreaterThan(500)
-    expect(sent.length).toBeLessThan(700)
+    expect(sent.length).toBe(400)
     expect(notes()).toHaveTextContent(`Kiva takes ${sent.length} loans at a time from KivaLens. This sends the first ${sent.length}; the rest (${700 - sent.length}) stay in your basket for your next checkout.`)
     expect(notes()).toHaveTextContent(`allow it about ${Math.round((sent.length * 1.5) / 60)} min`)
     // Only the loans that went are noted, so the return removes those and leaves the rest.

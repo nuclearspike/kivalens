@@ -49,6 +49,7 @@ export interface StreamChatBody {
   criteria?: unknown
   /** What the user currently sees in the result header ("Showing X of Y"). */
   shownCount?: number
+  visibleLoanIds?: number[]
   totalCount?: number
   /** The loan the user currently has open, if any. */
   selectedLoanId?: number | null

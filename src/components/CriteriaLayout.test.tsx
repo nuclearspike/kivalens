@@ -322,6 +322,25 @@ it('changes the default layout for all three tabs without changing the search', 
   expect(screen.queryByRole('button', { name: /More criteria|Fewer criteria/ })).toBeNull()
 })
 
+it('reports only the saved visibility choices, ignoring temporary expansion and unsaved checks', async () => {
+  const { savedLayoutUsage } = await import('../lib/criteriaLayout')
+  search()
+  expect(savedLayoutUsage()).toEqual({ choice: 'default' })
+  choose('Simple')
+  click(/More criteria/)
+  expect(savedLayoutUsage()).toEqual({ choice: 'simple' })
+  click('Customize layout')
+  fireEvent.click(within(group('Borrower')).getByRole('checkbox', { name: 'Tags' }))
+  expect(savedLayoutUsage()).toEqual({ choice: 'simple' })
+  click('Save layout')
+  const custom = savedLayoutUsage()
+  expect(custom).toMatchObject({ choice: 'custom', base: 'simple', fields: expect.arrayContaining(['tags', 'country_code', 'direct']) })
+  choose('All criteria')
+  expect(savedLayoutUsage()).toEqual({ choice: 'all' })
+  choose('My layout')
+  expect(savedLayoutUsage()).toEqual(custom)
+})
+
 it('keeps a previous custom layout through preset changes, reloads and an unchanged save', () => {
   localStorage.setItem('kl_criteria_layout_v1', JSON.stringify({ loan: { order: ['tags'], hidden: ['sector'] } }))
   search()

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import Basket from './Basket'
@@ -126,7 +126,7 @@ describe("the basket's check of a checkout with Kiva, on the lender's return", (
     try {
       useUtilsStore.setState({ lenderId: 'somelender' })
       const view = openBasket([checkedLoan(81), checkedLoan(82)])
-      act(() => useLoanStore.setState({ pendingCheckout: { ids: [81, 82], at: Date.now() } }))
+      act(() => useLoanStore.setState({ pendingCheckout: { account: 'somelender', alreadySupported: [], ids: [81, 82], at: Date.now() } }))
       // The page reconciles when the lender comes back to its tab.
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       expect(kl.refreshLenderFundraisingLoans).toHaveBeenCalledTimes(1)
@@ -144,6 +144,38 @@ describe("the basket's check of a checkout with Kiva, on the lender's return", (
     }
   })
 
+  it('checks two new matches, preserves old support and a later addition, then rejects a late answer for a new attempt', async () => {
+    const save = { refreshLenderFundraisingLoans: kl.refreshLenderFundraisingLoans, lenderId: kl.lenderId,
+      lenderLoansVerified: kl.lenderLoansVerified, lenderLoans: kl.lenderLoans }
+    const late = held<number[]>()
+    const refresh = vi.fn(async () => [91, 92, 93]).mockImplementationOnce(async () => [91, 92, 93])
+      .mockImplementationOnce(() => late.promise)
+    try {
+      Object.assign(kl, { lenderId: 'sam', lenderLoansVerified: true, lenderLoans: { sam: [93] }, refreshLenderFundraisingLoans: refresh })
+      useUtilsStore.setState({ lenderId: 'sam' })
+      openBasket([91, 92, 93].map(checkedLoan))
+      act(() => {
+        useLoanStore.getState().beginCheckout([91, 92, 93])
+        useLoanStore.getState().addToBasket(94)
+      })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await turn() })
+      expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([93, 94])
+      expect(useLoanStore.getState().pendingCheckout?.ids).toEqual([93])
+      expect(screen.getByText('New in your portfolio').parentElement).toHaveTextContent('Borrower 91')
+      await act(async () => { await useLoanStore.persist.rehydrate() })
+      expect(screen.getByRole('checkbox', { name: /Borrower 93/ })).toBeVisible()
+      expect(screen.queryByRole('checkbox', { name: /94/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Check portfolio again' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Keep in basket' }))
+      act(() => useLoanStore.getState().beginCheckout([94]))
+      await act(async () => { late.resolve([93, 94]); await turn() })
+      expect(useLoanStore.getState().pendingCheckout?.ids).toEqual([94])
+      expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([93, 94])
+    } finally {
+      Object.assign(kl, save)
+    }
+  })
+
   it('a lender still on the basket has the loans Kiva confirms taken out, and is asked about the rest', async () => {
     const kivaLoans = held<number[]>()
     const saveRefresh = kl.refreshLenderFundraisingLoans
@@ -152,7 +184,7 @@ describe("the basket's check of a checkout with Kiva, on the lender's return", (
       useUtilsStore.setState({ lenderId: 'somelender' })
       const loans = [checkedLoan(83), checkedLoan(84)]
       openBasket(loans)
-      act(() => useLoanStore.setState({ pendingCheckout: { ids: [83, 84], at: Date.now() } }))
+      act(() => useLoanStore.setState({ pendingCheckout: { account: 'somelender', alreadySupported: [], ids: [83, 84], at: Date.now() } }))
       // The page reconciles when the lender comes back to its tab.
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       await act(async () => {
@@ -160,7 +192,9 @@ describe("the basket's check of a checkout with Kiva, on the lender's return", (
         await turn()
       })
       expect(useLoanStore.getState().basket.map((item) => item.loan_id)).toEqual([84])
-      expect(showConfirm).toHaveBeenCalledTimes(1)
+      expect(useLoanStore.getState().pendingCheckout?.ids).toEqual([84])
+      expect(screen.getByRole('checkbox', { name: /Borrower 84/ })).toBeVisible()
+      expect(showConfirm).not.toHaveBeenCalled()
     } finally {
       kl.refreshLenderFundraisingLoans = saveRefresh
       vi.mocked(showConfirm).mockClear()
@@ -175,13 +209,18 @@ describe("the basket's check of a checkout with Kiva, on the lender's return", (
     try {
       useUtilsStore.setState({ lenderId: 'somelender' })
       openBasket([checkedLoan(85)])
-      act(() => useLoanStore.setState({ pendingCheckout: { ids: [85], at: Date.now() } }))
+      act(() => useLoanStore.setState({ pendingCheckout: { account: 'somelender', alreadySupported: [], ids: [85], at: Date.now() } }))
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'))
         await turn()
       })
-      expect(showConfirm).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+      expect(useLoanStore.getState().pendingCheckout?.ids).toEqual([85])
       expect(reported).toEqual(["Checking a checkout against the lender's loans at Kiva failed, so the lender was asked: HTTP 503"])
+      kl.refreshLenderFundraisingLoans = vi.fn(async () => [85])
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); await turn() })
+      expect(useLoanStore.getState().pendingCheckout).toBeNull()
+      expect(useLoanStore.getState().basket).toEqual([])
     } finally {
       kl.refreshLenderFundraisingLoans = saveRefresh
       vi.mocked(showConfirm).mockClear()

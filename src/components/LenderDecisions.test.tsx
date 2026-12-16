@@ -82,6 +82,17 @@ it('separates recent posts from older loans that meet the same saved search for 
   expect(screen.getByText('Borrower 2')).toBeInTheDocument()
 })
 
+it('lets a lender choose a final cap or an additional budget even with an existing basket', () => {
+  useLoanStore.getState().addToBasket(1)
+  render(<BulkAddModal onHide={vi.fn()} />)
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } })
+  expect(screen.getByText('Loans to add: 2 · $50')).toBeVisible()
+  fireEvent.click(screen.getByRole('radio', { name: 'Basket total' }))
+  expect(screen.getByText('Loans to add: 1 · $25')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Add a bunch!' }))
+  expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([1, 2])
+})
+
 it('previews and commits exactly the country spread the lender selects', () => {
   render(<BulkAddModal onHide={vi.fn()} />)
   fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } })

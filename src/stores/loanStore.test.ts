@@ -230,6 +230,17 @@ describe('basket — queries', () => {
   })
 })
 
+it('keeps single and batch additions inside $10,000 and never silently accepts half a batch', () => {
+  const many = Array.from({ length: 399 }, (_, i) => ({ loan_id: 1000 + i, amount: 25 }))
+  store().batchAddToBasket(many)
+  store().batchAddToBasket([{ loan_id: 1, amount: 25 }, { loan_id: 2, amount: 25 }])
+  expect(store().basket).toEqual(many)
+  store().addToBasket(1)
+  store().addToBasket(2)
+  expect(store().basket).toHaveLength(400)
+  expect(store().inBasket(2)).toBe(false)
+})
+
 describe('checkout hand-off', () => {
   it('records the ids being checked out, then clears them', () => {
     store().beginCheckout([1, 2])

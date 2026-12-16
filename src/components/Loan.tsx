@@ -16,6 +16,7 @@ import KivaImage from './KivaImage'
 import LoanDescription from './LoanDescription'
 import PartnerDetail from './PartnerDetail'
 import { getKivaLoans } from '../api/kiva'
+import { BASKET_MAX } from '../../server/lendAmount.mjs'
 import { lendAmountFor } from '../lib/kivaCheckout'
 import { humanize } from '../lib/utils'
 import { useI18n } from '../i18n'
@@ -149,6 +150,7 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   const addToBasket = useLoanStore((s) => s.addToBasket)
   const removeFromBasket = useLoanStore((s) => s.removeFromBasket)
   const inBasket = useLoanStore((s) => s.inBasket(loanId))
+  const currentTotal = useLoanStore(s => s.basket.reduce((sum, b) => sum + b.amount, 0))
   const getMatchingCriteria = useCriteriaStore((s) => s.getMatchingCriteria)
   // The saved searches a loan matches follow the searches, the lender and the lender's
   // portfolio figures: a balanced search is listed only once its figures arrive.
@@ -257,6 +259,7 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
   const loanUrl = `https://www.kiva.org/lend/${loan.id}`
   // Read at render: the partner list is already loaded by the time a loan can be shown.
   const partnerName = loan.partner_id ? getKivaLoans()?.getPartner(loan.partner_id)?.name : undefined
+  const exceedsLimit = currentTotal + lendAmountFor(loan.kl_still_needed) > BASKET_MAX
   const lendAmount = currency(lendAmountFor(loan.kl_still_needed), { min: 0, max: 2 })
   const tags = loan.kls_tags ?? []
   const themes = loan.themes ?? []
@@ -310,11 +313,11 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
           // Kiva never sees. Its hint names the amount the loan is added at.
           <button
             className="btn btn-success float_right"
-            disabled={loan.status !== 'fundraising' || detailLoading || detailError}
-            title={t('lend_adds_at_amount', { amount: lendAmount })}
+            disabled={exceedsLimit || loan.status !== 'fundraising' || detailLoading || detailError}
+            title={exceedsLimit ? t('basket_limit_reached') : t('lend_adds_at_amount', { amount: lendAmount })}
             onClick={handleLend}
           >
-            {t('lend')}
+            {t(exceedsLimit ? 'basket_limit_reached' : 'lend')}
           </button>
         )}
 

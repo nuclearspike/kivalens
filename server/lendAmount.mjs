@@ -5,6 +5,19 @@
  * figure the other does not use.
  */
 export const KIVA_LEND_AMOUNT = 25
+export const BASKET_MAX = 10000
+
+/**
+ * The limit is inclusive. Never increase it to reach the next whole loan.
+ * @param {number} current
+ * @param {{maxTotal?: number, addBudget?: number}} limits
+ */
+export function basketRoom(current, { maxTotal, addBudget }) {
+  if ((maxTotal === undefined) === (addBudget === undefined)) return 0
+  const limit = maxTotal === undefined ? addBudget : maxTotal
+  if (!Number.isFinite(current) || current < 0 || typeof limit !== 'number' || !Number.isFinite(limit)) return 0
+  return Math.max(0, Math.min(BASKET_MAX - current, maxTotal === undefined ? limit : limit - current))
+}
 
 /**
  * What one loan is added at: KIVA_LEND_AMOUNT, or what the loan still needs when

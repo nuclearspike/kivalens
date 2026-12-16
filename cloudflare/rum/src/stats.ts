@@ -1,3 +1,4 @@
+import { baseFields, parseLayoutUsage } from '../../../src/lib/layoutFields'
 import { DEPTH_BUCKETS, MONTHLY_METRICS, RAW_DAYS, dayOf, depthSelect, totalsSelect, usageSelect, type MonthlyMetric, type SqlDatabase } from './store'
 
 /**
@@ -20,7 +21,52 @@ export interface Named {
   browsers: number
   n: number
 }
+type Counts = Record<string, number>
+interface CustomCounts {
+  fields: Counts
+  added: Counts
+  hidden: Counts
+}
+interface LayoutStats extends CustomCounts {
+  browsers: number
+  choices: Counts
+  bases: Counts
+  byBase: Record<string, CustomCounts>
+}
+
+function customCounts(): CustomCounts {
+  return { fields: {}, added: {}, hidden: {} }
+}
+
+// One observation per browser in the selected interval. Never return a
+// browser token or its combination of preferences to the dashboard.
+function layoutStats(rows: { layout: string; n: number }[]): LayoutStats {
+  const totals: LayoutStats = { browsers: 0, choices: {}, bases: {}, byBase: {}, ...customCounts() }
+  for (const row of rows) {
+    const layout = parseLayoutUsage(JSON.parse(row.layout))
+    if (!layout) continue
+    const n = Number(row.n)
+    const add = (counts: Counts, key: string) => { counts[key] = (counts[key] ?? 0) + n }
+    totals.browsers += n
+    add(totals.choices, layout.choice)
+    if (layout.choice !== 'custom') continue
+    add(totals.bases, layout.base)
+    const group = totals.byBase[layout.base] ??= customCounts()
+    const start = new Set(baseFields(layout.base))
+    const kept = new Set(layout.fields)
+    for (const counts of [totals, group]) {
+      for (const field of kept) {
+        add(counts.fields, field)
+        if (!start.has(field)) add(counts.added, field)
+      }
+      for (const field of start) if (!kept.has(field)) add(counts.hidden, field)
+    }
+  }
+  return totals
+}
+
 export interface StatsResult {
+  layouts: LayoutStats
   window: StatsQuery
   /** The first day a raw row is kept for: a window cannot start earlier. */
   earliest: string
@@ -69,7 +115,14 @@ export async function stats(db: SqlDatabase, q: StatsQuery, now: number): Promis
   const window = [q.from, q.to, q.host] as const
   const thisMonth = [monthStart(today), today, q.host] as const
 
-  const [totalRows, dailyRows, usageRows, depthRows, dimRows, monthRows, liveMonthRows] = await Promise.all([
+  const [layoutRows, totalRows, dailyRows, usageRows, depthRows, dimRows, monthRows, liveMonthRows] = await Promise.all([
+    db.prepare(`WITH ranked AS (
+      SELECT json_extract(usage, '$.layout') AS layout,
+        ROW_NUMBER() OVER (PARTITION BY browser ORDER BY at DESC, view DESC) AS position
+      FROM views WHERE day BETWEEN ?1 AND ?2 AND (?3 = '*' OR host = ?3)
+        AND browser IS NOT NULL AND json_type(usage, '$.layout') = 'object'
+    ) SELECT layout, COUNT(*) AS n FROM ranked WHERE position = 1 GROUP BY layout`)
+      .bind(...window).all<{ layout: string; n: number }>(),
     db.prepare(`SELECT metric, SUM(n) AS n FROM (${totalsSelect}) GROUP BY metric`).bind(...window).all<{ metric: string; n: number }>(),
     db
       .prepare(
@@ -128,6 +181,7 @@ export async function stats(db: SqlDatabase, q: StatsQuery, now: number): Promis
     earliest,
     totals: totalsFrom(totalRows.results),
     daily: dailyRows.results.map((r) => ({ ...r, day: r.day })),
+    layouts: layoutStats(layoutRows.results),
     criteria: byKind('c'),
     pages: byKind('p'),
     events: byKind('e'),

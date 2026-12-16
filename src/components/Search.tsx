@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useMatchView, useResultSubset } from '../lib/savedMatches'
+import { useMatchView, useResultSubset, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { Container, Col, Row, Alert } from '../ui'
@@ -34,7 +34,7 @@ export function Search() {
   const allMatches = useLoanStore((s) => s.filteredLoans)
   const criteria = useCriteriaStore((s) => s.lastKnown)
   const subset = useResultSubset(criteria)
-  const filteredLoans = useMemo(() => subset ? allMatches.filter(loan => subset.ids.has(loan.id)) : allMatches, [allMatches, subset])
+  const filteredLoans = useMemo(() => visibleLoans(allMatches, subset), [allMatches, subset])
   const downloading = useLoanStore((s) => s.downloading)
   const secondaryStatus = useLoanStore((s) => s.secondaryStatus)
   const backgroundResyncState = useLoanStore((s) => s.backgroundResyncState)

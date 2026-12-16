@@ -206,6 +206,7 @@ describe('what a page load reports', () => {
       useCriteriaHistory.setState({ history: { entries: [{ id: 'cleared', at: NOW, criteria: crit({ age_min: 31 }) }], live: null } })
       useLoanStore.setState({ basket: [{ loan_id: 1, amount: 25 }, { loan_id: 2, amount: 25 }, { loan_id: 3, amount: 25 }] })
       useLoanStore.setState({ pendingCheckout: { ids: [1, 2, 3], at: NOW } })
+      useLoanStore.getState().batchRemoveFromBasket([1, 2])
       const u = readUsage()
       expect(u.searches).toBe(2)
       expect(u.c).toEqual({ 'mode:both': 2, sector: 1, age: 1 })
@@ -213,6 +214,30 @@ describe('what a page load reports', () => {
     } finally {
       stop()
     }
+  })
+
+  it('reports saved layout choices without order, search values, hidden fields or unknown keys', () => {
+    expect(usagePayload(NOW)).not.toHaveProperty('layout')
+    noteRoute('search')
+    expect(usagePayload(NOW)?.layout).toEqual({ choice: 'default' })
+    const custom = { choice: 'custom', base: 'simple', loan: { order: ['secret', 'sector', 'sort'], hidden: ['sector', 'name'] } }
+    localStorage.setItem('kl_criteria_layout_v1', JSON.stringify(custom))
+    const layout = usagePayload(NOW)?.layout
+    expect(layout).toMatchObject({ choice: 'custom', base: 'simple' })
+    expect(layout?.fields).toContain('sort')
+    expect(layout?.fields).toContain('direct')
+    expect(layout?.fields).toContain('region')
+    expect(layout?.fields).not.toContain('partner_default')
+    expect(layout?.fields).not.toContain('partner_country_code')
+    expect(layout?.fields).toEqual([...new Set(layout?.fields)].sort())
+    expect(layout?.fields).not.toContain('sector')
+    expect(JSON.stringify(layout)).not.toMatch(/secret|order|hidden/)
+    localStorage.setItem('kl_criteria_layout_v1', JSON.stringify({ ...custom, choice: 'purpose' }))
+    expect(usagePayload(NOW)?.layout).toEqual({ choice: 'purpose' })
+    vi.stubGlobal('navigator', { ...navigator, globalPrivacyControl: true })
+    expect(usagePayload(NOW)).toBeUndefined()
+    setUsageChoice(false)
+    expect(usagePayload(NOW)).toBeUndefined()
   })
 
   it('carries the usage part only when this browser shares it, with whether a lender ID is set and never the ID', () => {

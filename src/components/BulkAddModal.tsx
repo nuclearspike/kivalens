@@ -46,17 +46,19 @@ export default function BulkAddModal({ onHide, candidates }: { onHide: () => voi
   const currentTotal = basket.reduce((sum, b) => sum + b.amount, 0)
   const space = Math.max(0, BASKET_MAX - currentTotal)
   const [chosen, setChosen] = useState(Math.min(1000, space))
-  const budget = Math.min(chosen, space)
+  const [totalMode, setTotalMode] = useState(false)
+  const ceiling = totalMode ? BASKET_MAX : space
+  const limit = Math.min(chosen, ceiling)
   const [revision, setRevision] = useState(0)
   const kl = getKivaLoans()
   const existing = useMemo(() => basket.map(b => ({
     id: b.loan_id, amount: b.amount, loan: kl?.getById(b.loan_id),
   })).filter(e => e.loan && amountNeeded(e.loan) > 0), [kl, basket, version, revision]) // eslint-disable-line react-hooks/exhaustive-deps
   const plans = useMemo(() => (['sort', 'country', 'partner'] as const).map(kind => {
-    const rows = basketPlan(loans, basket, existing, budget, kind)
+    const rows = basketPlan(loans, basket, existing, limit, kind, totalMode)
     const mix = buildBasketMix([...existing, ...rows], id => kl?.getPartner(id))
     return { kind, rows, mix, ...spreadCounts(mix) }
-  }), [loans, basket, existing, budget, kl])
+  }), [loans, basket, existing, limit, totalMode, kl])
   const { rows, mix, countries, partners } = plans.find(p => p.kind === mode)!
   const warnings = concentrationWarnings(mix, exposure.status === 'ready' ? exposure.exposure : null, limits)
   const total = rows.reduce((sum, r) => sum + r.amount, 0)
@@ -65,7 +67,7 @@ export default function BulkAddModal({ onHide, candidates }: { onHide: () => voi
   const submit = () => {
     // The catalog mutates in place. Never substitute a different set between preview and click.
     const current = useLoanStore.getState()
-    const fresh = basketPlan(loans, current.basket, existing, budget, mode)
+    const fresh = basketPlan(loans, current.basket, existing, limit, mode, totalMode)
     if (changed && !rows.length) return
     if (basket !== current.basket || filteredLoans !== current.filteredLoans || current.catalogVersion !== version ||
         fresh.length !== rows.length || fresh.some((row, i) => row.id !== rows[i].id || row.amount !== rows[i].amount)) {
@@ -82,10 +84,17 @@ export default function BulkAddModal({ onHide, candidates }: { onHide: () => voi
       <Modal.Header closeButton><Modal.Title>{t('bulk_add')}</Modal.Title></Modal.Header>
       <Modal.Body>
         <p>{t(mode === 'sort' ? 'mega_lender_tool_using_current_sort' : 'spread_order', { amount: money(KIVA_LEND_AMOUNT) })}</p>
+        {currentTotal > 0 && <fieldset className="kl-budget-choice">
+          <legend>{t('basket_current', { amount: money(currentTotal) })}</legend>
+          <label><input type="radio" name="budget" checked={!totalMode} onChange={() => setTotalMode(false)} />
+            {t('budget_extra')}</label>
+          <label><input type="radio" name="budget" checked={totalMode} onChange={() => setTotalMode(true)} />
+            {t('budget_total')}</label>
+        </fieldset>}
         <label className="kl-plan-budget">
-          {t('max_lend_dollar_amount', { amount: money(budget) })}
-          <input type="range" className="form-range" min={Math.min(space, KIVA_LEND_AMOUNT)}
-            max={space} step={space % KIVA_LEND_AMOUNT ? 1 : KIVA_LEND_AMOUNT} value={budget} disabled={space <= KIVA_LEND_AMOUNT}
+          {t('max_lend_dollar_amount', { amount: money(limit) })}
+          <input type="range" className="form-range" min={Math.min(ceiling, KIVA_LEND_AMOUNT)}
+            max={ceiling} step={ceiling % KIVA_LEND_AMOUNT ? 1 : KIVA_LEND_AMOUNT} value={limit} disabled={ceiling <= KIVA_LEND_AMOUNT}
             onChange={e => setChosen(Number(e.target.value))} />
         </label>
         <fieldset className="kl-plan-options">
@@ -129,6 +138,9 @@ export default function BulkAddModal({ onHide, candidates }: { onHide: () => voi
         </div>}
       </Modal.Body>
       <Modal.Footer>
+        {currentTotal > 0 && <span aria-live="polite">{t('basket_change_summary', {
+          before: money(currentTotal), added: money(total), after: money(currentTotal + total),
+        })}</span>}
         {changed && <span role="alert">{t('plan_changed')}</span>}
         <strong>{t('plan_total', { count: number(rows.length), amount: money(total) })}</strong>
         <Button variant="primary" disabled={rows.length === 0} onClick={submit}>{t('add_bunch')}</Button>

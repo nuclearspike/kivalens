@@ -1,36 +1,12 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import { reasonOf, reportProblem } from './reportProblem'
+import { isPreset, layoutFields, presets, type CriteriaGroup, type Preset, type LayoutPreference, type LayoutUsage } from './layoutFields'
+export type { CriteriaGroup, LayoutPreference } from './layoutFields'
 
 // The search summary can request an otherwise hidden default, e.g. Sort.
 // Once the link places focus, the normal focus rule takes over.
 export const RequestedCriterion = createContext<string | undefined>(undefined)
 
-export type CriteriaGroup = 'loan' | 'partner' | 'portfolio'
-export interface LayoutPreference {
-  order: string[]
-  hidden: string[]
-}
-// Each list names the fields shown up front, in order. Other fields remain
-// available through More criteria. SearchRows always shows active filters.
-const presets = {
-  simple: {
-    loan: ['country_code', 'sector', 'repaid_in', 'loan_amount', 'sort'],
-    partner: ['direct', 'partners', 'region'],
-    portfolio: ['exclude_portfolio_loans', 'pb_country', 'pb_partner'],
-  },
-  repayment: {
-    loan: ['repaid_in', 'repayment_interval', 'currency_exchange_loss_liability', 'sort', 'still_needed', 'loan_amount', 'country_code'],
-    partner: ['direct', 'partner_risk_rating', 'partner_default', 'partner_arrears', 'loans_at_risk_rate', 'currency_exchange_loss_rate', 'partners'],
-    portfolio: ['exclude_portfolio_loans', 'pb_partner', 'pb_country', 'pb_region'],
-  },
-  purpose: {
-    loan: ['use', 'sector', 'activity', 'themes', 'tags', 'country_code', 'borrower_count', 'percent_female', 'sort'],
-    partner: ['direct', 'social_performance', 'partners', 'region', 'charges_fees_and_interest'],
-    portfolio: ['exclude_portfolio_loans', 'pb_sector', 'pb_activity', 'pb_gender', 'pb_country'],
-  },
-} satisfies Record<string, Record<CriteriaGroup, string[]>>
-
-type Preset = keyof typeof presets
 // A custom layout can start with a preset. Tabs the lender has not edited
 // still use that preset, including any conditionally available fields.
 export type Layout = Partial<Record<CriteriaGroup, LayoutPreference>> & { base?: Preset }
@@ -68,10 +44,6 @@ export function setFieldChecks<T extends { key: string }>(
   return changed ? { ...layout, hidden: [...hidden] } : layout
 }
 
-function isPreset(value: unknown): value is Preset {
-  return typeof value === 'string' && Object.hasOwn(presets, value)
-}
-
 function keys(value: unknown): string[] {
   if (!Array.isArray(value)) throw new Error('Invalid criteria layout')
   return [...new Set(value.filter((key): key is string => typeof key === 'string'))]
@@ -80,29 +52,56 @@ function keys(value: unknown): string[] {
 // Only field names belong here. Search values, URLs, feeds and history are independent.
 function readLayout(): LayoutSettings {
   try {
-    const raw = localStorage.getItem(LAYOUT_KEY)
-    if (!raw) return { choice: 'all' }
-    const saved = JSON.parse(raw)
-    const layout: Layout = {}
-    for (const group of ['loan', 'partner', 'portfolio'] as const) {
-      const tab = saved[group]
-      if (tab) layout[group] = { order: keys(tab.order), hidden: keys(tab.hidden) }
-    }
-    // Older layouts stored just the tabs. Selecting a preset keeps them intact.
-    const custom = Object.keys(layout).length ? layout : undefined
-    if (custom && isPreset(saved.base)) custom.base = saved.base
-    const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : 'all'
-    return { choice, custom }
+    return parseSettings(localStorage.getItem(LAYOUT_KEY))
   } catch (error) {
     reportProblem('Read criteria layout: ' + reasonOf(error))
     return { choice: 'all' }
   }
 }
 
+function parseSettings(raw: string | null): LayoutSettings {
+  if (!raw) return { choice: 'all' }
+  const saved = JSON.parse(raw)
+  const layout: Layout = {}
+  for (const group of ['loan', 'partner', 'portfolio'] as const) {
+    const tab = saved[group]
+    if (tab) layout[group] = { order: keys(tab.order), hidden: keys(tab.hidden) }
+  }
+  // Older layouts stored just the tabs. Selecting a preset keeps them intact.
+  const custom = Object.keys(layout).length ? layout : undefined
+  if (custom && isPreset(saved.base)) custom.base = saved.base
+  const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : 'all'
+  return { choice, custom }
+}
+
+// A saved choice, independent of drafts, expanded rows and filters that
+// appear temporarily because they have values. A missing choice is distinct
+// from a lender who explicitly returned to All criteria.
+export function savedLayoutUsage(): LayoutUsage | undefined {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY)
+    if (raw === null) return { choice: 'default' }
+    const { choice, custom } = parseSettings(raw)
+    if (choice !== 'custom') return { choice }
+    if (!custom) return
+    const fields: string[] = []
+    for (const group of ['loan', 'partner', 'portfolio'] as const) {
+      const tab = layoutFields.filter(f => f.group === group)
+      const { hidden, order } = tabLayout(custom, group, tab)
+      for (const f of tab) {
+        if (!hidden.includes(f.key) && (!f.conditional || order.includes(f.key))) fields.push(f.name)
+      }
+    }
+    return { choice, base: custom.base ?? 'all', fields: fields.sort() }
+  } catch (error) {
+    reportProblem('Read saved layout for usage: ' + reasonOf(error))
+    return undefined
+  }
+}
+
 function saveLayout({ choice, custom }: LayoutSettings): boolean {
   try {
-    if (choice === 'all' && !custom) localStorage.removeItem(LAYOUT_KEY)
-    else localStorage.setItem(LAYOUT_KEY, JSON.stringify({ ...custom, choice }))
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ ...custom, choice }))
     return true
   } catch (error) {
     reportProblem('Save criteria layout: ' + reasonOf(error))

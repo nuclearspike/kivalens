@@ -59,7 +59,7 @@ export interface StageInput {
   lenderId: string
 }
 
-/** How recent a checkout hand-off must be to still be news (the basket page drops older ones too). */
+/** How recent a checkout hand-off must be to still be news (the basket still retains older attempts). */
 export const CHECKOUT_FRESH_MS = 24 * 60 * 60 * 1000
 /** Up to this many results is "a handful": worth suggesting how to widen. Zero has its own help in the list. */
 export const FEW_RESULTS = 5

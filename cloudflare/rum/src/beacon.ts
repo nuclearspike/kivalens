@@ -1,3 +1,4 @@
+import { parseLayoutUsage, type LayoutUsage } from '../../../src/lib/layoutFields'
 import { METRICS, type MetricName } from '../../../src/lib/rum/payload'
 import { scrubAddresses, scrubMessage, scrubStack } from '../../../src/lib/rum/scrub'
 
@@ -24,6 +25,7 @@ export interface ViewRecord {
 }
 
 export interface UsageCounts {
+  layout?: LayoutUsage
   /** Criterion name -> searches that used it. */
   c: Record<string, number>
   /** Route id -> times the lender went to that page. */
@@ -115,6 +117,7 @@ export function parseUsage(v: unknown, today: string): UsageRecord | null {
   const u = v as Record<string, unknown>
   const browser = match(u.id, BROWSER_ID)
   if (!browser) return null
+  const layout = parseLayoutUsage(u.layout)
   const bornRaw = match(u.born, DAY)
   const born = bornRaw && bornRaw >= USAGE_SINCE && bornRaw <= today ? bornRaw : today
   return {
@@ -123,7 +126,7 @@ export function parseUsage(v: unknown, today: string): UsageRecord | null {
     lender: u.lender === 1 ? 1 : 0,
     saved: int(u.saved, 0, 1000) ?? 0,
     searches: int(u.searches, 0, 10_000) ?? 0,
-    counts: { c: counts(u.c, NAME), p: counts(u.p, WORD), e: counts(u.e, NAME) },
+    counts: { c: counts(u.c, NAME), p: counts(u.p, WORD), e: counts(u.e, NAME), ...(layout ? { layout } : {}) },
   }
 }
 

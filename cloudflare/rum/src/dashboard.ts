@@ -99,7 +99,13 @@ main { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 40px
 .tile .label { color: var(--muted); font-size: 12px; }
 .tile .value { font-size: 24px; font-weight: 650; line-height: 1.2; }
 .tile .sub { color: var(--muted); font-size: 12px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.layout-base { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin: .5em 0; }
+.layout-base select { max-width: 100%; }
+.layout-fields { overflow: auto; max-height: 60vh; font-size: 13px; }
+.layout-fields th { position: sticky; top: 0; background: var(--panel); }
+.layout-fields :is(td,th) { padding: 5px 3px; }
+.layout-fields td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
@@ -227,6 +233,53 @@ function rowList(items, denom, opts) {
     box.appendChild(row);
   }
   return box;
+}
+
+function layoutPanel(d) {
+  var a = d.layouts;
+  var p = panel('Search layouts', 'Latest saved choice per browser that shared a Search layout in this period. Older reports do not count.');
+  if (!a || !a.browsers) { p.appendChild(el('p', 'empty', 'No layout reports yet.')); return p; }
+  var names = { 'default': 'No saved choice', all: 'All criteria', simple: 'Simple', repayment: 'Repayment & risk', purpose: 'Loan purpose', custom: 'My layout' };
+  var items = Object.keys(names).map(function (k) {
+    var n = a.choices[k] || 0;
+    return { name: names[k], share: n, count: n };
+  });
+  p.appendChild(rowList(items, a.browsers, { nameHead: 'Layout', shareHead: 'Share', countHead: 'Browsers' }));
+  var custom = a.choices.custom || 0;
+  p.appendChild(el('p', 'note', num(custom) + ' of ' + num(a.browsers) + ' browsers use My layout.'));
+  if (!custom) return p;
+  p.appendChild(el('h3', null, 'Filters in My layout'));
+  p.appendChild(el('p', 'note', 'Shown counts the filters on the saved layout, including preset defaults. Added and hidden compare it with the original preset. These are preferences, not searches.'));
+  var label = el('label', 'layout-base', 'Original preset ');
+  var select = el('select');
+  var opt = el('option', null, 'All presets (' + num(custom) + ')'); opt.value = ''; select.appendChild(opt);
+  Object.keys(names).forEach(function (key) {
+    if (!a.bases[key]) return;
+    var o = el('option', null, names[key] + ' (' + num(a.bases[key]) + ')'); o.value = key; select.appendChild(o);
+  });
+  label.appendChild(select); p.appendChild(label);
+  var list = el('div', 'layout-fields'); list.setAttribute('aria-live', 'polite'); p.appendChild(list);
+  function draw() {
+    var g = select.value ? a.byBase[select.value] : a;
+    var total = select.value ? a.bases[select.value] : custom;
+    var keys = Array.from(new Set(Object.keys(g.fields).concat(Object.keys(g.hidden))));
+    keys.sort(function (x,y) { return (g.fields[y] || 0) - (g.fields[x] || 0) || (g.added[y] || 0) - (g.added[x] || 0) || L.criteria[x].localeCompare(L.criteria[y]); });
+    var table = el('table'), tr = el('tr');
+    ['Filter', 'Shown', 'Added', 'Hidden'].forEach(function (title) { tr.appendChild(el('th', null, title)); });
+    table.appendChild(tr);
+    keys.forEach(function (key) {
+      var row = el('tr');
+      row.appendChild(el('td', null, L.criteria[key] || key));
+      var count = g.fields[key] || 0;
+      row.appendChild(el('td', null, num(count) + ' (' + pct(count, total) + ')'));
+      row.appendChild(el('td', null, num(g.added[key] || 0)));
+      row.appendChild(el('td', null, num(g.hidden[key] || 0)));
+      table.appendChild(row);
+    });
+    list.replaceChildren(table);
+  }
+  select.addEventListener('change', draw); draw();
+  return p;
 }
 
 function criteriaPanel(d) {
@@ -361,7 +414,7 @@ function render(d) {
   var loanPages = find(d.pages, 'loan');
   tiles.appendChild(tile('Loans opened', num(loanPages ? loanPages.n : 0), loanPages ? num(loanPages.browsers) + ' browsers' : ''));
   tiles.appendChild(tile('Added to basket', num(ev('basket_add')), 'loans'));
-  tiles.appendChild(tile('Sent to Kiva', num(ev('checkout_loans')), num(ev('checkout')) + ' checkouts'));
+  tiles.appendChild(tile('Loans at checkout', num(ev('checkout_loans')), num(ev('checkout')) + ' checkout attempts'));
   r.appendChild(tiles);
   r.appendChild(chartPanel(d));
   r.appendChild(monthsPanel(d));
@@ -370,6 +423,7 @@ function render(d) {
   var grid = el('div', 'grid');
   var col1 = el('div', 'stack'), col2 = el('div', 'stack'), col3 = el('div', 'stack');
   col1.appendChild(criteriaPanel(d));
+  col2.appendChild(layoutPanel(d));
   col2.appendChild(depthPanel(d));
   col2.appendChild(namedPanel('Pages', 'Share of browsers that went to each page, and how many times.', d.pages, function (k) { return L.pages[k] || k; }, T.browsers, { nameHead: 'Page' }));
   col2.appendChild(namedPanel('Actions', 'Built-in saved searches are named; a lender\\u2019s own are counted together.', d.events, function (k) {

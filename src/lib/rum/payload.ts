@@ -35,6 +35,8 @@ export type Metrics = Partial<Record<MetricName, number>>
  * Counts and names from KivaLens's own vocabulary; see src/lib/rum/usage.ts.
  */
 export interface UsagePayload {
+  /** Saved Search layout only, when a Search page was visited. */
+  layout?: import('../layoutFields').LayoutUsage
   /** This browser's random number (128 bits), replaced after 13 months. */
   id: string
   /** The day that number was made: a browser is new on that day and returning after. */

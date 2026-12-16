@@ -35,6 +35,7 @@ export const CRITERIA: Record<string, string> = {
   limit_to: 'Limit results',
   limit_results: 'Results cap (imported search)',
   // Partner tab
+  direct: 'MFI / Direct',
   partners: 'Field partner',
   region: 'Region',
   social_performance: 'Social performance',
@@ -98,8 +99,8 @@ export const PAGES: Record<string, string> = {
 
 export const EVENTS: Record<string, string> = {
   basket_add: 'Loans added to the basket',
-  checkout: 'Checkouts at Kiva',
-  checkout_loans: 'Loans sent to Kiva',
+  checkout: 'Checkout attempts',
+  checkout_loans: 'Loans in checkout attempts',
   saved_load: 'Own saved search loaded',
   history_restore: 'Went back through History',
   rss_copy: 'RSS feed link copied',

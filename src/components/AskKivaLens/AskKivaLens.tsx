@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ROUTES } from '../../../server/routeMap.mjs'
+import { ROUTES, matchRoute } from '../../../server/routeMap.mjs'
 import { describePage } from './describePage'
 import { useUtilsStore } from '../../stores/utilsStore'
 import { balancesWhenLoaded, useCriteriaStore } from '../../stores/criteriaStore'
@@ -8,6 +8,10 @@ import { useLoanStore } from '../../stores/loanStore'
 import type { Criteria } from '../../types'
 import ReactMarkdown from 'react-markdown'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
+import { sameSearch } from '../../lib/arrival'
+import { currentSubset, visibleLoans } from '../../lib/savedMatches'
+import { basketPlan, BASKET_MAX } from '../../lib/basketPlan'
+import { reportProblem } from '../../lib/reportProblem'
 import { lsj } from '../../lib/localStorage'
 import { streamChat, type ChatEvent, type ChatMessage, type ChartSpec } from '../../api/aiChat'
 import { WELCOME_PROMPT, WELCOME_REPLY } from '../../lib/askKivaLensWelcome'
@@ -115,7 +119,7 @@ function ChartBubble({ spec }: { spec: ChartSpec }) {
 }
 
 export default function AskKivaLens() {
-  const { t, locale } = useI18n()
+  const { t, locale, currency } = useI18n()
   const open = useUtilsStore((s) => s.askKlOpen)
   const askKlSeed = useUtilsStore((s) => s.askKlSeed)
   const disabled = useUtilsStore((s) => s.aiWidgetDisabled)
@@ -285,7 +289,23 @@ export default function AskKivaLens() {
       const loanState = useLoanStore.getState()
       const selectedLoanId = loanState.selectedId ?? null
 
+      const group = currentSubset()
+      const visible = visibleLoans(loanState.filteredLoans, group)
+      const onSearch = matchRoute(window.location.pathname)?.id === 'search'
+      let appliedBulk = false
+      let expectedBasket = loanState.basket
+      let expectedGroup = group
+      let expectedCriteria = criteria
+      const stalePlan = (reason: string) => {
+        reportProblem('Apply assistant basket plan: ' + reason)
+        ac.abort()
+        streamRef.current = t('basket_plan_stale')
+        commitStreaming()
+        setLoading(false)
+        abortRef.current = null
+      }
       const onEvent = (e: ChatEvent) => {
+        if (ac.signal.aborted) return
         switch (e.type) {
           case 'token':
             streamRef.current += e.text
@@ -293,6 +313,8 @@ export default function AskKivaLens() {
             break
           case 'apply_criteria':
             useCriteriaStore.getState().setCriteria(e.criteria as Criteria)
+            expectedGroup = currentSubset()
+            expectedCriteria = useCriteriaStore.getState().lastKnown
             break
           case 'save_search':
             useCriteriaStore.getState().saveSearch(e.name)
@@ -307,13 +329,38 @@ export default function AskKivaLens() {
             window.open(e.url, '_blank', 'noopener,noreferrer')
             break
           case 'add_to_basket':
-            useLoanStore.getState().addToBasket(e.loanId)
+          case 'bulk_add': {
+            if (e.type === 'bulk_add' && appliedBulk) return
+            const current = useLoanStore.getState()
+            const subset = currentSubset()
+            if (expectedBasket !== current.basket) return stalePlan('basket changed')
+            if (expectedGroup !== subset) return stalePlan('result group changed')
+            if (!sameSearch(useCriteriaStore.getState().lastKnown, expectedCriteria)) return stalePlan('criteria changed')
+            if ((useUtilsStore.getState().lenderId || null) !== lenderId) return stalePlan('account changed')
+            const results = visibleLoans(current.filteredLoans, subset)
+            if (e.type === 'bulk_add') {
+              // Verify every row again against the current preview before one atomic add.
+              const amount = e.items.reduce((sum, item) => sum + item.amount, 0)
+              const plan = basketPlan(results, current.basket, [], amount, 'sort')
+              if (!plan.length || plan.length !== e.items.length) return stalePlan('loan availability changed')
+              if (plan.some((row, index) => row.id !== e.items[index].loanId)) return stalePlan('results changed')
+              if (plan.some((row, index) => row.amount !== e.items[index].amount)) return stalePlan('amount changed')
+              current.batchAddToBasket(plan.map(row => ({ loan_id: row.id, amount: row.amount })))
+            } else {
+              if ((subset && !results.some(l => l.id === e.loanId)) || current.getLoan(e.loanId)?.status !== 'fundraising' ||
+                  current.basket.reduce((sum, item) => sum + item.amount, 0) >= BASKET_MAX) return stalePlan('loan unavailable or basket full')
+              current.addToBasket(e.loanId)
+            }
+            expectedBasket = useLoanStore.getState().basket
+            if (expectedBasket === current.basket) return stalePlan('basket did not change')
+            if (e.type === 'bulk_add') appliedBulk = true
+            const before = current.basket.reduce((sum, item) => sum + item.amount, 0)
+            const after = expectedBasket.reduce((sum, item) => sum + item.amount, 0)
+            const money = (n: number) => currency(n, { min: 0, max: 2 })
+            const content = t('basket_change_summary', { before: money(before), added: money(after - before), after: money(after) })
+            setMessages(m => [...m, { role: 'assistant', content }])
             break
-          case 'bulk_add':
-            useLoanStore
-              .getState()
-              .batchAddToBasket((e.items || []).map((it) => ({ loan_id: it.loanId, amount: it.amount })))
-            break
+          }
           case 'toggle_notify':
             useCriteriaStore.getState().toggleNotifyOnNew(e.name)
             break
@@ -332,9 +379,11 @@ export default function AskKivaLens() {
             break
           case 'remove_from_basket':
             useLoanStore.getState().removeFromBasket(e.loanId)
+            expectedBasket = useLoanStore.getState().basket
             break
           case 'clear_basket':
             useLoanStore.getState().clearBasket()
+            expectedBasket = useLoanStore.getState().basket
             break
           case 'open_feedback':
             // A problem reported in chat goes where every report goes (src/lib/chatReport.ts).
@@ -367,6 +416,8 @@ export default function AskKivaLens() {
             break
           case 'reset_criteria':
             useCriteriaStore.getState().startFresh()
+            expectedGroup = currentSubset()
+            expectedCriteria = useCriteriaStore.getState().lastKnown
             break
           case 'chart':
             commitStreaming()
@@ -394,7 +445,10 @@ export default function AskKivaLens() {
           locale,
           lenderId,
           criteria,
-          shownCount: loanState.filteredLoans.length,
+          shownCount: visible.length,
+          // Public catalog IDs stay between the browser and our tools. Even an
+          // empty selection must not widen back to the unfiltered server catalog.
+          ...(group || (onSearch && !loanState.downloading) ? { visibleLoanIds: visible.map(l => l.id) } : {}),
           totalCount: loanState.loanCount,
           selectedLoanId,
           page: describePage(),
@@ -409,7 +463,7 @@ export default function AskKivaLens() {
         { onEvent, signal: ac.signal },
       )
     },
-    [loading, messages, flushStreaming, commitStreaming, clientId, t, locale, navigate],
+    [loading, messages, flushStreaming, commitStreaming, clientId, t, locale, navigate, currency],
   )
 
   // Auto-send a seed prompt (the no-results "Ask KivaLens for a suggestion"

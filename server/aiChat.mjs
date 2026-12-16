@@ -51,7 +51,7 @@ import { StoreUnavailable, storeUnavailable, translations as translationStore } 
 import { closedAtKiva, forgetLoans, sharedTranslation, storedTranslation, TranslationFailed, TranslationRefused } from './translations.mjs'
 import { resolveLoanDetails } from './loanLifecycle.mjs'
 import { eventStream, json, readBody, text } from './http.mjs'
-import { KIVA_LEND_AMOUNT, lendAmountFor } from './lendAmount.mjs'
+import { KIVA_LEND_AMOUNT, lendAmountFor, basketRoom, BASKET_MAX } from './lendAmount.mjs'
 import { knownClosed, withoutKnownClosed } from './loanLifecycle.mjs'
 import crypto from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -489,6 +489,19 @@ function searchInForce(sctx) {
   return withoutBalancerLists(writableSearch(sctx.state, c))
 }
 
+// The browser alone knows which saved matches were new on this visit. Keep its
+// order, intersect with the catalog and treat an empty group as empty.
+function visibleResults(sctx, criteria) {
+  const matches = filterLoans(criteria, loanCtx(sctx.state))
+  if (sctx.visibleLoanIds === undefined) return matches
+  const byId = new Map(matches.map(l => [l.id, l]))
+  return sctx.visibleLoanIds.map(id => byId.get(id)).filter(Boolean)
+}
+
+function basketTotal(sctx) {
+  return (sctx.basket || []).reduce((s, b) => s + Number(b.amount), 0)
+}
+
 /**
  * The lender's search as a tool builds on it and sends it back to the page: as the browser
  * sent it, or, when a value in it is nested too deeply to write as JSON, as the filter reads it
@@ -826,7 +839,7 @@ async function execTool(name, args, sctx, sse) {
       const criteria = applyModelPartnerIntent(validateCriteria(aDelta ? mergeCriteria(aBase, aDelta) : aBase, vocab, { lender: true }), aDelta, aBase)
       const partnerNotMade = holdPartnerCriteriaInDirectOnly(criteria, validateCriteria(aBase, vocab, { lender: true }))
       if (aplusPending(state, criteria)) return { ready: false, note: APLUS_PENDING }
-      const matched = filterLoans(criteria, loanCtx(state))
+      const matched = visibleResults(sctx, criteria)
       const facets = {}
       const want = Array.isArray(args.facets) && args.facets.length ? args.facets : ['sector', 'country_code']
       const sel = {
@@ -946,10 +959,14 @@ async function execTool(name, args, sctx, sse) {
         loan = matches[0]
       }
       if (!loan) return { error: 'not_found', note: 'Give a loanId (e.g. the selected loan) or a borrower name.' }
+      if (sctx.visibleLoanIds && !sctx.visibleLoanIds.includes(loan.id)) return { error: 'outside_visible_group' }
       const closed = knownClosed(state, loan.id)
       if (closed) return { error: 'not_fundraising', loanId: loan.id, name: loan.name, status: closed.status, note: `The add did NOT run. ${closedNote(closed)}` }
-      sse({ type: 'add_to_basket', loanId: loan.id })
       const amount = lendAmountFor(loan.kl_still_needed)
+      if (sctx.basket?.some(b => Number(b.loanId) === loan.id)) return { error: 'already_in_basket' }
+      if (amount > basketRoom(basketTotal(sctx), { maxTotal: BASKET_MAX })) return { error: 'basket_limit' }
+      sctx.basket = [...(sctx.basket || []), { loanId: loan.id, amount }]
+      sse({ type: 'add_to_basket', loanId: loan.id })
       return { ok: true, loanId: loan.id, name: loan.name, amount, note: lendAmountNote(amount) }
     }
     case 'get_basket': {
@@ -968,10 +985,12 @@ async function execTool(name, args, sctx, sse) {
     case 'remove_from_basket': {
       const id = resolveBasketLoan(sctx, state, args)
       if (id == null) return { error: 'not_in_basket', note: 'No basket loan matches.' }
+      sctx.basket = sctx.basket.filter(b => Number(b.loanId) !== id)
       sse({ type: 'remove_from_basket', loanId: id })
       return { ok: true, loanId: id }
     }
     case 'clear_basket': {
+      sctx.basket = []
       sse({ type: 'clear_basket' })
       return { ok: true, note: 'Cleared the basket.' }
     }
@@ -983,6 +1002,7 @@ async function execTool(name, args, sctx, sse) {
       const nm = String(args.name || '')
       const avail = sctx.savedSearches || []
       if (!avail.includes(nm)) return { error: 'not_found', note: 'No saved search by that name.', available: avail }
+      sctx.visibleLoanIds = [] // The server does not have this saved search. Wait for the page.
       sse({ type: 'load_search', name: nm })
       if (!lenderId && (sctx.savedSearchesNeedingLenderId || []).includes(nm)) {
         return { ok: true, name: nm, note: `This saved search balances by the lender's portfolio.${lenderIdNeededNote(['portfolio'])}` }
@@ -996,6 +1016,7 @@ async function execTool(name, args, sctx, sse) {
     }
     case 'reset_criteria': {
       // The page resets to freshCriteria; a later call in this reply starts from the same search.
+      sctx.visibleLoanIds = undefined
       sctx.criteria = freshCriteria()
       sse({ type: 'reset_criteria' })
       return { ok: true, note: 'Cleared all filters back to the default.' }
@@ -1117,8 +1138,9 @@ async function execTool(name, args, sctx, sse) {
       // A+ bound is still counted (with no count before it to compare).
       const ready = await awaitReady(sctx)
       const filterable = ready && !aplusPending(state, criteria)
-      const beforeCount = ready && !aplusPending(state, base) ? filterLoans(base, loanCtx(state)).length : null
+      const beforeCount = ready && !aplusPending(state, base) ? visibleResults(sctx, base).length : null
 
+      sctx.visibleLoanIds = undefined
       sctx.criteria = criteria
       sse({ type: 'apply_criteria', criteria })
       // Which filters stopped applying is worked out here, not left to the model: a loosened
@@ -1248,9 +1270,9 @@ async function execTool(name, args, sctx, sse) {
       const partnerNotMade = holdPartnerCriteriaInDirectOnly(crit, validateCriteria(base, vocab, { lender: true }))
       if (isText(args.sort) && args.sort) crit.loan = { ...crit.loan, sort: args.sort }
       if (aplusPending(state, crit)) return { ready: false, note: APLUS_PENDING }
-      const matched = filterLoans(crit, loanCtx(state))
+      const matched = visibleResults(sctx, crit)
       const limit = Math.min(Math.max(Number(args.limit) || 8, 1), 20)
-      const diagnosis = matched.length === 0 ? emptyResultDiagnosis(crit, loanCtx(state)) : { fields: {}, note: '' }
+      const diagnosis = matched.length === 0 && sctx.visibleLoanIds === undefined ? emptyResultDiagnosis(crit, loanCtx(state)) : { fields: {}, note: '' }
       const partnerNotes = partnerFilterNotes(crit, partnerNotMade)
       return {
         count: matched.length,
@@ -1266,23 +1288,29 @@ async function execTool(name, args, sctx, sse) {
       if (!(await awaitReady(sctx))) return { ready: false, note: 'The add did NOT run: loan data is still loading for the assistant. Tell the user the search on the left is live and to say the word again in a moment to add those loans; do NOT tell them nothing matches and do NOT imply the search is broken.' }
       const crit = validateCriteria(searchInForce(sctx), vocab, { lender: true })
       if (aplusPending(state, crit)) return { ready: false, note: 'The add did NOT run: the A+ Team research scores this search filters on are still loading for the assistant. Tell the user the search on the left is live and to say the word again in a moment to add those loans; do NOT tell them nothing matches.' }
-      const matched = filterLoans(crit, loanCtx(state))
-      const HARD_CAP = 10000
-      const maxTotal = Math.min(Math.max(Number(args.maxTotal) || 250, KIVA_LEND_AMOUNT), HARD_CAP)
+      if (sctx.bulkQueued) return { added: 0, note: 'A bulk add was already queued this turn. Review the basket before another.' }
+      const matched = visibleResults(sctx, crit)
+      const current = basketTotal(sctx)
+      const limits = args.maxTotal === undefined && args.addBudget === undefined ? { maxTotal: 250 } : args
+      let room = basketRoom(current, limits)
       const existing = new Set((sctx.basket || []).map((b) => Number(b.loanId)))
-      let total = (sctx.basket || []).reduce((s, b) => s + (Number(b.amount) || 0), 0)
+      let total = current
       const items = []
       for (const l of matched) {
         if (existing.has(l.id)) continue
         // A loan goes in at what any loan is added at, whole or not at all.
         const amount = lendAmountFor(l.kl_still_needed)
-        if (total + amount > maxTotal) break
+        if (amount > room) break
+        room -= amount
+        existing.add(l.id)
         items.push({ loanId: l.id, amount })
         total += amount
       }
       if (!items.length) return { added: 0, note: matched.length ? 'Nothing added — the $ cap was reached or those loans are already in the basket.' : 'No loans match the current filter.' }
+      sctx.bulkQueued = true
+      sctx.basket = [...(sctx.basket || []), ...items]
       sse({ type: 'bulk_add', items })
-      return { added: items.length, totalUsd: total, matched: matched.length, note: `Queued ${items.length} loans into the basket (~$${total}). Nothing is funded until the user reviews the basket and checks out on Kiva.` }
+      return { added: items.length, addedUsd: total - current, totalUsd: total, matched: matched.length, note: `Queued ${items.length} loans ($${total - current} added, $${total} in the basket). Nothing is funded until the user reviews the basket and checks out on Kiva.` }
     }
     case 'search_partners': {
       // The warm-cache expand restores partners too, so waiting here lets this
@@ -1649,8 +1677,11 @@ const TOOL_DEFS = [
     function: {
       name: 'bulk_add_to_basket',
       description:
-        'Add MANY loans from the current filter into the basket at once (the KivaLens power move). Fills up to maxTotal USD at ' + LEND_USD + ' a loan (less for a loan that needs less), the one amount KivaLens adds a loan at ($10k hard cap), skipping loans already in the basket. Nothing is funded — the user still reviews the basket and checks out on Kiva. Confirm the rough $ total with the user before calling.',
-      parameters: { type: 'object', properties: { maxTotal: { type: 'number', description: 'Total USD to add (default 250).' } } },
+        'Add whole loans from the visible results in order at ' + LEND_USD + ' each (less if less is needed). Skip loans already in the basket. Confirm the amount and use ONE limit. The $10,000 basket limit always applies. The user reviews the basket and checks out on Kiva.',
+      parameters: { type: 'object', properties: {
+        maxTotal: { type: 'number', description: 'Final basket limit in USD, including the existing basket (default 250).' },
+        addBudget: { type: 'number', description: 'Additional USD to add on top of the existing basket.' },
+      } },
     },
   },
   {
@@ -1865,7 +1896,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     'MORE TOOLS: list_saved_searches / load_search / delete_search manage saved searches; reset_criteria clears all filters; generate_rss_feed returns a shareable feed URL for alerts; render_chart draws a bar/pie chart inline — use it whenever a visual helps (portfolio breakdowns, facet counts, comparisons). render_chart shows the chart to the user AUTOMATICALLY; after calling it just add a one-line caption.',
     'APPLICATION STORAGE: save_application_storage and retrieve_application_storage give you a small browser-local memory under the fixed AskKivaLens: prefix. Use it for durable preferences, lending goals, and short continuity notes when the user asks you to remember something or it will clearly improve a later visit. Retrieve before claiming what you remember. Never store secrets, lender IDs, payment data, entire transcripts, or borrower descriptions. Storage stays on this browser and is not an account or cloud sync.',
     'START OVER: reset_chat clears the CONVERSATION (call it for "start over" / "reset the chat" / "clear this"). reset_criteria clears the search FILTERS. If it is ambiguous, ask which they mean in one line.',
-    'RESULTS & PARTNERS: list_results lets YOU read the matching loans (to pick ONE to recommend, or answer a question) — they are already on screen, so do NOT print them as a list; recommend at most one by name, then add_to_basket by id if they want it. bulk_add_to_basket loads MANY at once from the current filter — confirm the rough $ total with the user first; nothing is funded until they check out on Kiva. search_partners / compare_partners inspect field-partner risk (pair with render_chart). toggle_notify_on_new turns new-loan alerts on/off for a saved search.',
+    'RESULTS & PARTNERS: list_results lets YOU read the matching loans (to pick ONE to recommend, or answer a question) — they are already on screen, so do NOT print them as a list; recommend at most one by name, then add_to_basket by id if they want it. bulk_add_to_basket adds from the visible group. Use addBudget for “add $50” and maxTotal for “bring the basket to $50”. If unclear, ask. Confirm the limit first. Never repeat the action or bypass a limit with another tool; nothing is funded until they check out on Kiva. search_partners / compare_partners inspect field-partner risk (pair with render_chart). toggle_notify_on_new turns new-loan alerts on/off for a saved search.',
     'RECOMMENDING A LOAN: do NOT repeat data already on screen. But if a loan has an UNUSUAL risk factor — a high-risk / low-rated / delinquent field partner, currency-exchange-loss liability, an unusually long term, or it is a Direct loan (no partner backing) — flag it in one short phrase and offer to explain. Otherwise keep it brief.',
     'OUTPUT RULES: plain text + simple markdown (bold, lists) only. NEVER output an image, base64 data, a "data:" URI, or "![" image markdown under ANY circumstance — not even after render_chart. Charts appear ONLY via render_chart; after calling it, write at most a one-line caption. (The server cuts off any image/base64 output mid-stream.)',
     'CONTEXT AWARENESS: CONTEXT below tells you which page the user is on and, when they have a loan open, its full SELECTED LOAN summary (incl. field-partner stats). When a SELECTED LOAN is present, treat ANY question that could be about the loan/borrower/partner on screen as being about THAT loan — including implicit references like "this", "it", "the repayment term", "is this normal?", "why so short?", "the partner". Answer with the selected loan\'s ACTUAL data; NEVER reply generically ("loans can vary…") or ask them to "share the loan details" / "which loan" — they are looking at it right now. Call get_selected_loan (no id needed) for the full details of the loan they are currently viewing, or get_loan_details(loanId) for any loan by id.',
@@ -2026,6 +2057,9 @@ async function runChat(state, payload, stream, signal) {
     state,
     lenderId,
     criteria,
+    visibleLoanIds: payload.visibleLoanIds === undefined ? undefined :
+      Array.isArray(payload.visibleLoanIds) && payload.visibleLoanIds.every(id => Number.isSafeInteger(id) && id > 0)
+        ? [...new Set(payload.visibleLoanIds)] : [],
     selectedLoanId: payload.selectedLoanId ?? null,
     basket: Array.isArray(payload.basket) ? payload.basket : [],
     savedSearches: Array.isArray(payload.savedSearches) ? payload.savedSearches : [],

@@ -91,6 +91,13 @@ describe('the address that hands a basket to Kiva', () => {
     expect(kivaHandoff([1, 2, 3, 4, 5, 6].map((id) => loan(id, 50)))?.needsSignIn).toBe(false)
   })
 
+  it('also limits a legacy or repriced basket to $10,000 per bundle at Kiva', () => {
+    const old = Array.from({ length: 430 }, (_, i) => loan(3_000_000 + i, 10))
+    const handoff = kivaHandoff(old)!
+    expect(handoff.loans).toHaveLength(400)
+    expect(handoff.left).toBe(30)
+  })
+
   it('carries a large basket in one address', () => {
     const ids = Array.from({ length: 300 }, (_, i) => 3_000_000 + i)
     const handoff = kivaHandoff(ids.map((id) => loan(id)))
@@ -104,14 +111,14 @@ describe('the address that hands a basket to Kiva', () => {
   })
 
   it('carries the first loans that fit when the address would be too long for Kiva, and says how many are left', () => {
-    const ids = Array.from({ length: 900 }, (_, i) => 3_000_000 + i)
+    const ids = Array.from({ length: 900 }, (_, i) => 300_000_000_000_000 + i)
     const handoff = kivaHandoff(ids.map((id) => loan(id)))!
     expect(handoff.url.length).toBeLessThanOrEqual(KIVA_ADDRESS_MAX)
     // One loan more would not have fitted.
     const more = `https://www.kiva.org/ui-login?doneUrl=${encodeURIComponent(`/add-loan-bundle?loanIds=${ids.slice(0, handoff.loans.length + 1).join(',')}&app_id=org.kiva.kivalens`)}`
     expect(more.length).toBeGreaterThan(KIVA_ADDRESS_MAX)
     expect(handoff.loans.map((l) => l.id)).toEqual(ids.slice(0, handoff.loans.length))
-    expect(handoff.loans.length).toBeGreaterThan(500)
+    expect(handoff.loans.length).toBeLessThan(400)
     expect(handoff.left).toBe(900 - handoff.loans.length)
     const path = new URL(after(handoff.url), 'https://www.kiva.org')
     expect(path.searchParams.get('loanIds')?.split(',').map(Number)).toEqual(ids.slice(0, handoff.loans.length))

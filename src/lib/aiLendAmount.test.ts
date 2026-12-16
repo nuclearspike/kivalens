@@ -101,6 +101,41 @@ describe('the assistant and the amount a loan goes at', () => {
     expect(events[0].items).toEqual([{ loanId: 1, amount: 25 }, { loanId: 2, amount: 25 }, { loanId: 3, amount: 10 }])
   })
 
+  it('offers both limits, queues an additional group once per request and respects the hard cap', async () => {
+    expect(Object.keys(named('bulk_add_to_basket')!.parameters.properties!)).toEqual(['maxTotal', 'addBudget'])
+    const ctx = { state, visibleLoanIds: [2, 1, 3], basket: [], criteria: { loan: {}, partner: { direct: 'both' }, portfolio: {} } }
+    const events: Event[] = []
+    for (let replay = 0; replay < 2; replay++) {
+      await execTool('bulk_add_to_basket', { addBudget: 25 }, ctx, (event: Event) => events.push(event))
+    }
+    expect(events).toEqual([{ type: 'bulk_add', items: [{ loanId: 2, amount: 25 }] }])
+    const existing = [{ loanId: 100, amount: 9990 }]
+    expect((await tool('add_to_basket', { loanId: 1 }, existing)).events).toEqual([])
+    expect((await tool('bulk_add_to_basket', { addBudget: 500 }, existing)).events).toEqual([])
+    expect((await tool('add_to_basket', { loanId: 3 }, existing)).result.ok).toBe(true)
+  })
+
+  it('honors a visible group in displayed order, including an empty group', async () => {
+    for (const visibleLoanIds of [[3, 1], []]) {
+      const ctx = { state, visibleLoanIds, basket: [], criteria: { loan: {}, partner: { direct: 'both' }, portfolio: {} } }
+      const list = await execTool('list_results', {}, ctx, () => {})
+      expect(list.loans.map((l: { id: number }) => l.id)).toEqual(visibleLoanIds)
+      const plan: number[] = []
+      await execTool('bulk_add_to_basket', { maxTotal: 75 }, ctx, (e: Event) => plan.push(...(e.items ?? []).map(i => i.loanId)))
+      expect(plan).toEqual(visibleLoanIds)
+    }
+  })
+
+  it('distinguishes an extra amount from the final total, and never rounds a limit up', async () => {
+    const inBasket = [{ loanId: 3, amount: 10 }]
+    const cap = await tool('bulk_add_to_basket', { maxTotal: 50 }, inBasket)
+    const extra = await tool('bulk_add_to_basket', { addBudget: 50 }, inBasket)
+    expect([cap.result.totalUsd, extra.result.totalUsd]).toEqual([35, 60])
+    for (const args of [{ maxTotal: 20 }, { addBudget: 0 }, { maxTotal: -1 }, { addBudget: 5 }, { maxTotal: 100, addBudget: 50 }]) {
+      expect((await tool('bulk_add_to_basket', args)).events).toHaveLength(0)
+    }
+  })
+
   it('stops a bulk add at the total asked for, counting $25 a loan', async () => {
     const { result } = await tool('bulk_add_to_basket', { maxTotal: 50 })
     expect(result.added).toBe(2)

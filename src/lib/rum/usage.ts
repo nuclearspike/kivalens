@@ -6,6 +6,7 @@ import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/crite
 import { useLoanStore } from '../../stores/loanStore'
 import { useUtilsStore } from '../../stores/utilsStore'
 import type { Criteria } from '../../types'
+import { savedLayoutUsage } from '../criteriaLayout'
 import { criteriaKey } from '../criteriaHistory'
 import { SORT_OPTIONS } from '../criteriaOptions'
 import { freshCriteria } from '../freshCriteria'
@@ -159,7 +160,7 @@ export function startUsageTracking(): () => void {
           inBasket = ids
           if (added) noteEvent('basket_add', added)
         }
-        if (state.pendingCheckout && state.pendingCheckout !== previous.pendingCheckout) {
+        if (state.pendingCheckout && !previous.pendingCheckout) {
           noteEvent('checkout')
           noteEvent('checkout_loans', state.pendingCheckout.ids.length)
         }
@@ -182,6 +183,8 @@ export function usagePayload(now: number = Date.now()): UsagePayload | undefined
     if (!usageAllowed()) return undefined
     const identity = usageIdentity(now)
     if (!identity) return undefined
+    const usage = readUsage()
+    const layout = usage.p.search || usage.p.loan ? savedLayoutUsage() : undefined
     const saved = Object.keys(useCriteriaStore.getState().savedSearches ?? {}).filter((n) => !DEFAULT_SAVED_SEARCH_NAMES.has(n)).length
     return {
       id: identity.id,
@@ -189,7 +192,8 @@ export function usagePayload(now: number = Date.now()): UsagePayload | undefined
       // Whether a lender ID is set, never the ID.
       lender: useUtilsStore.getState().lenderId ? 1 : 0,
       saved: Math.min(saved, 1000),
-      ...readUsage(),
+      ...usage,
+      ...(layout ? { layout } : {}),
     }
   } catch {
     return undefined

@@ -325,7 +325,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
           <p>
             {t(one(sent) ? 'home_checkout_body_one' : 'home_checkout_body', { count: number(sent), amount: currency(amount), when: relativeTime(pendingCheckout.at, now) })}
           </p>
-          <p className="kl-home-note">{t(lenderId ? 'home_checkout_verify_lender' : 'home_checkout_verify_ask')}</p>
+          <p className="kl-home-note">{t(lenderId && pendingCheckout.account === lenderId ? 'home_checkout_verify_lender' : 'home_checkout_verify_ask')}</p>
           <div className="kl-home-actions">
             <Button size="sm" variant="primary" onClick={() => { act(stage); navigate('/basket') }}>
               {t('home_checkout_action')}

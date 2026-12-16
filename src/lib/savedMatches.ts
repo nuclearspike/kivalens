@@ -133,11 +133,24 @@ export function showMatches(name: string, group?: MatchGroup, ids?: number[]) {
     name, group, ids: new Set(ids), criteria: useCriteriaStore.getState().lastKnown, lender: useUtilsStore.getState().lenderId,
   } : null })
 }
+function activeSubset(subset: Subset | null, criteria: Criteria, lender: string, name: string | null | undefined) {
+  return subset && subset.lender === lender && name === subset.name && sameSearch(subset.criteria, criteria) ? subset : null
+}
+
+export function currentSubset() {
+  const { lastKnown, lastSwitch } = useCriteriaStore.getState()
+  return activeSubset(useMatchView.getState().subset, lastKnown, useUtilsStore.getState().lenderId, lastSwitch)
+}
+
+export function visibleLoans(loans: KivaLoan[], subset: Subset | null) {
+  return subset ? loans.filter(loan => subset.ids.has(loan.id)) : loans
+}
+
 export function useResultSubset(criteria: Criteria) {
   const subset = useMatchView(s => s.subset)
   const lender = useUtilsStore(s => s.lenderId)
   const name = useCriteriaStore(s => s.lastSwitch)
-  const active = subset && subset.lender === lender && name === subset.name && sameSearch(subset.criteria, criteria)
+  const active = activeSubset(subset, criteria, lender, name)
   useEffect(() => {
     if (subset && !active && useMatchView.getState().subset === subset) useMatchView.setState({ subset: null })
   }, [subset, active])
