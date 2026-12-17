@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecciona criterios de búsqueda por tema o por columna. Puedes combinar varios temas.',
   'news_criteria_keys': 'Para mover un criterio con las flechas del teclado, primero haz clic en su tirador o pulsa Tab hasta llegar a él.',
   'news_filter_count': 'Pasa el cursor por el botón que quita un filtro para ver cómo cambiaría el número de resultados.',
+  'news_checkout_review': 'Después del pago, puedes quitar solo los préstamos que pagaste en Kiva y dejar los demás en la cesta.',
+  'news_layout_usage': 'Si compartes estadísticas de uso, ahora contamos qué filtros muestras en tu diseño personalizado. Omitimos el orden y los valores.',
   'news_sector_search': 'Elige una barra en el gráfico de sectores de un socio local, o en un gráfico de Tus préstamos, para ver esos préstamos en Buscar.',
   'news_layout': 'Elige un diseño predefinido u oculta y reorganiza los filtros de búsqueda. El amarillo claro indica los filtros activos.',
   'news_compare': 'Compara préstamos en paralelo. Si hay entre dos y cinco resultados, selecciona «Comparar todos».',

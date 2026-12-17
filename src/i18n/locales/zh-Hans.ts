@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',
+  'news_checkout_review': '结账后，你可以只移除已在 Kiva 付款的贷款，将其余贷款留在购物篮中。',
+  'news_layout_usage': '如果你分享使用统计数据，我们现在会统计你在自定义布局中显示了哪些筛选条件。统计数据不含排列顺序和筛选值。',
   'news_sector_search': '在当地合作伙伴的行业图表或“您的出借”图表中选择一个条形，即可在搜索中查看这些贷款。',
   'news_layout': '选择预设的搜索布局，或隐藏筛选条件并调整顺序。浅黄色表示已启用的条件。',
   'news_compare': '并排比较贷款。如果搜索结果有 2 至 5 笔贷款，请选择“全部比较”。',

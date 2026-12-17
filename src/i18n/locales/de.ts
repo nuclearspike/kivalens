@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Wählen Sie Suchkriterien nach Thema oder spaltenweise aus. Sie können mehrere Themen kombinieren.',
   'news_criteria_keys': 'Klicken Sie zuerst auf den Griff oder wählen Sie ihn mit der Tabulatortaste aus. Verschieben Sie dann das Kriterium mit den Pfeiltasten.',
   'news_filter_count': 'Zeigen Sie mit der Maus auf das Kreuz neben einem Filter, um zu sehen, wie sich die Anzahl der Ergebnisse ohne diesen Filter ändern würde.',
+  'news_checkout_review': 'Nach dem Bezahlen können Sie nur die bei Kiva bezahlten Kredite entfernen und die übrigen im Warenkorb behalten.',
+  'news_layout_usage': 'Wenn Sie Nutzungsstatistiken teilen, erfassen wir jetzt, welche Filter Ihr eigenes Layout zeigt. Reihenfolge und Werte bleiben privat.',
   'news_sector_search': 'Wählen Sie einen Balken im Sektordiagramm eines lokalen Partners oder in einem Diagramm unter „Ihre Kreditvergabe“, um diese Kredite in der Suche zu sehen.',
   'news_layout': 'Wählen Sie ein vorgegebenes Layout oder blenden Sie Suchfilter aus und ordnen Sie sie neu an. Aktive Filter sind hellgelb markiert.',
   'news_compare': 'Vergleichen Sie Kredite nebeneinander. Bei zwei bis fünf Ergebnissen wählen Sie „Alle vergleichen“.',

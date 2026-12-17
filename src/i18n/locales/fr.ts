@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Sélectionnez les critères de recherche par thème ou par colonne. Vous pouvez combiner plusieurs thèmes.',
   'news_criteria_keys': 'Pour déplacer un critère avec les touches fléchées, cliquez d’abord sur sa poignée ou utilisez la touche Tab pour l’atteindre.',
   'news_filter_count': 'Survolez le bouton de suppression d’un filtre pour voir comment le nombre de résultats changerait.',
+  'news_checkout_review': 'Après le paiement, vous pouvez retirer uniquement les prêts payés sur Kiva et garder les autres dans votre panier.',
+  'news_layout_usage': 'Si vous partagez vos statistiques d’utilisation, nous comptons désormais les filtres que vous affichez dans votre disposition personnalisée. Nous excluons leur ordre et leurs valeurs.',
   'news_sector_search': 'Choisissez une barre dans le graphique des secteurs d’un partenaire local, ou dans un graphique de Vos prêts, pour voir ces prêts dans Rechercher.',
   'news_layout': 'Choisissez une disposition prédéfinie ou masquez et réorganisez les filtres de recherche. Le jaune pâle indique les filtres actifs.',
   'news_compare': 'Comparez les prêts côte à côte. Si vous avez deux à cinq résultats, sélectionnez « Tout comparer ».',

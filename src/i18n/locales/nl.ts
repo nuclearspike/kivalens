@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
+  'news_checkout_review': 'Na het afrekenen kunt u alleen de leningen die u bij Kiva hebt betaald verwijderen en de rest in uw mandje laten.',
+  'news_layout_usage': 'Als u gebruiksstatistieken deelt, tellen we nu welke filters u in uw eigen indeling toont. We laten de volgorde en de waarden weg.',
   'news_sector_search': 'Kies een balk in de sectorgrafiek van een lokale partner, of in een grafiek van Uw leningen, om die leningen in Zoeken te zien.',
   'news_layout': 'Kies een vaste indeling of verberg zoekfilters en pas de volgorde aan. Actieve filters zijn lichtgeel.',
   'news_compare': 'Vergelijk leningen naast elkaar. Kies bij twee tot vijf resultaten ‘Alles vergelijken’.',
