@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,6 +11,13 @@ import KLNav from './KLNav'
 import KivaImage from './KivaImage'
 import { pageMeta, INDEXABLE } from '../../server/pageMeta.mjs'
 import { buildSitemap } from '../../server/sitemap.mjs'
+
+// New screenshots need fresh URLs for visitors and for the game's share card.
+function screenshotUrl(name: string) {
+  const path = `/images/mfi-game/${name}.jpg`
+  const digest = createHash('sha256').update(readFileSync(`public${path}`)).digest('hex')
+  return `${path}?v=${digest.slice(0, 8)}`
+}
 
 afterEach(() => {
   cleanup()
@@ -63,14 +72,20 @@ describe('the MFI Game page', () => {
     expect(screen.getByRole('button', { name: 'Send Feedback' })).toBeInTheDocument()
   })
 
-  it('enlarges a screenshot in place, from the keyboard too, and returns focus when closed', () => {
+  it.each([
+    ['district', 'Riverbend on day 1, before the first office opens'],
+    ['branch', 'An open branch in its second month'],
+  ])('enlarges the current %s screenshot in place and returns focus on close', (name, caption) => {
     renderGame()
-    const thumb = screen.getByRole('button', { name: /Riverbend on day 1/ })
-    expect(within(thumb).getByRole('img')).toHaveAttribute('src', '/images/mfi-game/district.jpg')
+    const thumb = screen.getByRole('button', { name: new RegExp(caption) })
+    const image = within(thumb).getByRole('img')
+    expect(image).toHaveAttribute('src', screenshotUrl(name))
+    expect(image).toHaveAttribute('width', '1440')
+    expect(image).toHaveAttribute('height', '960')
     thumb.focus()
     fireEvent.click(thumb)
-    const dialog = screen.getByRole('dialog', { name: 'Riverbend on day 1, before the first office opens' })
-    expect(within(dialog).getByRole('img')).toHaveAttribute('src', '/images/mfi-game/district.jpg')
+    const dialog = screen.getByRole('dialog', { name: caption })
+    expect(within(dialog).getByRole('img')).toHaveAttribute('src', screenshotUrl(name))
     const close = within(dialog).getByRole('button', { name: 'Close' })
     expect(close).toHaveFocus()
     // The page behind is inert while it is open, and only while it is open.
@@ -102,7 +117,7 @@ describe('the MFI Game page', () => {
     const meta = pageMeta({ pathname: '/mfi-game' })
     expect(meta.title).toBe('MFI Game · KivaLens')
     expect(meta.description).toMatch(/free browser game about founding and running a small microfinance institution/)
-    expect(meta.image).toBe('https://www.kivalens.org/images/mfi-game/district.jpg')
+    expect(meta.image).toBe(`https://www.kivalens.org${screenshotUrl('district')}`)
     expect(meta.robots).toBe('index,follow')
     expect(INDEXABLE.has('mfiGame')).toBe(true)
     expect(buildSitemap([])).toContain('<loc>https://www.kivalens.org/mfi-game</loc>')

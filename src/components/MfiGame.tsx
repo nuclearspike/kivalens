@@ -29,18 +29,18 @@ export default function MfiGame() {
 
       <div className="kl-mfi-game-shots">
         <EnlargeableImage
-          src="/images/mfi-game/district.jpg"
+          src="/images/mfi-game/district.jpg?v=53cb3fe7"
           alt={t('mfi_game_shot_district')}
           caption={t('mfi_game_shot_district')}
-          width={1200}
-          height={800}
+          width={1440}
+          height={960}
         />
         <EnlargeableImage
-          src="/images/mfi-game/branch.jpg"
+          src="/images/mfi-game/branch.jpg?v=a4249abd"
           alt={t('mfi_game_shot_branch')}
           caption={t('mfi_game_shot_branch')}
-          width={1200}
-          height={800}
+          width={1440}
+          height={960}
         />
       </div>
 

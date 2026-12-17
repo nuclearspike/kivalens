@@ -65,7 +65,7 @@ export const INDEXABLE = new Set(['search', 'partners', 'partner', 'mfiGame', 'a
  */
 export const GAME_DESCRIPTION =
   'MFI Builder: a free browser game about founding and running a small microfinance institution, from its first loan officer to its first repayments.'
-export const GAME_IMAGE = `${SITE_ORIGIN}/images/mfi-game/district.jpg`
+export const GAME_IMAGE = `${SITE_ORIGIN}/images/mfi-game/district.jpg?v=53cb3fe7`
 
 const clip = (text, max) => {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim()

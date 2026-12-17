@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecione critérios de busca por tema ou por coluna. Você pode combinar vários temas.',
   'news_criteria_keys': 'Para mover um critério com as teclas de seta, primeiro clique na alça ou pressione Tab até chegar a ela.',
   'news_filter_count': 'Passe o cursor sobre o botão de remover um filtro para ver como o número de resultados mudaria.',
+  'news_mfi_screenshots': 'As novas capturas de tela do MFI Builder mostram Riverbend e a carga de trabalho de cada funcionário da agência.',
   'news_checkout_review': 'Após o pagamento, você pode remover apenas os empréstimos que pagou no Kiva e deixar os demais na cesta.',
   'news_layout_usage': 'Se você compartilha estatísticas de uso, agora contamos quais filtros aparecem no seu layout personalizado. Não incluímos a ordem nem os valores.',
   'news_sector_search': 'Escolha uma barra no gráfico de setores de um parceiro local, ou em um gráfico de Seus empréstimos, para ver esses empréstimos em Buscar.',
