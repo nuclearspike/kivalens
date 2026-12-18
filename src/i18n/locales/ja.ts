@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '検索条件をテーマ別または列ごとに選択できます。複数のテーマを組み合わせることもできます。',
   'news_criteria_keys': '矢印キーで条件を移動するには、まずハンドルをクリックするか、Tabキーでハンドルに移動します。',
   'news_filter_count': 'フィルターの削除ボタンにポインターを合わせると、削除後に検索結果の件数がどう変わるかを確認できます。',
+  'news_ask_kiva_policy_help': 'Kiva の方針に関する質問には、Ask KivaLens が Kiva ヘルプセンターを案内します。',
   'news_mfi_screenshots': 'MFI Builderの新しいスクリーンショットで、Riverbendの街並みと支店の職員ごとの業務量を確認できます。',
   'news_checkout_review': '決済後、Kivaで支払いを済ませたローンだけをバスケットから削除し、残りはそのままにできます。',
   'news_layout_usage': '利用統計を共有すると、カスタム配置で表示するフィルターの種類を集計します。順序や設定値は含みません。',

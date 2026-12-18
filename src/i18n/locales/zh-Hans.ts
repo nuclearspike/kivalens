@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',
+  'news_ask_kiva_policy_help': '有关 Kiva 政策的问题，Ask KivaLens 现在会引导你前往 Kiva 帮助中心。',
   'news_mfi_screenshots': 'MFI Builder 的新截图展示了 Riverbend 的街景和分行每位员工的工作量。',
   'news_checkout_review': '结账后，你可以只移除已在 Kiva 付款的贷款，将其余贷款留在购物篮中。',
   'news_layout_usage': '如果你分享使用统计数据，我们现在会统计你在自定义布局中显示了哪些筛选条件。统计数据不含排列顺序和筛选值。',

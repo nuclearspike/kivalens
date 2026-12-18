@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Seleziona i criteri di ricerca per tema o per colonna. Puoi combinare più temi.',
   'news_criteria_keys': 'Per spostare un criterio con i tasti freccia, fai prima clic sulla maniglia o premi Tab per raggiungerla.',
   'news_filter_count': 'Passa il puntatore sul pulsante per rimuovere un filtro e vedrai come cambierebbe il numero di risultati.',
+  'news_ask_kiva_policy_help': 'Ora Ask KivaLens rimanda al Centro assistenza di Kiva per le domande sulle sue politiche.',
   'news_mfi_screenshots': 'Le nuove schermate di MFI Builder mostrano Riverbend e il carico di lavoro di ciascun dipendente della filiale.',
   'news_checkout_review': 'Dopo il pagamento puoi rimuovere solo i prestiti che hai pagato su Kiva e lasciare gli altri nel carrello.',
   'news_layout_usage': 'Se condividi le statistiche di utilizzo, ora contiamo quali filtri mostri nella disposizione personalizzata. Escludiamo il loro ordine e i loro valori.',
