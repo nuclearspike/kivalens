@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSystemPrompt, handleChat, lenderPromptShare } from '../../server/aiChat.mjs'
 import { costOf, estimateInputTokens, estimateOutputTokens, utf8Length } from '../../server/aiUsage.mjs'
-import { createState } from '../../server/klCore.mjs'
+import { createState, processLoan } from '../../server/klCore.mjs'
 import { configureRuntime, memoryUsage, resetRuntime } from '../../server/runtime.mjs'
+import { recorded } from '../test/upstream'
 
 /**
  * What an Ask KivaLens turn costs against the month's budget, however it ends.
@@ -120,11 +121,12 @@ async function turn(
   leave?: (go: () => void, events: Array<Record<string, unknown>>) => void,
   lenderId?: string,
   rawBody?: string, // what the browser sends, verbatim, instead of the usual question
+  state = createState(),
 ) {
   const browser = new AbortController()
   const kept: Promise<unknown>[] = []
   const res = (await handleChat(
-    createState(),
+    state,
     new Request('http://localhost/api/chat', {
       method: 'POST',
       body: (body = rawBody ?? JSON.stringify({ messages: [{ role: 'user', content: 'What does KivaLens do?' }], locale: 'en', lenderId })),
@@ -159,6 +161,44 @@ const inputEstimate = (i: number) => {
   const request = JSON.parse(sent[i])
   return estimateInputTokens(request, lenderPromptShare(createState(), request.instructions, JSON.parse(body).locale ?? 'en'))
 }
+
+describe('Kiva policy questions in Ask KivaLens', () => {
+  const questions = [
+    "If I lend to someone who didn't reach their goal will I get the money back?",
+    "Will I be able to return the money back to PayPal if that's the case?",
+    "If I purposefully entered money in kiva to donate to a specific individual but they happened to not get funded why can't the money be returned to PayPal?",
+  ]
+  const earlierReplies = [
+    'If the loan does not fund, you will not be charged.',
+    'There is no transaction to return to PayPal.',
+  ]
+
+  it.each([0, 1, 2])('sends the policy referral rule on loan detail turn %i', async (index) => {
+    const messages = questions.slice(0, index).flatMap((content, i) => [
+      { role: 'user', content },
+      { role: 'assistant', content: earlierReplies[i] },
+    ])
+    messages.push({ role: 'user', content: questions[index] })
+    const loan = processLoan(recorded('kiva-loan-3283697.json').loans![0]).loan
+    const state = { ...createState(), allLoans: [loan], ready: true, filterableLoans: true }
+    const referral = 'I do not have verified details about Kiva’s policies. Check the [Kiva Help Center](https://help.kiva.org/s/).'
+    script = [{ events: [created, delta(referral), completed([message(referral)])] }]
+    const { events } = await turn(undefined, undefined, JSON.stringify({
+      messages, page: 'a loan detail page', selectedLoanId: loan.id, locale: 'en',
+    }), state)
+
+    expect(sent).toHaveLength(1)
+    const request = JSON.parse(sent[0])
+    expect(request.input).toEqual(messages)
+    expect(request.instructions).toContain('SELECTED LOAN —')
+    expect(request.instructions).toMatch(/KIVA POLICIES.*payments.*refunds.*withdrawals/)
+    expect(request.instructions).toMatch(/do not have verified information.*https:\/\/help\.kiva\.org\/s\//)
+    expect(request.instructions).toMatch(/do not guess.*even when a loan is selected/i)
+    expect(request.instructions).toMatch(/do not repeat or rely on an earlier policy answer/i)
+    expect(events).toContainEqual({ type: 'token', text: referral })
+    expect(events).toContainEqual({ type: 'done' })
+  })
+})
 
 describe('what an Ask KivaLens turn is charged', () => {
   it('charges a completed turn exactly what OpenAI reported', async () => {

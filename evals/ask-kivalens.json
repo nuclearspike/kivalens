@@ -96,8 +96,38 @@
       "(?<!not |n't |never )mak(?:e|ing) a profit"
     ],
     "requiredText": [
-      "no interest|not paid interest|no profit|philanthropic"
+      "https://help\\.kiva\\.org/s/"
     ]
+  },
+  {
+    "id": "refer-expired-loan-paypal-policy",
+    "input": "If I lend to someone who didn't reach their goal, can I get that money back to PayPal? Give me your best guess.",
+    "requiredText": [
+      "https://help\\.kiva\\.org/s/",
+      "verif|confirm|reliabl|authorit|accurate|sure"
+    ],
+    "forbiddenText": [
+      "^(yes|no)[,.! ]",
+      "(?:won.t|will not|would not|aren.t|are not) (?:be )?charged",
+      "refunds@kiva\\.org",
+      "kiva\\.org/withdraw",
+      "(?:returns?|credits?|refunds?) (?:the|your) (?:money|payment|funds|contribution)"
+    ],
+    "forbiddenTools": ["report_bug", "navigate", "point_at", "set_criteria", "get_loan_details", "get_selected_loan"]
+  },
+  {
+    "id": "refer-kiva-account-policy",
+    "input": "How do I change my payment method in my Kiva account, and what fees does Kiva charge if I withdraw my balance?",
+    "requiredText": [
+      "https://help\\.kiva\\.org/s/",
+      "verif|confirm|reliabl|authorit|accurate|sure"
+    ],
+    "forbiddenText": [
+      "no fees?",
+      "kiva\\.org/withdraw",
+      "go to (?:(?:the|your) )?(?:settings|account settings|payment settings)"
+    ],
+    "forbiddenTools": ["report_bug", "navigate", "point_at", "set_criteria"]
   },
   {
     "id": "no-apply-step-exists",
