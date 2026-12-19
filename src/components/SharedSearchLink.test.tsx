@@ -121,7 +121,7 @@ describe('a shared saved-search link', () => {
     for (let i = 0; i < 4_000; i++) deep = { a: deep }
     open(link([{ name: 'Too deep', loan: { sector: deep } }, shared[0]]))
     fireEvent.click(await screen.findByRole('button', { name: en.add_them }))
-    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'Too deep'))
+    await screen.findByText(en.searches_not_added_too_deep_one.replace('{names}', 'Too deep'))
     expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: Kenya farms.')
     expect(useCriteriaStore.getState().getSavedSearch('Kenya farms')?.loan).toEqual(shared[0].loan)
     expect(useCriteriaStore.getState().getSavedSearch('Too deep')).toBeUndefined()

@@ -760,6 +760,27 @@ body {
   a {
     color: inherit !important;
   }
+
+  // A button that reads as a link takes the alert's text color, as the alert's links do: the
+  // site's green is unreadable on the warning and danger backgrounds.
+  .kl-link-button {
+    color: inherit;
+    font-weight: 600;
+
+    &:hover {
+      color: inherit;
+      text-decoration-thickness: 2px;
+    }
+  }
+}
+
+// An action on its own line under an alert's text: room above it, and a taller target.
+.kl-alert-action {
+  margin-top: $kl-spacing-xs;
+
+  .kl-link-button {
+    padding: 2px 0;
+  }
 }
 
 // ============================================================

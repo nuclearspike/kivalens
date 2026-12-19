@@ -468,8 +468,8 @@ export function SavedSearches() {
     const lines: string[] = []
     if (r.added.length) lines.push(t(one(r.added.length) ? 'import_added_one' : 'import_added', { count: number(r.added.length), names: shownNames(r.added) }))
     if (r.replaced.length) lines.push(t(one(r.replaced.length) ? 'import_replaced_one' : 'import_replaced', { count: number(r.replaced.length), names: shownNames(r.replaced) }))
-    if (r.refused.length) lines.push(t('searches_not_added_too_deep', { names: r.refused.join(', ') }))
-    if (r.unsaved.length) lines.push(t('searches_not_saved_storage', { names: r.unsaved.join(', ') }))
+    if (r.refused.length) lines.push(t(one(r.refused.length) ? 'searches_not_added_too_deep_one' : 'searches_not_added_too_deep', { names: shownNames(r.refused) }))
+    if (r.unsaved.length) lines.push(t(one(r.unsaved.length) ? 'searches_not_saved_storage_one' : 'searches_not_saved_storage', { names: shownNames(r.unsaved) }))
     return lines.length ? lines : [t('import_nothing_added')]
   }
   const reportAlert = (r: ImportReport, className: string, style?: React.CSSProperties) => (
@@ -483,7 +483,7 @@ export function SavedSearches() {
     >
       {reportLines(r).map((line) => <div key={line}>{line}</div>)}
       {r.retry ? (
-        <div>
+        <div className="kl-alert-action">
           <button type="button" className="kl-link-button" onClick={() => retryUnsaved(r)}>
             {t('try_again')}
           </button>

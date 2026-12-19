@@ -8,6 +8,8 @@ import DialogHost from './DialogHost'
 import { useCriteriaStore } from '../stores'
 import { useDialogStore } from '../lib/dialog'
 import en from '../i18n/locales/en'
+import fr from '../i18n/locales/fr'
+import { I18nProvider } from '../i18n'
 
 // A file and a pasted document go through the same steps as a shared link (SharedSearchLink.test.tsx):
 // every search in the document is kept under a name of its own, and a search the store cannot hold
@@ -16,12 +18,14 @@ import en from '../i18n/locales/en'
 
 const open = () =>
   render(
-    <MemoryRouter initialEntries={['/saved']}>
-      <DialogHost />
-      <Routes>
-        <Route path="/saved" element={<SavedSearches />} />
-      </Routes>
-    </MemoryRouter>,
+    <I18nProvider>
+      <MemoryRouter initialEntries={['/saved']}>
+        <DialogHost />
+        <Routes>
+          <Route path="/saved" element={<SavedSearches />} />
+        </Routes>
+      </MemoryRouter>
+    </I18nProvider>,
   )
 
 let deep: unknown = 'Retail'
@@ -56,7 +60,7 @@ describe('importing a file of saved searches', () => {
     made.push('File kept', 'File too deep')
     open()
     importFile('mine.json', [{ name: 'File kept', loan: { sector: 'Food' } }, { name: 'File too deep', loan: { sector: deep } }])
-    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'File too deep'))
+    await screen.findByText(en.searches_not_added_too_deep_one.replace('{names}', 'File too deep'))
     expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: File kept.')
     expect([loanOf('File kept'), loanOf('File too deep')]).toEqual([{ sector: 'Food' }, undefined])
   })
@@ -72,7 +76,7 @@ describe('importing a file of saved searches', () => {
     importFile('mine.json', [{ name: 'File too deep', loan: { sector: deep } }])
     await screen.findByRole('status')
     act(() => vi.advanceTimersByTime(60_000))
-    expect(screen.getByRole('status')).toHaveTextContent(en.searches_not_added_too_deep.replace('{names}', 'File too deep'))
+    expect(screen.getByRole('status')).toHaveTextContent(en.searches_not_added_too_deep_one.replace('{names}', 'File too deep'))
   })
 
   it('says which searches replaced one of the same name', async () => {
@@ -93,7 +97,7 @@ describe('importing pasted saved searches', () => {
     const searches = [{ name: 'Pasted kept', loan: { sector: 'Food' } }, { name: 'Pasted too deep', loan: { sector: deep } }]
     fireEvent.change(await screen.findByPlaceholderText(en.paste_json_here_ellipsis), { target: { value: JSON.stringify(searches) } })
     fireEvent.click(screen.getByRole('button', { name: en.import }))
-    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'Pasted too deep'))
+    await screen.findByText(en.searches_not_added_too_deep_one.replace('{names}', 'Pasted too deep'))
     await waitFor(() => expect(loanOf('Pasted kept')).toEqual({ sector: 'Food' }))
     expect(loanOf('Pasted too deep')).toBeUndefined()
     // The pasted text stays open beside the report, to be changed or closed.
@@ -200,15 +204,15 @@ describe('an import the browser will not store (Codex round 5)', () => {
       const searches = [{ name: 'Room needed', loan: { use: 'x'.repeat(500) } }, { name: 'Small', loan: { sector: 'Agriculture' } }]
       fireEvent.change(await screen.findByPlaceholderText(en.paste_json_here_ellipsis), { target: { value: JSON.stringify(searches) } })
       fireEvent.click(screen.getByRole('button', { name: en.import }))
-      await screen.findByText(en.searches_not_saved_storage.replace('{names}', 'Room needed'))
+      await screen.findByText(en.searches_not_saved_storage_one.replace('{names}', 'Room needed'))
       expect(screen.getByRole('status')).toHaveTextContent('Added 1 search: Small.')
-      expect(screen.getByRole('status')).not.toHaveTextContent(en.searches_not_added_too_deep.replace('{names}', 'Room needed'))
+      expect(screen.getByRole('status')).not.toHaveTextContent(en.searches_not_added_too_deep_one.replace('{names}', 'Room needed'))
       expect(screen.getByPlaceholderText(en.paste_json_here_ellipsis)).toHaveValue(JSON.stringify(searches))
       expect([loanOf('Room needed'), loanOf('Small')]).toEqual([undefined, { sector: 'Agriculture' }])
       // A report that names a search not kept is a warning, and stays.
       expect(screen.getByRole('status')).toHaveClass('alert-warning')
       act(() => vi.advanceTimersByTime(60_000))
-      expect(screen.getByRole('status')).toHaveTextContent(en.searches_not_saved_storage.replace('{names}', 'Room needed'))
+      expect(screen.getByRole('status')).toHaveTextContent(en.searches_not_saved_storage_one.replace('{names}', 'Room needed'))
     } finally {
       quota.mockRestore()
     }
@@ -223,7 +227,44 @@ describe('an import the browser will not store (Codex round 5)', () => {
     made.push('File too deep')
     open()
     importFile('mine.json', [{ name: 'File too deep', loan: { sector: deep } }])
-    await screen.findByText(en.searches_not_added_too_deep.replace('{names}', 'File too deep'))
+    await screen.findByText(en.searches_not_added_too_deep_one.replace('{names}', 'File too deep'))
     expect(within(screen.getByRole('status')).queryByRole('button', { name: en.try_again })).not.toBeInTheDocument()
+  })
+
+  it('names several searches not stored in the plural, each as the page shows its name', async () => {
+    // One search read "This browser would not store them." (browser check, 2026-12-18).
+    made.push('loan', 'Room too')
+    const realSetItem = Storage.prototype.setItem
+    const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'kivalens-criteria' && value.includes('x'.repeat(500))) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+      realSetItem.call(this, key, value)
+    })
+    try {
+      open()
+      importFile('mine.json', [{ name: 'loan', loan: { use: 'x'.repeat(500) } }, { name: 'Room too', loan: { use: 'x'.repeat(500) } }])
+      // (The page shows a saved name through the catalog, so "loan" reads "Loan", as Added does.)
+      await screen.findByText(en.searches_not_saved_storage.replace('{names}', 'Loan, Room too'))
+      expect([loanOf('loan'), loanOf('Room too')]).toEqual([undefined, undefined])
+    } finally {
+      quota.mockRestore()
+    }
+  })
+})
+
+describe('in French', () => {
+  it('agrees each report line with the number of searches it names', async () => {
+    made.push('Trop profond', 'Profond aussi', 'Encore')
+    window.localStorage.setItem('KivaLensLocale', 'fr')
+    try {
+      open()
+      importFile('un.json', [{ name: 'Trop profond', loan: { sector: deep } }])
+      await screen.findByText(fr.searches_not_added_too_deep_one.replace('{names}', 'Trop profond'))
+      cleanup()
+      open()
+      importFile('deux.json', [{ name: 'Profond aussi', loan: { sector: deep } }, { name: 'Encore', loan: { sector: deep } }])
+      await screen.findByText(fr.searches_not_added_too_deep.replace('{names}', 'Profond aussi, Encore'))
+    } finally {
+      window.localStorage.removeItem('KivaLensLocale')
+    }
   })
 })

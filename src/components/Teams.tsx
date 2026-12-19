@@ -485,9 +485,11 @@ export default function Teams() {
                   <span>{failure.message}</span>
                 </div>
               ))}
-              <button type="button" className="kl-link-button" onClick={() => retryFailedGraphs(shownFailures[0]?.teamId)}>
-                {t('try_again')}
-              </button>
+              <div className="kl-alert-action">
+                <button type="button" className="kl-link-button" onClick={() => retryFailedGraphs(shownFailures[0]?.teamId)}>
+                  {t('try_again')}
+                </button>
+              </div>
             </Alert>
           ) : null}
         </Col>
