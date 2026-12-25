@@ -16,6 +16,7 @@ export interface LayoutSettings {
   custom?: Layout
 }
 export const LAYOUT_KEY = 'kl_criteria_layout_v1'
+export const DEFAULT_PRESET: Preset = 'simple'
 const DEFAULT_LAYOUT: LayoutPreference = { order: [], hidden: [] }
 
 export function tabLayout(layout: Layout, group: CriteriaGroup, fields: { key: string }[]): LayoutPreference {
@@ -55,12 +56,12 @@ function readLayout(): LayoutSettings {
     return parseSettings(localStorage.getItem(LAYOUT_KEY))
   } catch (error) {
     reportProblem('Read criteria layout: ' + reasonOf(error))
-    return { choice: 'all' }
+    return { choice: DEFAULT_PRESET }
   }
 }
 
 function parseSettings(raw: string | null): LayoutSettings {
-  if (!raw) return { choice: 'all' }
+  if (!raw) return { choice: DEFAULT_PRESET }
   const saved = JSON.parse(raw)
   const layout: Layout = {}
   for (const group of ['loan', 'partner', 'portfolio'] as const) {
@@ -70,7 +71,7 @@ function parseSettings(raw: string | null): LayoutSettings {
   // Older layouts stored just the tabs. Selecting a preset keeps them intact.
   const custom = Object.keys(layout).length ? layout : undefined
   if (custom && isPreset(saved.base)) custom.base = saved.base
-  const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : 'all'
+  const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : DEFAULT_PRESET
   return { choice, custom }
 }
 

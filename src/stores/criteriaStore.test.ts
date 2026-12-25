@@ -280,7 +280,7 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
     const kl = { filter: (c: unknown) => (seen.push(c), [1, 2, 3]) }
     expect(countSavedSearch(kl, crit({ partner: { direct: 'both', partners: '246' } }))).toBe(3)
     expect(seen[0]).toMatchObject({ partner: { direct: 'mfi', partners: '246' } })
-    expect(countSavedSearch({ filter: () => { throw new Error('not loaded') } }, crit())).toBe(0)
+    expect(countSavedSearch({ filter: () => { throw new Error('not loaded') } }, crit(), true)).toBe(0)
   })
 
   it("waits to count a search while a balancer it applies is still being read from the lender's portfolio", async () => {
@@ -573,8 +573,9 @@ describe('a saved search is read as loading it puts it in force (Codex round 4)'
   it('counts it as it loads', async () => {
     const { countSavedSearch } = await import('./criteriaStore')
     const kl = { filter: (c: Criteria) => (c.portfolio?.exclude_portfolio_loans === 'true' ? [1, 2, 3, 4] : [1, 2, 3, 4, 5]) }
-    expect(countSavedSearch(kl, legacy())).toBe(4)
-    expect(countSavedSearch(kl, crit({ portfolio: { exclude_portfolio_loans: false } }))).toBe(5)
+    expect(countSavedSearch(kl, crit())).toBeNull()
+    expect(countSavedSearch(kl, legacy(), true)).toBe(4)
+    expect(countSavedSearch(kl, crit({ portfolio: { exclude_portfolio_loans: false } }), true)).toBe(5)
   })
 
   it('shows, shares and exports it as it loads, and leaves the stored search as it is', () => {

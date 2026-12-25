@@ -4,6 +4,7 @@ import { immer } from 'zustand/middleware/immer'
 import { lsj } from '../lib/localStorage'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
+import { useCompareStore } from './compareStore'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -40,6 +41,8 @@ export interface UtilsState {
   askKlSeed: string | null
   /** User preference: hide the Ask KivaLens AI widget entirely */
   aiWidgetDisabled: boolean
+  compareLoans: boolean
+  showAllLoans: boolean
   /** Sticky sort for criteria multi-select dropdowns: alphabetical or by count. */
   criteriaSortMode: 'abc' | 'count'
   /** Sticky: the Teams graphs draw Kiva's totals as sent instead of totalled in date order. */
@@ -64,6 +67,8 @@ export interface UtilsActions {
   closeAskKl: () => void
   consumeAskKlSeed: () => string | null
   setAiWidgetDisabled: (disabled: boolean) => void
+  setCompareLoans: (enabled: boolean) => void
+  setShowAllLoans: (enabled: boolean) => void
   setCriteriaSortMode: (mode: 'abc' | 'count') => void
   setTeamGraphsRaw: (raw: boolean) => void
   setAiServerEnabled: (enabled: boolean) => void
@@ -98,6 +103,8 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       askKlOpen: false,
       askKlSeed: null,
       aiWidgetDisabled: false,
+      compareLoans: false,
+      showAllLoans: false,
       criteriaSortMode: 'abc',
       teamGraphsRaw: false,
       aiServerEnabled: null,
@@ -194,6 +201,16 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         })
       },
 
+      setCompareLoans: (enabled) => {
+        set({ compareLoans: enabled })
+        if (!enabled) useCompareStore.getState().clear()
+      },
+
+      setShowAllLoans: (enabled) => {
+        set({ showAllLoans: enabled })
+        useLoanStore.getState().filterLoans()
+      },
+
       setCriteriaSortMode: (mode: 'abc' | 'count') => {
         set((state) => {
           state.criteriaSortMode = mode
@@ -282,6 +299,8 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       partialize: (state) => ({
         lenderId: state.lenderId,
         aiWidgetDisabled: state.aiWidgetDisabled,
+        compareLoans: state.compareLoans,
+        showAllLoans: state.showAllLoans,
         criteriaSortMode: state.criteriaSortMode,
         teamGraphsRaw: state.teamGraphsRaw,
       }),

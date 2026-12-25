@@ -14,7 +14,7 @@ export default function ResultsHeader({
 }: {
   showCriteria: boolean
   onToggleCriteria: () => void
-  onBulkAdd: () => void
+  onBulkAdd?: () => void
 }) {
   const { t } = useI18n()
   return (
@@ -25,9 +25,9 @@ export default function ResultsHeader({
         <Button onClick={onToggleCriteria} className="w-50 btn-wrap">
           {t(showCriteria ? 'hide_criteria' : 'show_criteria')}
         </Button>
-        <Button onClick={onBulkAdd} className="w-50 btn-wrap" data-aikl="bulk-add">
+        {onBulkAdd && <Button onClick={onBulkAdd} className="w-50 btn-wrap" data-aikl="bulk-add">
           {t('bulk_add')}
-        </Button>
+        </Button>}
       </ButtonGroup>
     </>
   )

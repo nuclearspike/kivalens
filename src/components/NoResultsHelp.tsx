@@ -22,11 +22,12 @@ export function NoResultsHelp() {
   const openAskKl = useUtilsStore((s) => s.openAskKl)
   const lenderId = useUtilsStore((s) => s.lenderId)
 
+  const showAll = useUtilsStore(s => s.showAllLoans)
   const catalogVersion = useLoanStore(s => s.catalogVersion)
   const balancerDataVersion = useLoanStore(s => s.balancerDataVersion)
   // These versions track changes inside the same loan engine.
-  const suggestions = useMemo(() => removalSuggestions(lastKnown, lenderId, getKivaLoans()),
-    [lastKnown, lenderId, catalogVersion, balancerDataVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  const suggestions = useMemo(() => removalSuggestions(lastKnown, lenderId, getKivaLoans(), showAll),
+    [lastKnown, lenderId, catalogVersion, balancerDataVersion, showAll]) // eslint-disable-line react-hooks/exhaustive-deps
   const deps = kivaDescribeDeps(t, data, number)
   const items = suggestions.map(it => suggestionLine(it, deps))
 

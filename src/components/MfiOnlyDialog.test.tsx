@@ -126,11 +126,12 @@ afterEach(() => {
 describe('the MFI Only dialog in the search panel', () => {
   it('counts the search the lender set, and the list behind it shows that search', async () => {
     render(<Search />)
-    expect(shownIds()).toHaveLength(5)
+    expect(shownIds()).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: /More criteria/ }))
     // The name field waits 300 ms, then the panel waits 300 ms more before the list follows.
     fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: 'Bob' } })
     act(() => vi.advanceTimersByTime(300))
-    expect(shownIds()).toHaveLength(5)
+    expect(shownIds()).toHaveLength(0)
     // Within the panel's wait, the lender reaches for a partner filter.
     fireEvent.click(screen.getByRole('tab', { name: 'Partner' }))
     fireEvent.click(greyedPartnerSection())

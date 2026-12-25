@@ -10,12 +10,13 @@ import { markOpenIntent } from '../lib/useRevealOnOpen'
 
 interface LoanListItemProps {
   loan: KivaLoan
+  compare?: boolean
 }
 
 /**
  * Compact card for a single loan in the search results list.
  */
-export default function LoanListItem({ loan }: LoanListItemProps) {
+export default function LoanListItem({ loan, compare }: LoanListItemProps) {
   const location = useLocation()
   const { data, sector, t } = useI18n()
   const checked = useCompareStore(s => s.selected.has(loan.id))
@@ -32,7 +33,7 @@ export default function LoanListItem({ loan }: LoanListItemProps) {
   }
 
   return (
-    <div className="kl-choice-row">
+    <div className={compare ? 'kl-choice-row' : undefined}>
       <ListGroup.Item
         action
         as={Link}
@@ -58,9 +59,9 @@ export default function LoanListItem({ loan }: LoanListItemProps) {
           <div className="loan-use d-none d-lg-block">{loan.use}</div>
         </div>
       </ListGroup.Item>
-      <label className="kl-choice-toggle" title={label}>
+      {compare && <label className="kl-choice-toggle" title={label}>
         <input type="checkbox" aria-label={label} checked={checked} onChange={() => toggle(loan.id, useCriteriaStore.getState().lastKnown)} />
-      </label>
+      </label>}
     </div>
   )
 }

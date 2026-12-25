@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../ui'
 import { useI18n } from '../i18n'
+import { shouldRunSearch } from '../lib/freshCriteria'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { DEFAULT_SAVED_SEARCH_NAMES, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
@@ -109,6 +110,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   const loansReady = !downloading && allLoans.length > 0
   const deps: DescribeDeps = useMemo(() => kivaDescribeDeps(t, data, number), [t, data, number])
   const describe = (c: Criteria) => describeCriteria(c, deps)
+  const showAll = useUtilsStore(s => s.showAllLoans)
+  const hasQuery = shouldRunSearch(lastKnown, showAll)
   const lines = describe(lastKnown)
   const ownSaved = Object.keys(savedSearches ?? {}).filter((n) => !DEFAULT_SAVED_SEARCH_NAMES.has(n))
   const top = history.entries[0]
@@ -121,7 +124,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
     pendingCheckout,
     basketCount: basket.length,
     loansReady,
-    resultCount: filteredLoans.length,
+    resultCount: hasQuery ? filteredLoans.length : 0,
     searchIsDefault: lines.length === 0,
     searchUnchangedThisVisit: fromEarlierVisit,
     searchFromEarlierVisit: fromEarlierVisit,
@@ -135,8 +138,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
 
   // Counted after paint, when the page is idle, and again when what they count changes.
   const catalogVersion = useLoanStore(s => s.catalogVersion)
-  const search = useMemo(() => ({ lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion }),
-    [lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion])
+  const search = useMemo(() => ({ lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion, showAll }),
+    [lastKnown, lenderId, filteredLoans, catalogVersion, balancerDataVersion, showAll])
   const [counts, setCounts] = useState<(HomeCounts & { search: typeof search }) | null>(null)
   useEffect(() => {
     if (!loansReady) return
@@ -163,7 +166,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         newMatch = filteredLoans.filter((l) => postedAt(l as KivaLoan) > prev).length
       }
       const widen = has('few_results')
-        ? removalSuggestions(lastKnown, lenderId, kl)
+        ? removalSuggestions(lastKnown, lenderId, kl, showAll)
           .filter((s): s is CountedSuggestion => s.count !== undefined && s.count > filteredLoans.length)
           .slice(0, 3)
         : []
@@ -186,7 +189,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   // search already in force says so in Open's place, since opening it would change
   // nothing. Open and that mark share one cell, the one not in use hidden but keeping
   // its room, so choosing a search moves no count, and every row's count lines up.
-  const searchRow = (stage: StageId, name: string, count: number | undefined, opts: { extra?: ReactNode; builtIn?: boolean } = {}) => {
+  const searchRow = (stage: StageId, name: string, count: number | null | undefined, opts: { extra?: ReactNode; builtIn?: boolean } = {}) => {
     const empty = !!opts.builtIn && count === 0
     const inForce = !subset && isSearchInForce(savedSearches[name], lastKnown)
     return (
@@ -195,7 +198,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
           {t(name)}
           {opts.extra}
         </span>
-        <span className="kl-home-row-count">{loansText(count)}</span>
+        <span className="kl-home-row-count">{count === null ? t('no_filters_set') : loansText(count)}</span>
         <span className="kl-home-row-action">
           <span style={inForce ? KEEP_ROOM : undefined}>
             <Button
@@ -270,7 +273,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   // Opened from a saved search and changed since: Reset, History and a link each clear lastSwitch.
   const startedFrom = !savedInForce && lastSwitch && savedSearches[lastSwitch] ? lastSwitch : null
   const notApplied = partnerLinesNotApplied(lastKnown, deps)
-  const findsText = loansReady
+  const findsText = !hasQuery ? t('search_choose_filter') : loansReady
     ? t(one(filteredLoans.length) ? 'home_search_finds_one' : 'home_search_finds', { count: number(filteredLoans.length) })
     : t('home_search_finds', { count: '…' })
 
@@ -415,10 +418,10 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
             {counts === null
               ? t('home_counting')
               : `${t(one(counts.newTotal) ? 'home_new_total_one' : 'home_new_total', { count: number(counts.newTotal) })} ${
-                  counts.newTotal === 0 ? '' : counts.newMatch === 0 ? t('home_new_none_match') : t(one(counts.newMatch) ? 'home_new_match_one' : 'home_new_match', { count: number(counts.newMatch) })
+                  !hasQuery || counts.newTotal === 0 ? '' : counts.newMatch === 0 ? t('home_new_none_match') : t(one(counts.newMatch) ? 'home_new_match_one' : 'home_new_match', { count: number(counts.newMatch) })
                 }`}
           </p>
-          {counts && counts.newMatch > 0 && !sortedNewest ? (
+          {hasQuery && counts && counts.newMatch > 0 && !sortedNewest ? (
             <div className="kl-home-actions">
               <Button
                 size="sm"

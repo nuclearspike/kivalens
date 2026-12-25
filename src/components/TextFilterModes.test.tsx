@@ -39,6 +39,7 @@ it('shows counts for the pasted draft and commits terms together with the select
     setCriteria,
   })
   render(<CriteriaTabs />)
+  fireEvent.click(screen.getByRole('button', { name: /More criteria/ }))
 
   const use = screen.getByRole('textbox', { name: 'Use or Description' })
   expect(screen.getByRole('button', { name: 'Name all' })).toBeVisible()

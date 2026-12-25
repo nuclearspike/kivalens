@@ -1,4 +1,5 @@
 import type { Criteria } from '../types'
+import { shouldRunSearch } from './freshCriteria'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { labelOf, valueOf, type DescribeDeps } from './describeCriteria'
 import { reasonOf, reportProblem } from './reportProblem'
@@ -23,6 +24,7 @@ export function removalSuggestions(
   criteria: Criteria,
   lenderId: string,
   kl: { isReady: () => boolean; filter: (c: Criteria, cacheResults?: boolean) => unknown[] },
+  showAll: boolean,
 ): RemovalSuggestion[] {
   const ready = kl.isReady()
   return activeCriteria(criteria)
@@ -31,7 +33,8 @@ export function removalSuggestions(
     .map((a) => {
       let count: number | undefined
       try {
-        if (ready) count = kl.filter(a.without(criteria), false).length
+        const next = a.without(criteria)
+        if (ready && shouldRunSearch(next, showAll)) count = kl.filter(next, false).length
       } catch (error) {
         reportProblem('Preview filter removal: ' + reasonOf(error))
       }

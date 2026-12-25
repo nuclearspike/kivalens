@@ -80,6 +80,7 @@ if (ok && !buildOnly) {
   // Four workers and 30 s a test: on a machine busy with other work, the default run failed different
   // tests each time, every one on the 5 s timeout. A timeout says nothing about the code; an assertion does.
   step('tests', 'npx', ['vitest', 'run', '--maxWorkers=4', '--testTimeout=30000'], {
+    env: { KL_TEST_BUILD: '1' },
     judge: (r, log) => {
       const m = /Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/.exec(log)
       return { ok: r.status === 0, detail: m ? `${m[2]} of ${m[3]} passed${m[1] ? `, ${m[1]} failed` : ''}` : `exit ${r.status}` }

@@ -15,11 +15,13 @@ import type { KivaLoan } from '../types'
 import BulkAddModal from './BulkAddModal'
 import SearchHome from './SearchHome'
 import Search from './Search'
+import Options from './Options'
 import { currentVisit, resetVisitForTests, VISITS_KEY } from '../lib/visits'
 import Basket from './Basket'
 
 const kl = getKivaLoans()
 const initial = useLoanStore.getState()
+const initialUtils = useUtilsStore.getState()
 const original = useCriteriaStore.getState()
 const loan = (id: number, country: string, partner: number, months: number) => ({
   id, name: 'Borrower ' + id, status: 'fundraising', loan_amount: 500, funded_amount: 475, kl_still_needed: 25,
@@ -52,7 +54,68 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   useLoanStore.setState(initial, true)
+  useUtilsStore.setState(initialUtils, true)
   useCriteriaStore.setState(original, true)
+})
+
+it('waits for a filter on first load, refresh and Reset, without treating a sort as a filter', async () => {
+  const { filterLoans } = useLoanStore.getState()
+  filterLoans()
+  filterLoans(undefined, true)
+  expect(kl.filter).not.toHaveBeenCalled()
+  expect(useLoanStore.getState().filteredLoans).toEqual([])
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  expect(screen.getByRole('radio', { name: 'Simple' })).toBeChecked()
+  expect(screen.getByText('Choose a filter or open a saved search to see loans.')).toBeVisible()
+  expect(screen.queryByText(/This search finds|No loans match/)).toBeNull()
+  const { setCriteria, startFresh } = useCriteriaStore.getState()
+  act(() => setCriteria({ ...freshCriteria(), loan: { sort: 'newest', name: '  ' } }))
+  expect(kl.filter).not.toHaveBeenCalled()
+  act(() => setCriteria({ ...freshCriteria(), loan: { repaid_in_max: 8 } }))
+  expect(await screen.findByText('Borrower 1')).toBeVisible()
+  expect(screen.queryByText('Borrower 3')).toBeNull()
+  expect(screen.queryByLabelText(/Compare Borrower/)).toBeNull()
+  expect(document.querySelector('.kl-compare-bar')).toBeNull()
+  act(() => setCriteria({ ...freshCriteria(), loan: { repaid_in_max: 6 } }))
+  expect(document.querySelector('.no-results-help')).toBeVisible()
+  vi.mocked(kl.filter).mockClear()
+  act(() => startFresh())
+  expect(kl.filter).not.toHaveBeenCalled()
+  expect(document.querySelector('.no-results-help, .notification-bar, .loan-count-bar, .loan_list_item')).toBeNull()
+})
+
+it('skips a saved search with only a sort and counts it once the lender opts in', () => {
+  const saved = { Sorted: { ...freshCriteria(), loan: { sort: 'newest' } } }
+  const counts = (showAll: boolean) => countVisitMatches(saved, loans, '', currentVisit(), [], showAll)
+  expect(counts(false).get('Sorted')?.total).toBeNull()
+  expect(kl.filter).not.toHaveBeenCalled()
+  expect(counts(true).get('Sorted')?.total).toBe(3)
+})
+
+it('makes comparison and unfiltered results independent browser choices in Advanced', () => {
+  const options = () => render(<MemoryRouter><Options /></MemoryRouter>)
+  const all = () => screen.getByRole('checkbox', { name: 'Show all loans when no filters are selected' })
+  const compare = () => screen.getByRole('checkbox', { name: 'Compare loans in search results' })
+  useLoanStore.getState().filterLoans()
+  options()
+  expect(all()).not.toBeChecked()
+  expect(compare()).not.toBeChecked()
+  fireEvent.click(all())
+  expect(useLoanStore.getState().filteredLoans).toHaveLength(3)
+  expect(compare()).not.toBeChecked()
+  fireEvent.click(compare())
+  cleanup()
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  fireEvent.click(screen.getByLabelText('Compare Borrower 1'))
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+  cleanup()
+  options()
+  expect(all()).toBeChecked()
+  expect(compare()).toBeChecked()
+  fireEvent.click(compare())
+  expect(useCompareStore.getState().selected.size).toBe(0)
+  fireEvent.click(all())
+  expect(useLoanStore.getState().filteredLoans).toHaveLength(0)
 })
 
 it('separates recent posts from older loans that meet the same saved search for the first time', async () => {
@@ -127,6 +190,7 @@ it('removes only the selected summary line and previews the actual difference', 
 })
 
 it('compares all five results in display order with one click and keeps the manual choices separate', () => {
+  useUtilsStore.setState({ compareLoans: true, showAllLoans: true })
   loans = [...loans, loan(4, 'Kenya', 13, 9), loan(5, 'Uganda', 14, 10), loan(6, 'Kenya', 15, 11)]
   const results = [loans[4], loans[1], loans[2], loans[0], loans[3]]
   useLoanStore.setState({ loans, filteredLoans: results, loanCount: loans.length })
@@ -152,6 +216,7 @@ it('compares all five results in display order with one click and keeps the manu
 })
 
 it('switches at five displayed results, including a subset, and requires two to compare', () => {
+  useUtilsStore.setState({ compareLoans: true, showAllLoans: true })
   loans = [...loans, loan(4, 'Kenya', 13, 9), loan(5, 'Uganda', 14, 10), loan(6, 'Kenya', 15, 11)]
   useLoanStore.setState({ loans, filteredLoans: loans, loanCount: loans.length })
   const criteria = freshCriteria()
@@ -178,6 +243,7 @@ it('switches at five displayed results, including a subset, and requires two to 
 })
 
 it('compares selected rows without opening a loan or adding anything', async () => {
+  useUtilsStore.setState({ compareLoans: true, showAllLoans: true })
   render(<MemoryRouter><Search /></MemoryRouter>)
   fireEvent.click(await screen.findByLabelText('Compare Borrower 1'))
   fireEvent.click(screen.getByLabelText('Compare Borrower 3'))

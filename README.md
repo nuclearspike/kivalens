@@ -80,6 +80,9 @@ builtins only).
 
 Rules for changes and releases are in [AGENTS.md](AGENTS.md).
 
+The release gate uses installed Google Chrome in headless mode for the search test.
+The test uses the built site and recorded loan data. It makes no external requests.
+
 Before each deploy, update **About → What’s New** in the release commit.
 
 1. Add the release date (YYYY-MM-DD in America/Denver) at the top of [src/releaseNotes.json](src/releaseNotes.json).

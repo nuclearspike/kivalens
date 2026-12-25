@@ -12,7 +12,11 @@ import * as problems from '../lib/reportProblem'
 const original = useCriteriaStore.getState()
 const utils = useUtilsStore.getState()
 const monthly = { ...freshCriteria(), loan: { repayment_interval: 'Monthly', borrower_count_min: 2 } }
-const panel = () => render(<MemoryRouter><Criteria /></MemoryRouter>)
+const panel = () => {
+  // These editor cases start from the complete layout and its original order.
+  if (!localStorage.getItem('kl_criteria_layout_v1')) localStorage.setItem('kl_criteria_layout_v1', '{"choice":"all"}')
+  return render(<MemoryRouter><Criteria /></MemoryRouter>)
+}
 const row = (field: string) => document.querySelector<HTMLElement>('[data-aikl="crit-' + field + '"]')
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const click = (name: string | RegExp) => fireEvent.click(button(name))
@@ -99,7 +103,8 @@ it('only saves a confirmed layout and offers temporary access without a preferen
   click('Customize')
   click('Restore defaults')
   click('Save layout')
-  expect(row('tags')).toBeVisible()
+  expect(row('country_code')).toBeVisible()
+  expect(row('tags')).toBeNull()
 })
 
 it('keeps keyboard order and checkbox changes across all three tabs after a reload', () => {
@@ -158,6 +163,7 @@ it('keeps a hidden criterion in view until focus leaves after the lender clears 
 })
 
 it('opens a hidden default sort from the search summary without a permanent layout change', async () => {
+  useUtilsStore.setState({ showAllLoans: true })
   render(<MemoryRouter><Search /></MemoryRouter>)
   click('Customize')
   check('Sort')
@@ -282,7 +288,8 @@ const choose = (name: string) => fireEvent.click(option(name))
 
 it('changes the default layout for all three tabs without changing the search', async () => {
   search()
-  expect(option('All criteria')).toBeChecked()
+  expect(option('Simple')).toBeChecked()
+  expect(row('tags')).toBeNull()
   const before = useCriteriaStore.getState()
   choose('Repayment & risk')
   expect(first()).toBe('crit-repaid_in')
@@ -326,6 +333,7 @@ it('reports only the saved visibility choices, ignoring temporary expansion and 
   const { savedLayoutUsage } = await import('../lib/criteriaLayout')
   search()
   expect(savedLayoutUsage()).toEqual({ choice: 'default' })
+  choose('All criteria')
   choose('Simple')
   click(/More criteria/)
   expect(savedLayoutUsage()).toEqual({ choice: 'simple' })
@@ -388,21 +396,21 @@ it('opens the editor from the welcome panel with the sidebar hidden and saves ed
   click('Customize')
   click('Restore defaults')
   click('Save layout')
-  expect(option('All criteria')).toBeChecked()
-  expect(row('social_performance')).toBeVisible()
+  expect(option('Simple')).toBeChecked()
+  expect(row('social_performance')).toBeNull()
 })
 
 it('reports a failed preset save and lets the lender retry the choice', () => {
   search()
   const report = vi.spyOn(problems, 'reportProblem').mockImplementation(() => {})
   vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
-  choose('Simple')
+  choose('All criteria')
   expect(report).toHaveBeenCalledWith('Save criteria layout: Storage full')
   expect(layoutPanel().getByRole('alert')).toBeVisible()
-  expect(option('All criteria')).toBeChecked()
-  expect(row('use')).toBeVisible()
-  choose('Simple')
   expect(option('Simple')).toBeChecked()
+  expect(row('use')).toBeNull()
+  choose('All criteria')
+  expect(option('All criteria')).toBeChecked()
   expect(layoutPanel().queryByRole('alert')).toBeNull()
 })
 
@@ -475,7 +483,9 @@ it('matches the topic buttons to manual checks, Select All, Active only and Rest
   click('Active only')
   expect(topics().getAllByRole('button', { pressed: false })).toHaveLength(10)
   click('Restore defaults')
-  expect(topics().getAllByRole('button', { pressed: true })).toHaveLength(10)
+  expect(risk).toHaveAttribute('aria-pressed', 'mixed')
+  expect(fieldChecks('Borrower').filter(f => f.checked).map(f => f.field))
+    .toEqual(['country_code', 'sector', 'repaid_in', 'loan_amount', 'sort'])
   fireEvent.click(risk)
   click('Cancel')
   click('Customize')
@@ -619,7 +629,7 @@ it('keeps Active only as an editable snapshot, including an empty search and a c
   click('Customize')
   click('Active only')
   click('Restore defaults')
-  expect(within(editor()).queryAllByRole('checkbox', { checked: false })).toHaveLength(0)
+  expect(selectAll('Borrower')).toBePartiallyChecked()
   click('Active only')
   click('Save layout')
   expect(option('My layout')).toBeChecked()

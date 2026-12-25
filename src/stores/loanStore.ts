@@ -12,6 +12,8 @@ import { lsj } from '../lib/localStorage'
 import { LENDER_LOANS_FILTER_DEPENDENCY } from '../lib/filterReadiness'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore } from './criteriaStore'
+import { useUtilsStore } from './utilsStore'
+import { shouldRunSearch } from '../lib/freshCriteria'
 import { isFundraising, partnerModeGaps, partnerRangeValues, rangeDistributions, type RangeDistributions } from '../../server/loanFilter.mjs'
 import { DATA_MAX_KEYS, partnerSliderMaxima, rangeBinSpecs } from '../lib/sliderConfig'
 import { afterNextPaint } from '../lib/afterNextPaint'
@@ -177,6 +179,8 @@ export interface LoanActions {
 // Store
 // ---------------------------------------------------------------------------
 
+const NO_GAPS = { directNotShown: 0, mfiNotShown: 0, alreadyLentHidden: 0, heldByCaps: 0 }
+
 // Newest-wins ticket for the deferred histogram computation in filterLoans.
 let distributionJob = 0
 
@@ -257,7 +261,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
       filteredSameAsLast: false,
       rangeDistributions: null,
       sliderMaxima: {},
-      countGaps: { directNotShown: 0, mfiNotShown: 0, alreadyLentHidden: 0, heldByCaps: 0 },
+      countGaps: NO_GAPS,
       basket: lsj.getA<BasketItem>('basket'),
       sources: [],
       loanCount: 0,
@@ -516,7 +520,11 @@ export const useLoanStore = create<LoanState & LoanActions>()(
         }
 
         const prev = get().filteredLoans
-        const next = kl.filter(criteria, true)
+        // Every catalog refresh also comes through here. Keep the catalog and
+        // its slider previews available, but never run an idle results query.
+        const run = shouldRunSearch(criteria, useUtilsStore.getState().showAllLoans)
+        const next = run ? kl.filter(criteria, true) : []
+        if (!run) kl.lastFiltered = next
         const same =
           prev === next ||
           (prev != null &&
@@ -536,7 +544,8 @@ export const useLoanStore = create<LoanState & LoanActions>()(
           // never re-render until a loan was evicted. The background_updated path
           // passes force=true; it fires ~once per 10-min resync, so there is no
           // idle-render cost. (filteredLoans is not persisted, so no extra write.)
-          if (!same || force) state.filteredLoans = next as never
+          if (!same || (force && run)) state.filteredLoans = next as never
+          if (!run) state.countGaps = NO_GAPS
           state.filteredSameAsLast = same
           state.loanCount = countFundraising(kl.loansFromKiva)
         })
@@ -559,7 +568,7 @@ export const useLoanStore = create<LoanState & LoanActions>()(
           const sameMaxima = DATA_MAX_KEYS.every((key) => get().sliderMaxima[key] === maxima[key])
           // What the count bar explains, from the same criteria and the same pass: the
           // explanation arrives with the bars, a frame after the results.
-          const { directNotShown, mfiNotShown, alreadyLentHidden, heldByCaps } = partnerModeGaps(forCriteria, ctx)
+          const { directNotShown, mfiNotShown, alreadyLentHidden, heldByCaps } = run ? partnerModeGaps(forCriteria, ctx) : NO_GAPS
           const gaps = get().countGaps
           const sameGaps = gaps.directNotShown === directNotShown && gaps.mfiNotShown === mfiNotShown && gaps.alreadyLentHidden === alreadyLentHidden && gaps.heldByCaps === heldByCaps
           if (sameMaxima && sameGaps && sameDistributions(get().rangeDistributions, next)) return

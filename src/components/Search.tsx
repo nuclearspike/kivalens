@@ -19,6 +19,7 @@ import BulkAddModal from './BulkAddModal'
 import { NoResultsHelp } from './NoResultsHelp'
 import { parseSearchPreset, parseSearchPresetTab } from '../lib/searchPreset'
 import { useI18n } from '../i18n'
+import { shouldRunSearch } from '../lib/freshCriteria'
 import { pluralCategory } from '../lib/pluralCategory'
 import { useShowCriteria } from '../lib/criteriaVisibility'
 import BalancingNote from './BalancingNote'
@@ -33,6 +34,9 @@ export function Search() {
   const { t, number, locale } = useI18n()
   const allMatches = useLoanStore((s) => s.filteredLoans)
   const criteria = useCriteriaStore((s) => s.lastKnown)
+  const showAll = useUtilsStore(s => s.showAllLoans)
+  const compare = useUtilsStore(s => s.compareLoans)
+  const hasQuery = shouldRunSearch(criteria, showAll)
   const subset = useResultSubset(criteria)
   const filteredLoans = useMemo(() => visibleLoans(allMatches, subset), [allMatches, subset])
   const downloading = useLoanStore((s) => s.downloading)
@@ -104,6 +108,7 @@ export function Search() {
   const [notification, setNotification] = useState('')
   const firstFilterRun = useRef(true)
   useEffect(() => {
+    if (!hasQuery) return
     if (firstFilterRun.current) {
       firstFilterRun.current = false
       if (filteredLoans.length === 0) return
@@ -111,7 +116,7 @@ export function Search() {
     setNotification(t(pluralCategory(locale, filteredLoans.length) === 'one' ? 'home_loans_one' : 'home_loans', { count: number(filteredLoans.length) }))
     const timer = setTimeout(() => setNotification(''), 5000)
     return () => clearTimeout(timer)
-  }, [filteredLoans, t, locale, number])
+  }, [filteredLoans, t, locale, number, hasQuery])
 
   // Track whether we ever had results
   if (loanCount > 0 && !hasHadLoans) {
@@ -147,7 +152,7 @@ export function Search() {
   return <LayoutContext.Provider value={layout}>
     <Container fluid className="px-2">
       {showBulkAdd ? <BulkAddModal candidates={filteredLoans} onHide={() => setShowBulkAdd(false)} /> : null}
-      {notification ? (
+      {hasQuery && notification ? (
         <div className="notification-bar">
           <span className="notification-bar-message">{notification}</span>
         </div>
@@ -165,51 +170,53 @@ export function Search() {
 
         {/* Loan list */}
         <Col md={listCol} data-aikl="results" className="results-col">
-          <FilteringProgress />
-          <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={openBulkAdd} />
-          <LoanComparison results={filteredLoans} />
+          {hasQuery && <FilteringProgress />}
+          <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={hasQuery ? openBulkAdd : undefined} />
+          {compare && hasQuery && <LoanComparison results={filteredLoans} />}
           <LenderIdNotice className="d-none d-md-block" />
 
-          {secondaryStatus ? (
-            <Alert variant="warning" className="not-rounded" style={{ marginBottom: 0 }}>
-              {t('more_loans_still_loading_carry')} {secondaryStatus}
-            </Alert>
-          ) : null}
+          {hasQuery && <>
+            {secondaryStatus ? (
+              <Alert variant="warning" className="not-rounded" style={{ marginBottom: 0 }}>
+                {t('more_loans_still_loading_carry')} {secondaryStatus}
+              </Alert>
+            ) : null}
 
-          {backgroundResyncState === 'started' ? (
-            <Alert variant="info" className="not-rounded" style={{ marginBottom: 0 }}>
-              {t('continue_using_site_while_loans')}
-            </Alert>
-          ) : null}
+            {backgroundResyncState === 'started' ? (
+              <Alert variant="info" className="not-rounded" style={{ marginBottom: 0 }}>
+                {t('continue_using_site_while_loans')}
+              </Alert>
+            ) : null}
 
-          {subset && <div className="kl-subset" role="status">
-            <strong>{t(subset.group)} <span className="badge">{number(loanCount)}</span></strong>
-            <button type="button" className="kl-link-button" onClick={() => useMatchView.setState({ subset: null })}>{t('show_all')}</button>
-          </div>}
-          {loanCount > 0 ? (
-            <div className="loan-count-bar">
-              {t('showing_shown_total_fundraising_loans', {
-                shown: number(loanCount),
-                total: number(totalFundraising),
-              })}
-              {gapNotes.length > 0 && <div className="kl-count-gaps">{gapNotes.join(' · ')}</div>}
-              <BalancingNote />
-              <ExcludeNeedsLenderIdLine />
-            </div>
-          ) : null}
+            {subset && <div className="kl-subset" role="status">
+              <strong>{t(subset.group)} <span className="badge">{number(loanCount)}</span></strong>
+              <button type="button" className="kl-link-button" onClick={() => useMatchView.setState({ subset: null })}>{t('show_all')}</button>
+            </div>}
+            {loanCount > 0 ? (
+              <div className="loan-count-bar">
+                {t('showing_shown_total_fundraising_loans', {
+                  shown: number(loanCount),
+                  total: number(totalFundraising),
+                })}
+                {gapNotes.length > 0 && <div className="kl-count-gaps">{gapNotes.join(' · ')}</div>}
+                <BalancingNote />
+                <ExcludeNeedsLenderIdLine />
+              </div>
+            ) : null}
 
-          {!subset && (hasHadLoans || totalFundraising > 0) && loanCount === 0 && !downloading ? <NoResultsHelp /> : null}
+            {!subset && (hasHadLoans || totalFundraising > 0) && loanCount === 0 && !downloading ? <NoResultsHelp /> : null}
 
-          <LoadingLoansPanel />
-          {/* No fixed height: the list flex-fills the column, which is capped to
-              the viewport like its neighbours (see .results-col). */}
-          <InfiniteList
-            key={subset?.group ?? "all"}
-            className="loan_list_container"
-            items={filteredLoans}
-            itemHeight={82}
-            renderItem={(loan) => <LoanListItem key={loan.id} loan={loan} />}
-          />
+            <LoadingLoansPanel />
+            {/* No fixed height: the list flex-fills the column, which is capped to
+                the viewport like its neighbours (see .results-col). */}
+            <InfiniteList
+              key={subset?.group ?? "all"}
+              className="loan_list_container"
+              items={filteredLoans}
+              itemHeight={82}
+              renderItem={(loan) => <LoanListItem key={loan.id} loan={loan} compare={compare} />}
+            />
+          </>}
         </Col>
 
         {/* Loan detail panel, or the start panel when no loan is open */}

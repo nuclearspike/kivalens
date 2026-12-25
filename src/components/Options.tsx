@@ -119,6 +119,10 @@ export default function Options() {
     if (!had || lenderId) return
     requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-kl-set-lender-id]')?.focus())
   }, [lenderId])
+  const compareLoans = useUtilsStore(s => s.compareLoans)
+  const showAllLoans = useUtilsStore(s => s.showAllLoans)
+  const setCompareLoans = useUtilsStore(s => s.setCompareLoans)
+  const setShowAllLoans = useUtilsStore(s => s.setShowAllLoans)
   const aiWidgetDisabled = useUtilsStore((s) => s.aiWidgetDisabled)
   const setAiWidgetDisabled = useUtilsStore((s) => s.setAiWidgetDisabled)
 
@@ -260,6 +264,29 @@ export default function Options() {
                 label={t('show_distribution_graphs_when_selecting')}
                 checked={!opts.hide_criteria_graphs}
                 onChange={(e) => setOpts({ hide_criteria_graphs: !e.target.checked })}
+              />
+            </Card.Body>
+          </Card>
+
+          <Card className="mb-3" id="advanced">
+            <Card.Header>{t('advanced')}</Card.Header>
+            <Card.Body className="kl-search-options">
+              <Form.Check
+                id="kl-compare-loans"
+                label={<>
+                  <span id="kl-compare-label">{t('search_compare_loans')}</span>
+                  <Form.Text id="kl-compare-help" className="text-muted">{t('search_compare_help')}</Form.Text>
+                </>}
+                aria-labelledby="kl-compare-label"
+                aria-describedby="kl-compare-help"
+                checked={compareLoans}
+                onChange={e => setCompareLoans(e.target.checked)}
+              />
+              <Form.Check
+                id="kl-show-all-loans"
+                label={t('search_show_all')}
+                checked={showAllLoans}
+                onChange={e => setShowAllLoans(e.target.checked)}
               />
             </Card.Body>
           </Card>

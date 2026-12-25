@@ -1,0 +1,171 @@
+// The release gate runs this against its own dist. All browser requests stay local.
+import { expect, it } from 'vitest'
+import { chromium, type Page } from 'playwright-core'
+import { compressLoan, processListed } from '../../server/klCore.mjs'
+import { recorded } from './upstream'
+import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
+
+async function loadApp(page: Page) {
+  const batch = processListed(recorded('kiva-search-page.json').loans, recorded('kiva-loan-details.json').loans)
+  const loans = batch.kept.map(({ loan }) => compressLoan(loan))
+  page.setDefaultTimeout(4000)
+  await page.route('**/*', route => {
+    const { origin, pathname } = new URL(route.request().url())
+    if (origin !== 'http://localhost') return route.abort()
+    if (pathname === '/search' || pathname === '/options') return route.fulfill({ path: 'dist/index.html' })
+    if (pathname.startsWith('/assets/')) return route.fulfill({ path: 'dist' + pathname })
+    if (pathname === '/api/start') return route.fulfill({ json: {
+      batch: 1, pages: 1, loanLengths: [JSON.stringify(loans).length], descrLengths: [], builtAt: Date.now(),
+    } })
+    if (pathname === '/api/loans/1/1') return route.fulfill({ json: loans })
+    if (pathname === '/api/partners' || pathname === '/api/since/1') return route.fulfill({ json: [] })
+    if (pathname === '/api/options') return route.fulfill({ json: {} })
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('http://localhost/search')
+  await page.locator('.kl-layout-options input[value="simple"]:checked').waitFor()
+  await page.waitForFunction(() => localStorage.getItem('kl_saved_matches_v1') !== null)
+}
+
+async function measureOptions(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  const rows = await page.locator('.kl-search-options .form-check').evaluateAll(checks => checks.map(row => {
+    const box = row.getBoundingClientRect()
+    const input = row.querySelector('input')!.getBoundingClientRect()
+    const label = row.querySelector('label')!
+    const range = document.createRange()
+    range.selectNodeContents(label.querySelector('span') ?? label)
+    const text = range.getBoundingClientRect()
+    const help = document.querySelector('#kl-compare-help')!.getBoundingClientRect()
+    const padding = parseFloat(getComputedStyle(label).paddingTop)
+    return {
+      gap: text.left - input.right, inset: input.left - box.left, padding,
+      helpGap: Math.max(help.top - text.bottom, text.top - help.bottom),
+      right: box.right - text.right, target: label.getBoundingClientRect().height,
+    }
+  }))
+  expect(rows).toHaveLength(2)
+  for (const row of rows) {
+    expect(row.gap).toBeGreaterThanOrEqual(6)
+    expect(row.helpGap).toBeGreaterThanOrEqual(6)
+    expect(row.inset).toBeCloseTo(0)
+    expect(row.padding).toBeGreaterThanOrEqual(6)
+    expect(row.padding).toBeLessThanOrEqual(12)
+    expect(row.right).toBeGreaterThanOrEqual(-0.5)
+    expect(row.target).toBeGreaterThanOrEqual(44)
+  }
+}
+
+async function measureComparison(page: Page, count: number) {
+  const rows = await page.locator('.kl-compare-bar button').evaluateAll(measureControlSpacing)
+  expect(rows).toHaveLength(count)
+  // The buttons deliberately share the width of the results column.
+  expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+  const bar = await page.locator('.kl-compare-bar').boundingBox()
+  for (const row of rows) {
+    expect(row.box.left).toBeGreaterThanOrEqual(bar!.x)
+    expect(row.box.right).toBeLessThanOrEqual(bar!.x + bar!.width)
+    const peer = rows.find(other => other.box.top === row.box.top && other !== row)
+    if (peer) expect(peer.box.bottom).toEqual(row.box.bottom)
+  }
+  const checks = await page.locator('.kl-choice-toggle').evaluateAll(labels => labels.map(label => {
+    const box = label.getBoundingClientRect()
+    const input = label.querySelector('input')!.getBoundingClientRect()
+    const info = label.parentElement!.querySelector('.details')!.getBoundingClientRect()
+    return [box.width, box.height, box.left - info.right, input.left - box.left, box.right - input.right]
+  }))
+  expect(checks).toHaveLength(3)
+  for (const [width, height, gap, left, right] of checks) {
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44)
+    expect(gap).toBeGreaterThanOrEqual(6)
+    expect(left).toBeCloseTo(right)
+  }
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a filter and remembers both Advanced choices', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' })
+    await loadApp(page)
+    const results = page.locator('.results-col')
+    const loans = results.locator('.loan_list_item')
+    const compare = page.locator('#kl-compare-loans')
+    const showAll = page.locator('#kl-show-all-loans')
+    async function navigate(to: 'search' | 'options') {
+      const link = page.locator('[data-aikl="nav-' + to + '"]')
+      if (!await link.isVisible()) await page.locator('[aria-controls="kl-navbar-nav"]').click()
+      await link.click()
+      await page.locator(to === 'search' ? '.kl-layout-options' : '#kl-compare-loans').waitFor()
+    }
+    const search = () => navigate('search')
+    const options = () => navigate('options')
+    const controls = results.locator('.kl-compare-bar, .kl-choice-toggle')
+    expect(await results.locator('.loan_list_container, .no-results-help, .loan-count-bar, [data-aikl="bulk-add"]').count()).toBe(0)
+    await page.locator('[data-aikl="crit-sector"] input[role="combobox"]').fill('Agriculture')
+    await page.locator('.Select__option').filter({ hasText: 'Agriculture' }).first().click()
+    await loans.first().waitFor()
+    expect(await loans.count()).toBe(1)
+    expect(await controls.count()).toBe(0)
+    await page.getByRole('button', { name: 'Remove Sector: Agriculture' }).click()
+    await loans.first().waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await loans.first().waitFor()
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
+    await loans.first().waitFor({ state: 'detached' })
+    expect(await results.locator('.no-results-help, .loan-count-bar').count()).toBe(0)
+    await options()
+    expect(await compare.isChecked()).toBe(false)
+    expect(await showAll.isChecked()).toBe(false)
+    await measureOptions(page)
+    await showAll.check()
+    await search()
+    await loans.nth(2).waitFor()
+    expect(await controls.count()).toBe(0)
+    await options()
+    await compare.check()
+    await page.reload()
+    expect(await compare.isChecked()).toBe(true)
+    expect(await showAll.isChecked()).toBe(true)
+    await search()
+    const checks = results.getByRole('checkbox')
+    await checks.nth(2).waitFor()
+    await measureComparison(page, 2)
+    await results.getByRole('button', { name: 'Compare all' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await checks.nth(0).check()
+    await checks.nth(1).check()
+    await measureComparison(page, 3)
+    await results.getByRole('button', { name: /Compare 2/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await results.getByRole('button', { name: 'Clear' }).click()
+    expect(await results.locator('input:checked').count()).toBe(0)
+    for (const [language, width] of [['de', 360], ['ja', 800]] as const) {
+      await page.locator('.kl-language-menu button').first().click()
+      await page.locator('.kl-language-menu-list [lang="' + language + '"]').click()
+      await page.reload()
+      await page.locator('html[lang="' + language + '"]').waitFor()
+      await page.setViewportSize({ width, height: 900 })
+      await page.addStyleTag({ content: '.kl-compare-bar button, .kl-search-options * { font-size: 20px !important }' })
+      await checks.nth(2).waitFor()
+      await measureComparison(page, 2)
+      await checks.nth(0).check()
+      await checks.nth(1).check()
+      await measureComparison(page, 3)
+      await results.locator('.kl-compare-bar button').last().click()
+      await options()
+      await compare.waitFor()
+      await measureOptions(page)
+      await page.setViewportSize({ width: 1400, height: 900 })
+      await search()
+    }
+    await options()
+    await compare.uncheck()
+    await showAll.uncheck()
+    await search()
+    await page.locator('.kl-layout-options').waitFor()
+    expect(await loans.count()).toBe(0)
+    expect(await controls.count()).toBe(0)
+  } finally {
+    await browser.close()
+  }
+}, 30000)

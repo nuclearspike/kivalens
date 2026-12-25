@@ -89,7 +89,7 @@ describe('saved-search counts wait for the portfolio', () => {
   it('recounts both the list and the selected search when only the lender or saved criteria change', async () => {
     const savedSearches = useCriteriaStore.getState().savedSearches
     const lenderId = useUtilsStore.getState().lenderId
-    const mine = { loan: {}, partner: {}, portfolio: {} }
+    const mine = { loan: { country_code: 'KE' }, partner: {}, portfolio: {} }
     const loans = [{ id: 1 }, { id: 2 }, { id: 3 }]
     kl.filter = ((c: typeof mine) => loans.slice(0, 'sector' in c.loan ? 2 :
       useUtilsStore.getState().lenderId === 'first' ? 2 : 3)) as never

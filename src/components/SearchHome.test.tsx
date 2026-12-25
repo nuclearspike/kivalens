@@ -68,7 +68,7 @@ beforeEach(() => {
   kl.isReady = () => true
   kl.filter = vi.fn(() => LOANS.slice(0, 3)) as never
   useLoanStore.setState({ basket: [], pendingCheckout: null, loans: [], filteredLoans: [], downloading: true })
-  useUtilsStore.setState({ lenderId: '', lenderObj: null, lenderModalOpen: false })
+  useUtilsStore.setState({ lenderId: '', lenderObj: null, lenderModalOpen: false, showAllLoans: false })
   useCriteriaStore.setState({ savedSearches: savedSearchesBefore, lastKnown: freshCriteria(), lastSwitch: '' as never })
 })
 
@@ -229,6 +229,7 @@ describe('since the last visit', () => {
   it('counts the loans posted since, those the search finds, and the new ones in each saved search', async () => {
     lastVisit(48)
     const newer = [loan(5, { kl_posted_date: new Date(NOW - 2 * H) }), loan(6, { kl_posted_date: new Date(NOW - 3 * H) })]
+    useCriteriaStore.setState({ lastKnown: withSector('Retail') })
     useLoanStore.setState({ loans: [...LOANS, ...newer], filteredLoans: [newer[0], LOANS[0]], downloading: false })
     kl.filter = vi.fn(() => [newer[1], LOANS[1]]) as never
     useCriteriaStore.setState({ savedSearches: { ...savedSearchesBefore, 'Kenya farmers': withSector('Agriculture') } as never })
@@ -346,6 +347,7 @@ describe('the lender’s own Kiva lending', () => {
 describe('filter removal with no results', () => {
   it('explains the gain from zero and keeps the filter removable without an estimate', () => {
     useCriteriaStore.setState({ lastKnown: withSector('Retail') })
+    useUtilsStore.setState({ showAllLoans: true })
     kl.isReady = () => false
     render(<I18nProvider><NoResultsHelp /></I18nProvider>)
     const remove = screen.getByRole('button', { name: /Sector: Retail/ })
@@ -432,7 +434,8 @@ describe('the search on screen', () => {
   // Paul's own example: repaid within 6 months, borrowers younger than 25.
   const his = { ...f, loan: { ...f.loan, repaid_in_max: 6, age_max: 25 } } as Criteria
 
-  it('comes first and, for a search Reset left alone, says no criteria are set, with what it finds and the default sort', () => {
+  it('shows the unfiltered count and default sort after Reset when the lender opts in', () => {
+    useUtilsStore.setState({ showAllLoans: true })
     useLoanStore.setState({ basket: [{ loan_id: 1, amount: 25 }] })
     loansReady()
     renderHome()
@@ -464,6 +467,7 @@ describe('the search on screen', () => {
   })
 
   it('explains the hourly rate and the increase, without confusing the increase with the new total', async () => {
+    useUtilsStore.setState({ showAllLoans: true })
     const search = { ...f, loan: { ...f.loan, dollars_per_hour_min: 50 } } as Criteria
     useCriteriaStore.setState({ lastKnown: search })
     const withoutRate = Array<KivaLoan>(LOANS.length + 7191).fill(LOANS[0])
@@ -482,6 +486,7 @@ describe('the search on screen', () => {
   })
 
   it('distinguishes an unchanged count from a decrease when a filter is removed', async () => {
+    useUtilsStore.setState({ showAllLoans: true })
     useCriteriaStore.setState({ lastKnown: withSector('Retail') })
     loansReady(LOANS.slice(0, 3))
     renderHome()
@@ -496,15 +501,14 @@ describe('the search on screen', () => {
   it('follows every change to the search, and holds its count line while the loans load', () => {
     renderHome()
     const c = card('Your search')
+    expect(c).toHaveTextContent('Choose a filter or open a saved search to see loans.')
+    act(() => useCriteriaStore.setState({ lastKnown: his }))
     expect(c).toHaveTextContent('This search finds … loans.')
-    act(() => {
-      useCriteriaStore.setState({ lastKnown: his })
-      loansReady(LOANS.slice(0, 1))
-    })
+    act(() => loansReady(LOANS.slice(0, 1)))
     expect(c).toHaveTextContent('This search finds 1 loan.')
     expect(c).toHaveTextContent('Repaid in (mo): up to 6')
     act(() => useCriteriaStore.getState().startFresh())
-    expect(c).toHaveTextContent('No specific criteria set (matches all loans)')
+    expect(c).toHaveTextContent('Choose a filter or open a saved search to see loans.')
     expect(c).not.toHaveTextContent('Repaid in (mo)')
   })
 
@@ -538,7 +542,7 @@ describe('the search on screen', () => {
     loansReady()
     renderHome()
     const c = card('Your search')
-    expect(c).toHaveTextContent('No specific criteria set (matches all loans)')
+    expect(c).toHaveTextContent('Choose a filter or open a saved search to see loans.')
     expect(c).toHaveTextContent('Kept but not applied, because partner settings work only in MFI Only:')
     expect(c).toHaveTextContent('Risk Rating (stars): at least 3')
     act(() => useCriteriaStore.setState({ lastKnown: { ...bothMode, partner: { ...bothMode.partner, direct: 'mfi' } } as Criteria }))

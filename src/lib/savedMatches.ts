@@ -6,6 +6,7 @@ import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { asLoaded } from '../stores/criteriaStore'
 import type { Criteria, KivaLoan } from '../types'
 import { sameSearch } from './arrival'
+import { shouldRunSearch } from './freshCriteria'
 import { getPendingFilterReasons } from './filterReadiness'
 import { reasonOf, reportProblem } from './reportProblem'
 import { currentVisit, type VisitRecord } from './visits'
@@ -13,7 +14,8 @@ import { currentVisit, type VisitRecord } from './visits'
 export const MATCH_STORAGE = 'kl_saved_matches_v1'
 export type MatchGroup = 'new_posts' | 'newly_qualified'
 export interface SavedMatches {
-  total: number
+  /** null means no search. Zero means a search ran and found nothing. */
+  total: number | null
   new_posts: number[] | null
   newly_qualified: number[] | null
 }
@@ -53,7 +55,7 @@ function previousVisit(saved: History | null, visit: VisitRecord, lender: string
 
 export function countVisitMatches(
   saved: Record<string, Criteria>, catalog: KivaLoan[], lender: string, visit: VisitRecord,
-  pending: string[], kl = getKivaLoans(),
+  pending: string[], showAll = false, kl = getKivaLoans(),
 ): Map<string, SavedMatches> {
   const priorRecord = readMatches()
   const previous = previousVisit(priorRecord, visit, lender)
@@ -63,6 +65,10 @@ export function countVisitMatches(
   for (const [name, raw] of Object.entries(saved)) {
     try {
       const criteria = asLoaded(raw)
+      if (!shouldRunSearch(criteria, showAll)) {
+        counts.set(name, { total: null, new_posts: null, newly_qualified: null })
+        continue
+      }
       const found = kl.filter(criteria, false)
       const dependencies = balancersInUse(criteria)
       if (getPendingFilterReasons(criteria, pending, lender).length ||
@@ -97,6 +103,7 @@ export function countVisitMatches(
 }
 
 export function useSavedMatches() {
+  const showAll = useUtilsStore(s => s.showAllLoans)
   const saved = useCriteriaStore(s => s.savedSearches)
   const lender = useUtilsStore(s => s.lenderId)
   const catalog = useLoanStore(s => s.loans)
@@ -104,13 +111,13 @@ export function useSavedMatches() {
   const loading = useLoanStore(s => s.downloading)
   const pending = useLoanStore(s => s.pendingFilterDependencies)
   const balance = useLoanStore(s => s.balancerDataVersion)
-  const job = useMemo(() => ({ saved, catalog, lender, loading, pending, version, balance }),
-    [saved, catalog, lender, loading, pending, version, balance])
+  const job = useMemo(() => ({ saved, catalog, lender, loading, pending, version, balance, showAll }),
+    [saved, catalog, lender, loading, pending, version, balance, showAll])
   const [done, setDone] = useState<{ job: typeof job; counts: Map<string, SavedMatches> }>()
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!getKivaLoans()?.isReady()) return
-      setDone({ job, counts: countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending) })
+      setDone({ job, counts: countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll) })
     }, 50)
     return () => clearTimeout(timer)
   }, [job])

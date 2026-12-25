@@ -1,4 +1,5 @@
 import type { Criteria } from '../types'
+import { shouldRunSearch } from './freshCriteria'
 import { activeCriteria, type ActiveCrit } from './criteriaActive'
 import { LOAN_SLIDERS, PARTNER_SLIDERS, withDataMax } from './sliderConfig'
 
@@ -63,17 +64,19 @@ function* closest(
 
 export function* searchChanges(
   c: Criteria, ids: string[], current: number, maxima: Record<string, number>,
-  count: (criteria: Criteria) => number, suggest: boolean,
+  count: (criteria: Criteria) => number, suggest: boolean, showAll = false,
 ): Generator<null | { change: Change; kind: 'remove' | 'adjust' }> {
   const active = activeCriteria(c)
   const ranges: ActiveCrit[] = []
   for (const id of ids) {
     const criteria = withoutLine(c, id)
     if (!criteria) continue
-    const total = count(criteria)
-    yield { kind: 'remove', change: { id, criteria, count: total } }
+    // Removing the last filter leaves the list idle. Do not promise a
+    // full catalog, but still look for a less restrictive range.
+    const total = shouldRunSearch(criteria, showAll) ? count(criteria) : undefined
+    if (total !== undefined) yield { kind: 'remove', change: { id, criteria, count: total } }
     const field = active.find(a => a.id === id)
-    if (suggest && total > current && field?.range) ranges.push(field)
+    if (suggest && (total === undefined || total > current) && field?.range) ranges.push(field)
   }
   for (const field of ranges) {
     const lower = yield* closest(c, field, 'min', current, maxima, count)

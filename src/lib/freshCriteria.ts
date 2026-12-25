@@ -1,5 +1,12 @@
 import type { Criteria } from '../types'
+import { activeFilterIds, balancersInUse } from '../../server/loanFilter.mjs'
 import { freshCriteria as fresh } from '../../server/criteriaFields.mjs'
+
+// Sorting and the preference to exclude loans already funded do not start a
+// search. Use the engine's rules for blank values, result caps and held fields.
+export function shouldRunSearch(criteria: Criteria, showAll: boolean): boolean {
+  return showAll || activeFilterIds(criteria).length > 0 || balancersInUse(criteria).length > 0
+}
 
 /** What Reset sets (see freshCriteria in criteriaFields.mjs, which the assistant's reset shares). */
 export function freshCriteria(): Criteria {

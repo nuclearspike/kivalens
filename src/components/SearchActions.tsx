@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getKivaLoans } from '../api/kiva'
 import { useI18n } from '../i18n'
+import { shouldRunSearch } from '../lib/freshCriteria'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { sameSearch } from '../lib/arrival'
 import { describeCriteria, lineText, removalTitle, type CriteriaLine, type DescribeDeps } from '../lib/describeCriteria'
@@ -23,6 +24,8 @@ export function SearchActions({ lines, kept, deps, edit }: Props) {
   const { t, number } = i18n
   const criteria = useCriteriaStore(s => s.lastKnown)
   const setCriteria = useCriteriaStore(s => s.setCriteria)
+  const showAll = useUtilsStore(s => s.showAllLoans)
+  const hasQuery = shouldRunSearch(criteria, showAll)
   const results = useLoanStore(s => s.filteredLoans)
   const maxima = useLoanStore(s => s.sliderMaxima)
   const pending = useLoanStore(s => s.pendingFilterDependencies)
@@ -32,15 +35,15 @@ export function SearchActions({ lines, kept, deps, edit }: Props) {
   const balance = useLoanStore(s => s.balancerDataVersion)
   const [undo, setUndo] = useState<{ before: Criteria; after: Criteria }>()
   const ids = [...lines, ...kept].map(l => l.id).join(',')
-  const request = useMemo(() => ({ criteria, results, maxima, pending, lender, ids, loading, version, balance }),
-    [criteria, results, maxima, pending, lender, ids, loading, version, balance])
+  const request = useMemo(() => ({ criteria, results, maxima, pending, lender, ids, loading, version, balance, showAll }),
+    [criteria, results, maxima, pending, lender, ids, loading, version, balance, showAll])
   const [answer, setAnswer] = useState<{ request: typeof request; remove: Change[]; adjust: Change[] }>()
   useEffect(() => {
     const kl = getKivaLoans()
-    if (!request.ids || request.loading || !kl?.isReady() ||
+    if (!hasQuery || !request.ids || request.loading || !kl?.isReady() ||
         getPendingFilterReasons(request.criteria, request.pending, request.lender).length) return
     const iter = searchChanges(request.criteria, request.ids.split(','), request.results.length, request.maxima,
-      next => kl.filter(next, false).length, request.results.length <= FEW_RESULTS)
+      next => kl.filter(next, false).length, request.results.length <= FEW_RESULTS, request.showAll)
     const remove: Change[] = [], adjust: Change[] = []
     let timer: ReturnType<typeof setTimeout>
     const compute = () => {
@@ -61,7 +64,7 @@ export function SearchActions({ lines, kept, deps, edit }: Props) {
     }
     timer = setTimeout(compute, 40)
     return () => clearTimeout(timer)
-  }, [request])
+  }, [request, hasQuery])
   const changes = answer?.request === request ? answer : null
   const apply = (next: Criteria) => {
     setCriteria(next)
@@ -89,8 +92,8 @@ export function SearchActions({ lines, kept, deps, edit }: Props) {
     )
   }
   return <>
-    {lines.length > 0 ? <CriteriaSummary lines={lines} level={4} renderLine={renderLine} /> : <p>{t('no_specific_criteria_set_matches')}</p>}
-    {!lines.some(l => l.id === 'loan.sort') && <button type="button" className="kl-link-button kl-home-note"
+    {lines.length > 0 ? <CriteriaSummary lines={lines} level={4} renderLine={renderLine} /> : hasQuery && <p>{t('no_specific_criteria_set_matches')}</p>}
+    {hasQuery && !lines.some(l => l.id === 'loan.sort') && <button type="button" className="kl-link-button kl-home-note"
       onClick={() => edit?.('loan.sort')}>{t('home_search_default_sort')}</button>}
     {kept.length > 0 && <div className="kl-home-not-applied">
       <p className="kl-home-note">{t('home_search_partner_not_applied')}</p>

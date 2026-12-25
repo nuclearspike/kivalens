@@ -205,6 +205,7 @@ export function SavedSearches() {
   const checkedNames = useMemo(() => searches.filter((n) => checked[n]), [searches, checked])
 
   const matchingCount = selected ? matches?.get(selected)?.total : undefined
+  const countLabel = (count: number | null | undefined) => count === null ? '—' : count ?? '…'
 
   // A shared link (?import=) carries other lenders' searches. It asks first,
   // names what it would add, and is taken out of the address either way, so a
@@ -529,7 +530,7 @@ export function SavedSearches() {
                     onClick={(e) => handleToggleCheck(name, e)}
                     style={{ marginRight: 6 }}
                   />
-                  <span className="saved-search-count">{matches?.get(name)?.total ?? '…'}</span>
+                  <span className="saved-search-count">{countLabel(matches?.get(name)?.total)}</span>
                   {/* The whole name, wrapping: a cut-off name hides which search it is (Paul, 2026-09-28). */}
                   <span className="kl-saved-search-name" style={{ flex: 1, minWidth: 0 }}>
                      {t(name)}
@@ -602,7 +603,7 @@ export function SavedSearches() {
               <button type="button" className="kl-link-button" onClick={() => setSelected(null)}>{t('home_new_title')}</button>
               <div style={{ marginBottom: 16 }}>
                 <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--kl-green-text)' }}>
-                  {matchingCount === 1 ? t('home_loans_one', { count: number(matchingCount) })
+                  {matchingCount === null ? t('no_filters_set') : matchingCount === 1 ? t('home_loans_one', { count: number(matchingCount) })
                     : t('count_matching_loans', { count: matchingCount === undefined ? '…' : number(matchingCount) })}
                 </span>
               </div>
@@ -636,7 +637,7 @@ export function SavedSearches() {
               ) : (
                 <Card>
                   <Card.Body>
-                    <p style={{ color: 'var(--kl-text-muted)', marginBottom: 0 }}>{t('no_specific_criteria_set_matches')}</p>
+                    <p style={{ color: 'var(--kl-text-muted)', marginBottom: 0 }}>{t(matchingCount === null ? 'search_choose_filter' : 'no_specific_criteria_set_matches')}</p>
                   </Card.Body>
                 </Card>
               )}

@@ -47,7 +47,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
 
   const [searchNames, setSearchNames] = useState<string[]>(() => getSavedSearchNames())
   // A count is undefined while its search waits for part of the lender's portfolio (countSavedSearch).
-  const [searchCounts, setSearchCounts] = useState<Record<string, number | undefined>>({})
+  const [searchCounts, setSearchCounts] = useState<Record<string, number | undefined | null>>({})
   const [menuOpen, setMenuOpen] = useState(false)
 
   const refreshNames = useCallback(() => {
@@ -56,11 +56,11 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
     const kl = getKivaLoans()
     if (kl?.isReady()) {
       const savedSearches = useCriteriaStore.getState().savedSearches
-      const counts: Record<string, number | undefined> = {}
+      const counts: Record<string, number | undefined | null> = {}
       for (const name of names) {
         const crit = savedSearches[name]
         if (crit) {
-          counts[name] = countSavedSearch(kl, crit)
+          counts[name] = countSavedSearch(kl, crit, useUtilsStore.getState().showAllLoans)
         }
       }
       setSearchCounts(counts)
@@ -151,7 +151,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
                   style={{ display: 'flex', alignItems: 'center' }}
                 >
                   {name in searchCounts ? (
-                    <span className="saved-search-count">{searchCounts[name] ?? '…'}</span>
+                    <span className="saved-search-count">{searchCounts[name] === null ? '—' : searchCounts[name] ?? '…'}</span>
                   ) : null}
                   <span>{t(name)}</span>
                   {!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}

@@ -158,8 +158,10 @@ describe('saving range limits', () => {
     expect(store().getSavedSearch(searchName)?.loan).toMatchObject({ age_min: 41, age_max: 70 })
 
     act(() => store().startFresh())
+    expect(container.querySelector('[data-aikl="crit-age"]')).toBeNull()
     act(() => store().loadSearch(searchName))
-    expect(row.getByText('41 – 70')).toBeInTheDocument()
+    // Simple remounts this row when its saved range becomes active again.
+    expect(within(container.querySelector<HTMLElement>('[data-aikl="crit-age"]')!).getByText('41 – 70')).toBeInTheDocument()
   })
 
   it('restores a typed 90 and an open Max when the scale grows from 90 to 100', () => {

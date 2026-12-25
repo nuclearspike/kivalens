@@ -142,6 +142,7 @@ describe('criteria panel counts under "Limit to 1 per Country"', () => {
   it("the bar under a moving handle says what choosing that bar returns", () => {
     render(<Search />)
     act(() => vi.advanceTimersByTime(250))
+    fireEvent.click(within(document.body).getByRole('button', { name: /More criteria/ }))
     const [low] = within(row('borrower_count')).getAllByRole('slider')
     act(() => {
       fireEvent.keyDown(low, { key: 'ArrowRight', keyCode: 39 })

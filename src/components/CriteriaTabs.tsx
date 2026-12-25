@@ -1674,7 +1674,8 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
         partnerOf: (loan) => getPartnerForLoan(loan, kl),
       },
       SINGLE_SELECT_VALUES[helperTarget.key],
-      filteredLoans,
+      // An idle list is empty even though there are choices in the catalog.
+      filteredLoans.length ? filteredLoans : undefined,
     )
   }, [criteria, filteredLoans, helperTarget, hideGraphs])
 

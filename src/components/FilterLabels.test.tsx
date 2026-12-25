@@ -98,14 +98,17 @@ describe('the Partners page filters', () => {
 })
 
 describe("Search's criteria tabs", () => {
-  const renderTabs = () =>
-    render(
+  afterEach(() => localStorage.removeItem('kl_criteria_layout_v1'))
+  const renderTabs = () => {
+    localStorage.setItem('kl_criteria_layout_v1', '{"choice":"all"}')
+    return render(
       <I18nProvider>
         <MemoryRouter>
           <CriteriaTabs />
         </MemoryRouter>
       </I18nProvider>,
     )
+  }
   const pane = () => document.querySelector('.tab-pane.active')!
 
   it.each([

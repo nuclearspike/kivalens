@@ -10,7 +10,7 @@ import { useLoanStore } from './loanStore'
 import { useUtilsStore } from './utilsStore'
 import { balancerScope, balancersInUse, balancesByPartner, listText, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
 import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
-import { freshThen } from '../lib/freshCriteria'
+import { freshThen, shouldRunSearch } from '../lib/freshCriteria'
 import { noteEvent } from '../lib/rum/usageEvents'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { sameSearch } from '../lib/arrival'
@@ -92,7 +92,7 @@ export function isSearchInForce(criteria: Criteria | undefined, current: Criteri
 
 /**
  * How many loans a saved search finds as it runs once loaded (asLoaded: an old shape
- * read as loadSearch reads it, in the mode it runs in); 0 when it cannot be run. Undefined while a balancer it applies is still being read from the lender's
+ * read as loadSearch reads it, in the mode it runs in); null for an idle search. Undefined while a balancer it applies is still being read from the lender's
  * portfolio: until then the filter runs without that balancer's list, and "Countries
  * I Don't Have" would show every country (Paul, 2026-09-28). Filtering first asks for
  * the missing part; lists count again when it arrives (loanStore.balancerDataVersion).
@@ -103,9 +103,11 @@ export function countSavedSearch(
     balancerPending?: (sliceBy: string, include: string) => boolean
   },
   criteria: Criteria,
-): number | undefined {
+  showAll = false,
+): number | undefined | null {
   try {
     const running = asLoaded(criteria)
+    if (!shouldRunSearch(running, showAll)) return null
     const found = kl.filter(running, false).length
     if (balancersInUse(running).some(([slice, include]) => kl.balancerPending?.(slice, include))) return undefined
     return found
