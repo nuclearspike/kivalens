@@ -1,5 +1,5 @@
 [
-  { "date": "2026-12-26", "items": ["news_card_details", "news_filter_display", "news_ask_preferences", "news_rss_guide", "news_swipe_loan"] },
+  { "date": "2026-12-26", "items": ["news_named_cards", "news_first_cards", "news_borrower_region", "news_search_text", "news_partner_photo", "news_mfi_counts", "news_card_details", "news_filter_display", "news_ask_preferences", "news_rss_guide", "news_swipe_loan"] },
   { "date": "2026-12-25", "items": ["news_loan_drawer", "news_search_counts", "news_rss_restart", "news_search_start", "news_compare_option"] },
   { "date": "2026-12-20", "items": ["news_import_report"] },
   { "date": "2026-12-17", "items": ["news_ask_kiva_policy_help"] },
