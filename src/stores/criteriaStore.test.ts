@@ -282,6 +282,7 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
     expect(countSavedSearch(kl, crit({ partner: { direct: 'both', partners: '246' } }))).toBe(3)
     expect(seen[0]).toMatchObject({ partner: { direct: 'mfi', partners: '246' } })
     expect(countSavedSearch({ filter: () => [] }, crit(), true)).toBe(0)
+    expectProblemReports('Count saved search matches: not loaded')
     expect(countSavedSearch({ filter: () => { throw new Error('not loaded') } }, crit(), true)).toBeUndefined()
   })
 
