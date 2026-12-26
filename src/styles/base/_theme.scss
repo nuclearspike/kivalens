@@ -49,6 +49,8 @@
   --kl-green-dark: #1a3d2e;
   --kl-focus-ring: rgba(44, 140, 94, 0.5);
   --kl-criterion-active: #fffbe3;
+  --kl-criterion-label: var(--kl-text);
+  --kl-criterion-marker: transparent;
   --kl-row-hover: #e4f1ea;
   --kl-row-selected: #a0cbb7;
   --kl-row-funded: #d5d5d5;
@@ -151,7 +153,10 @@
   --kl-green-border: #2c4a3b;
   --kl-green-dark: #1a3d2e;
   --kl-focus-ring: rgba(95, 207, 154, 0.6);
-  --kl-criterion-active: #3b351c;
+  // Leave the glass slider handles and histograms on their normal backdrop.
+  --kl-criterion-active: rgba(0, 0, 0, 0);
+  --kl-criterion-label: var(--kl-green-text-hover);
+  --kl-criterion-marker: var(--kl-green-text);
   --kl-row-hover: #1f2f27;
   --kl-row-selected: #1f4332;
   --kl-row-funded: #2c302e;

@@ -17,7 +17,11 @@ function tokensOf(mixin: string): Record<string, string> {
   const shared = source.match(/:root \{([\s\S]*?)@include kl-light-tokens;/)
   const out: Record<string, string> = {}
   for (const text of [shared?.[1] ?? '', block[1]]) {
-    for (const m of text.matchAll(/--kl-([a-z0-9-]+):\s*([^;]+);/g)) out[m[1]] = m[2].trim()
+    for (const m of text.matchAll(/--kl-([a-z0-9-]+):\s*([^;]+);/g)) {
+      const value = m[2].trim()
+      const alias = value.match(/^var\(--kl-([a-z0-9-]+)\)$/)
+      out[m[1]] = alias ? out[alias[1]] : value
+    }
   }
   return out
 }
@@ -83,6 +87,14 @@ const GRAPHIC_PAIRS: [string, string][] = [
   ['green-text', 'bg'], ['green-text', 'green-light'], ['green-text', 'green-border'],
 ]
 
+it('keeps dark active filters free of the amber fill and gives the marker and label contrast', () => {
+  const dark = tokensOf('kl-dark-tokens')
+  const bg = parse(dark.bg)
+  expect(over(parse(dark['criterion-active']), bg)).toEqual(bg)
+  expect(contrast(parse(dark['criterion-marker']), bg)).toBeGreaterThanOrEqual(3)
+  expect(contrast(parse(dark['criterion-label']), bg)).toBeGreaterThanOrEqual(4.5)
+})
+
 it('keeps active filters closer to the light page background than a warning tint', () => {
   const light = tokensOf('kl-light-tokens')
   const [r, g, b] = parse(light.bg)
@@ -111,7 +123,7 @@ describe.each([
 
   it.each(PAIRS)('%s on %s reaches 4.5:1', (fg, bg, base) => {
     for (const name of [fg, bg, base].filter(Boolean) as string[]) expect(tokens[name], `token --kl-${name}`).toBeDefined()
-    const backdrop = base ? parse(tokens[base]) : ([255, 255, 255, 1] as RGBA)
+    const backdrop = parse(tokens[base ?? 'bg'])
     const fill = over(parse(tokens[bg]), backdrop)
     const ratio = contrast(over(parse(tokens[fg]), fill), fill)
     expect(Math.round(ratio * 100) / 100, `--kl-${fg} on --kl-${bg}`).toBeGreaterThanOrEqual(4.5)

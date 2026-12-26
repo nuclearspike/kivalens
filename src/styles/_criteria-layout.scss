@@ -295,7 +295,12 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     align-items: stretch;
     border-top: 1px solid var(--kl-border);
     &:hover { background: var(--kl-bg-subtle); }
-    &[data-active="true"] { background: var(--kl-criterion-active); }
+    &[data-active="true"] {
+      background: var(--kl-criterion-active);
+      color: var(--kl-criterion-label);
+      // Keep the row's own shadow available for the drop indicator.
+      .kl-layout-grip { box-shadow: inset 3px 0 var(--kl-criterion-marker); }
+    }
     &[data-drag="true"] { background: var(--kl-green-light); }
     &[data-drop="before"] { box-shadow: inset 0 3px var(--kl-green-text); }
     &[data-drop="after"] { box-shadow: inset 0 -3px var(--kl-green-text); }

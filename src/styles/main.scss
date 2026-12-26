@@ -959,7 +959,22 @@ html:has(.kl-loan-phone) {
 
 // The whole criterion stays marked after focus moves to another control.
 [data-aikl^="crit-"][data-active="true"] {
+  position: relative;
   background-color: var(--kl-criterion-active);
+
+  &.kl-imported-cap,
+  > .kl-field-label { color: var(--kl-criterion-label); }
+
+  // Use the existing left gutter. A border would shift the label or slider.
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -8px;
+    width: 3px;
+    background-color: var(--kl-criterion-marker);
+    pointer-events: none;
+  }
 }
 
 .row > .kl-search-criteria-col {

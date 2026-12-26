@@ -4,6 +4,77 @@ import { chromium, type Page } from 'playwright-core'
 import { loadApp } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
+it.runIf(process.env.KL_TEST_BUILD === '1')('marks active filters in dark mode without tinting the sliders or moving the fields', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1660, height: 900 }, colorScheme: 'dark' })
+    await loadApp(page)
+    // The three rows in Expiring Soon. The URL works even when today's loans do not match.
+    await page.goto('http://localhost/search?sort=expiring&still_needed=25..&expiring_in_days=..3')
+    const active = page.locator('.kl-criterion-rows [data-active="true"]')
+    await active.first().waitFor()
+    const measure = () => active.evaluateAll(rows => rows.map(row => {
+      const marker = getComputedStyle(row, '::before')
+      const box = row.getBoundingClientRect()
+      const label = row.querySelector('.kl-field-label')!
+      const control = row.querySelector('.kl-field-control')!.getBoundingClientRect()
+      const name = label.querySelector('label')!.getBoundingClientRect()
+      const left = box.left + parseFloat(marker.left)
+      return {
+        field: row.getAttribute('data-aikl'),
+        fill: getComputedStyle(row).backgroundColor, ink: getComputedStyle(label).color,
+        marker: marker.backgroundColor, left, gap: name.left - left - parseFloat(marker.width),
+        width: parseFloat(marker.width), overflow: row.scrollWidth - row.clientWidth,
+        geometry: [box.left, box.width, box.height, name.left, name.width, control.left, control.width],
+      }
+    }))
+    const clear = 'rgba(0, 0, 0, 0)'
+    for (const width of [1660, 360]) {
+      if (width === 360) {
+        await page.locator('.kl-language-menu button').first().click()
+        await page.locator('.kl-language-menu-list [lang="de"]').click()
+        await page.locator('html[lang="de"]').waitFor()
+        await page.setViewportSize({ width, height: 800 })
+        await page.addStyleTag({ content: '.kl-criterion-rows, .kl-field-label label { font-size: 20px !important }' })
+      }
+      await page.evaluate(() => document.fonts.ready)
+      const dark = await measure()
+      expect(dark.map(row => row.field)).toEqual(['crit-sort', 'crit-still_needed', 'crit-expiring_in_days'])
+      const idle = page.locator('[data-aikl="crit-sector"]')
+      const normal = await idle.locator('.kl-field-label').evaluate(el => getComputedStyle(el).color)
+      for (const row of dark) {
+        expect(row.fill).toBe(clear)
+        expect(row.ink).not.toBe(normal)
+        expect(row.marker).not.toBe(clear)
+        expect(row.left).toBeGreaterThanOrEqual(0)
+        expect(row.width).toBeGreaterThanOrEqual(2)
+        expect(row.gap).toBeGreaterThanOrEqual(5)
+        expect(row.overflow).toBeLessThanOrEqual(1)
+      }
+      await page.emulateMedia({ colorScheme: 'light' })
+      const light = await measure()
+      expect(light.map(row => row.geometry)).toEqual(dark.map(row => row.geometry))
+      for (const row of light) {
+        expect(row.fill).not.toBe(clear)
+        expect(row.marker).toBe(clear)
+      }
+      await page.emulateMedia({ colorScheme: 'dark' })
+    }
+    await page.locator('.kl-layout-shell > .kl-customize').click()
+    const edited = page.locator('.kl-layout-list > [data-active="true"]')
+    await edited.first().waitFor()
+    expect(await edited.count()).toBe(3)
+    const grip = edited.first().locator('.kl-layout-grip')
+    expect(await grip.evaluate(el => getComputedStyle(el).boxShadow)).toContain('inset')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-aikl="reset"]').click()
+    await active.first().waitFor({ state: 'detached' })
+    expect(await active.count()).toBe(0)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 it.runIf(process.env.KL_TEST_BUILD === '1')('opens Countries by count and moves focus and scroll to the first row after each sort', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
