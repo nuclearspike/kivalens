@@ -67,11 +67,16 @@ export function nextVisit(stored: VisitRecord | null, now: number): VisitRecord 
 }
 
 let current: VisitRecord | null = null
+// Keep the original record in memory for migrations before a new visit
+// replaces its start time and the evidence of an earlier first return.
+let beforeLoad: VisitRecord | null = null
+export const visitBeforeLoad = () => beforeLoad
 
 /** This page load's visit, worked out on first use and remembered for the page's life. */
 export function currentVisit(now: number = Date.now(), store: KeyValueStorage | null = storage()): VisitRecord {
   if (!current) {
-    current = nextVisit(read(store), now)
+    beforeLoad = read(store)
+    current = nextVisit(beforeLoad, now)
     write(store, current)
     startSeenUpdates(store)
   }
@@ -107,5 +112,6 @@ function startSeenUpdates(store: KeyValueStorage | null): void {
 
 /** Tests only. */
 export function resetVisitForTests(): void {
+  beforeLoad = null
   current = null
 }

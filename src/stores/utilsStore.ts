@@ -48,6 +48,7 @@ export interface UtilsState {
   showAllLoansChosen: boolean
   /** Initial layout for this browser. Each saved view takes precedence. */
   defaultLayout: 'simple' | 'all' | undefined
+  defaultLoanViews?: { cards: 'basic' | 'detailed'; drawer: 'basic' | 'detailed' }
   /** Sticky sort for criteria multi-select dropdowns: alphabetical or by count. */
   criteriaSortMode: 'abc' | 'count'
   /** Sticky: the Teams graphs draw Kiva's totals as sent instead of totalled in date order. */
@@ -62,7 +63,8 @@ export interface UtilsState {
   sharedVars: Record<string, unknown>
 }
 
-export const defaultResultMode = (state: UtilsState) => state.defaultLayout === 'all' ? 'detailed' : 'basic'
+export const defaultResultMode = (state: UtilsState) =>
+  state.defaultLoanViews?.cards ?? (state.defaultLayout === 'all' ? 'detailed' : 'basic')
 
 export interface UtilsActions {
   setLenderId: (id: string, lenderObj?: LenderObj | null) => void
@@ -334,6 +336,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         compareLoans: state.compareLoans,
         showRssTab: state.showRssTab,
         defaultLayout: state.defaultLayout,
+        defaultLoanViews: state.defaultLoanViews,
         // Automatic store writes must not turn a first-visit default into an opt-out.
         showAllLoans: state.showAllLoansChosen ? state.showAllLoans : undefined,
         criteriaSortMode: state.criteriaSortMode,

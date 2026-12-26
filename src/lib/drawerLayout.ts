@@ -52,8 +52,11 @@ function parseDesign(value: unknown): DrawerDesign {
   }))
 }
 
-// The browser default is independent of the lender's card choice.
-export const defaultDrawerMode = () => defaultResultMode(useUtilsStore.getState())
+// The drawer and cards began using Basic in different releases.
+export function defaultDrawerMode() {
+  const state = useUtilsStore.getState()
+  return state.defaultLoanViews?.drawer ?? defaultResultMode(state)
+}
 
 export function readDrawer(tab: DrawerTab): DrawerSettings {
   try {

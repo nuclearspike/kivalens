@@ -234,18 +234,22 @@ it('offers the built-in Pays Back Fast after a rename without adding it back to 
 })
 
 it.each([
-  { earlierVisits: 1, layout: 'simple' },
-  { earlierVisits: 2, layout: 'all' },
-])('keeps the layout from an older version after $earlierVisits prior visits', ({ earlierVisits, layout }) => {
-  const gap = 2 * 60 * 60_000
-  const then = Date.now() - gap
+  ['2026-12-26T03:43:35Z', false, 'all', 'detailed', 'detailed'],
+  ['2026-12-26T03:43:36Z', false, 'simple', 'detailed', 'detailed'],
+  ['2026-12-26T11:10:19Z', false, 'simple', 'detailed', 'detailed'],
+  ['2026-12-26T11:10:20Z', false, 'simple', 'basic', 'detailed'],
+  ['2026-12-26T22:51:53Z', false, 'simple', 'basic', 'detailed'],
+  ['2026-12-26T22:51:54Z', false, 'simple', 'basic', 'basic'],
+  ['2026-12-26T22:51:54Z', true, 'all', 'detailed', 'detailed'],
+] as const)('keeps the defaults from %s (already returning: %s)', (at, returning, criteria, cards, drawer) => {
+  const start = Date.parse(at)
   localStorage.setItem(VISITS_KEY, JSON.stringify({
-    start: then, seen: then, previousEnd: earlierVisits === 1 ? null : then - gap,
+    start, seen: start + 60_000, previousEnd: returning ? start - 7_200_000 : null,
   }))
-  initializeSearchDefaults(currentVisit())
-  expect(useUtilsStore.getState().defaultLayout).toBe(layout)
-  expect(JSON.parse(localStorage.getItem('kivalens-utils')!).state.defaultLayout).toBe(layout)
-  expect(useUtilsStore.getState().showAllLoans).toBe(true)
+  initializeSearchDefaults(currentVisit(Date.parse('2026-12-27T12:00Z')))
+  const defaults = { defaultLayout: criteria, defaultLoanViews: { cards, drawer } }
+  expect(useUtilsStore.getState()).toMatchObject({ ...defaults, showAllLoans: true })
+  expect(JSON.parse(localStorage.getItem('kivalens-utils')!).state).toMatchObject(defaults)
 })
 
 it('keeps Simple after the new lender saves a search and returns with a basket', () => {

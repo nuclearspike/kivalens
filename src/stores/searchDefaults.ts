@@ -1,15 +1,47 @@
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { isReturning } from '../lib/searchStages'
-import type { VisitRecord } from '../lib/visits'
+import { visitBeforeLoad, type VisitRecord } from '../lib/visits'
 import { useCriteriaHistory } from './criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from './criteriaStore'
 import { useLoanStore } from './loanStore'
 import { useUtilsStore } from './utilsStore'
 
-// Visit signals affect the welcome panel and unfiltered results. Only use them
-// to choose a layout once, before this browser has a default of its own.
+// The first production release of each simplified view (Heroku, UTC).
+// Older browsers stored explicit choices but not the defaults they saw.
+const SIMPLE_CRITERIA = Date.parse('2026-12-26T03:43:36Z') // v734
+const BASIC_CARDS = Date.parse('2026-12-26T11:10:20Z') // v737
+const BASIC_DRAWER = Date.parse('2026-12-26T22:51:54Z') // v739
+
+function initialLayouts(at: number) {
+  return {
+    defaultLayout: at < SIMPLE_CRITERIA ? 'all' : 'simple',
+    defaultLoanViews: {
+      cards: at < BASIC_CARDS ? 'detailed' : 'basic',
+      drawer: at < BASIC_DRAWER ? 'detailed' : 'basic',
+    },
+  } as const
+}
+
+const fullLayouts = initialLayouts(0)
+const newLayouts = initialLayouts(BASIC_DRAWER)
+
+// v740 recorded a single browser default. It assigned Simple on every
+// first return, including after a first visit that predated Basic.
+function migrateLayouts(visit: VisitRecord, returning: boolean, layout: 'simple' | 'all' | undefined) {
+  const prior = visitBeforeLoad()
+  if (layout === 'all') return fullLayouts
+  if (layout === 'simple') {
+    return prior?.firstReturn && prior.previousEnd !== null ? initialLayouts(prior.previousEnd) : newLayouts
+  }
+  if (returning && !visit.firstReturn) return fullLayouts
+  // A first visit can cross a release. Prefer its start to the last time
+  // the tab was visible. Ignore clock changes that put it in the future.
+  if (prior && prior.seen <= visit.seen) return initialLayouts(prior.start)
+  return visit.previousEnd === null ? newLayouts : initialLayouts(visit.previousEnd)
+}
+
 export function initializeSearchDefaults(visit: VisitRecord) {
-  const { lenderId, defaultLayout, showAllLoansChosen, showAllLoans } = useUtilsStore.getState()
+  const { lenderId, defaultLayout, defaultLoanViews, showAllLoansChosen, showAllLoans } = useUtilsStore.getState()
   const { savedSearches } = useCriteriaStore.getState()
   const returning = isReturning({
     previousVisitEnd: visit.previousEnd,
@@ -18,15 +50,12 @@ export function initializeSearchDefaults(visit: VisitRecord) {
     basketCount: useLoanStore.getState().basket.length,
     lenderId,
   })
-  // Older versions did not record the initial layout. A browser with only
-  // its first visit behind it should keep Simple too. Established lenders
-  // without a saved default keep the full layout they already saw.
-  const layout = defaultLayout ?? (returning && !visit.firstReturn ? 'all' : 'simple')
   const showAll = showAllLoansChosen ? showAllLoans : returning
-  if (layout === defaultLayout && showAll === showAllLoans) return
+  if (defaultLoanViews && showAll === showAllLoans) return
 
   try {
-    useUtilsStore.setState({ defaultLayout: layout, showAllLoans: showAll })
+    const defaults = defaultLoanViews ? {} : migrateLayouts(visit, returning, defaultLayout)
+    useUtilsStore.setState({ ...defaults, showAllLoans: showAll })
   } catch (error) {
     // Zustand applies the in-memory defaults before it writes the Options store.
     reportProblem('Save search defaults: ' + reasonOf(error))

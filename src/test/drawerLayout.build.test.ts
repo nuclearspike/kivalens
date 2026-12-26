@@ -13,13 +13,65 @@ async function openLoan(page: Page) {
     social_performance_strengths: [{ id: 1, name: 'Anti-poverty', description: 'Example strength' }],
   }
   await loadApp(page, { loanDetails: true, partners: [partner] })
-  await page.locator('.kl-search-start button').click()
+  const start = page.locator('.kl-search-start button')
+  if (await start.isVisible()) await start.click()
   const loan = (id: number) => page.locator('.loan_list_item[href^="/loans/' + id + '"]')
   await loan(first.id).click()
   const drawer = page.locator('.kl-loan-drawer')
   await drawer.locator('.kl-facts').waitFor()
   return { drawer, next: loan(second.id) }
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views across upgrades without forcing other views to change', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    // These browsers used each release's defaults without selecting a layout.
+    for (const [at, criteria, cards, tabs, firstReturn] of [
+      ['2026-12-25T12:00Z', 'all', 'Detailed', 'Detailed', false],
+      ['2026-12-26T09:00Z', 'simple', 'Detailed', 'Detailed', false],
+      ['2026-12-26T15:00Z', 'simple', 'Basic', 'Detailed', false],
+      ['2026-12-26T23:00Z', 'simple', 'Basic', 'Basic', false],
+      ['2026-12-25T12:00Z', 'all', 'Detailed', 'Detailed', true],
+    ] as const) {
+      const original = Date.parse(at)
+      // v740 could save Simple on the first return after a Detailed-only release.
+      const seen = firstReturn ? Date.parse('2026-12-26T23:15Z') : original
+      const storage = [{ name: 'kl_visits', value: JSON.stringify({
+        start: seen, seen, previousEnd: firstReturn ? original : null, firstReturn,
+      }) }]
+      if (firstReturn) storage.push({ name: 'kivalens-utils', value: JSON.stringify({ version: 1, state: { defaultLayout: 'simple' } }) })
+      const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 },
+        storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: storage }] },
+      })
+      await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
+      const { drawer } = await openLoan(page)
+      const active = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
+      const card = () => page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')
+      expect(await card(), at).toBe(cards)
+      expect(await active(), at).toBe(tabs)
+      expect(await page.locator('.kl-layout-options input:checked').inputValue(), at).toBe(criteria)
+      if (tabs === 'Detailed') await drawer.locator('.recharts-wrapper').waitFor()
+      await drawer.locator('.kl-partner-tab button').click()
+      expect(await active(), at).toBe(tabs)
+      const profile = drawer.locator('.PartnerDetail .kl-drawer-content')
+      expect((await profile.innerText()).includes('Profitability')).toBe(tabs === 'Detailed')
+      expect(await page.evaluate(() => ['kl_result_layout_v1', 'kl_drawer_details_v1', 'kl_drawer_partner_v1']
+        .map(key => localStorage.getItem(key)))).toEqual([null, null, null])
+      if (tabs === 'Detailed') await drawer.getByRole('button', { name: 'Basic', exact: true }).click()
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await profile.waitFor()
+      expect(await active()).toBe('Basic')
+      await drawer.locator('.kl-loan-tabs button').nth(1).click()
+      expect(await active()).toBe(tabs)
+      expect(await card()).toBe(cards)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('starts new lenders in Basic and remembers explicit choices on each tab', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
