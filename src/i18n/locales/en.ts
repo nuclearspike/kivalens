@@ -9,6 +9,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Select search criteria by topic or by column. You can combine several topics.',
   'news_criteria_keys': 'To move a criterion with the arrow keys, first click its handle or use Tab to reach it.',
   'news_filter_count': 'Hover over a filter’s remove button to see how the number of results would change.',
+  'news_sticky_basic': 'New lenders keep Simple criteria and Basic views on later visits until they choose another layout.',
   'news_basic_drawer': 'On your first visit, Details and Partner open in Basic. Each tab remembers the view you choose.',
   'news_drawer_layouts': 'On the Details and Partner tabs, select Custom to hide or reorder sections and fields.',
   'news_hide_ask': 'Select Hide beside Ask KivaLens. To show it again, go to Options → AI Assistant.',
