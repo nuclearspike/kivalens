@@ -4,6 +4,71 @@ import { chromium, type Page } from 'playwright-core'
 import { loadApp } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
+it.runIf(process.env.KL_TEST_BUILD === '1')('opens Countries by count and moves focus and scroll to the first row after each sort', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+    await loadApp(page)
+    const country = page.locator('[data-aikl="crit-country_code"]').first()
+    const input = country.getByRole('combobox')
+    const menu = page.locator('.Select__menu-list')
+    const first = menu.getByRole('option').first()
+    const sort = (name: string) => menu.getByRole('button', { name, exact: true })
+    async function checkSortButtons() {
+      const rows = await menu.getByRole('button').evaluateAll(measureControlSpacing)
+      expect(rows).toHaveLength(2)
+      expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+      expect(rows[0].box.top).toBe(rows[1].box.top)
+      expect(rows[0].box.bottom).toBe(rows[1].box.bottom)
+    }
+    async function atTop(mode: string) {
+      expect(await sort(mode).getAttribute('aria-pressed')).toBe('true')
+      expect(await menu.evaluate(el => el.scrollTop)).toBe(0)
+      // On macOS react-select announces focus via a live region instead of aria-activedescendant.
+      expect(await input.evaluate(el => el === document.activeElement)).toBe(true)
+      expect(await first.evaluate(el => el.classList.contains('Select__option--is-focused'))).toBe(true)
+      expect(await first.evaluate(el => el.getBoundingClientRect().top >= el.closest('.Select__menu-list')!.querySelector('button')!.getBoundingClientRect().bottom)).toBe(true)
+    }
+    await input.click()
+    await atTop('Count')
+    await checkSortButtons()
+    const counts = await menu.getByRole('option').evaluateAll(options => options.map(option =>
+      Number(option.querySelector('.kl-opt-count')?.textContent ?? 0)))
+    expect(counts[0]).toBeGreaterThan(0)
+    expect(counts).toEqual([...counts].sort((a, b) => b - a))
+    const top = await first.locator('.kl-opt-bar > span').first().innerText()
+    await sort('ABC').click()
+    await atTop('ABC')
+    expect(await first.innerText()).toContain('Afghanistan')
+    await input.press('End')
+    expect(await menu.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await sort('Count').click()
+    await atTop('Count')
+    await input.press('Enter')
+    expect(await country.locator('.Select__multi-value').innerText()).toBe(top)
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
+    await input.click()
+    await sort('ABC').click()
+    await page.reload()
+    await page.locator('.kl-search-idle').waitFor()
+    await input.click()
+    await atTop('ABC')
+    await sort('Count').click()
+    await atTop('Count')
+    await input.press('Escape')
+    await page.locator('.kl-language-menu button').first().click()
+    await page.locator('.kl-language-menu-list [lang="pt-BR"]').click()
+    await page.locator('html[lang="pt-BR"]').waitFor()
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.addStyleTag({ content: '.Select__menu-list button { font-size: 20px !important }' })
+    await input.click()
+    await atTop('Quantidade')
+    await checkSortButtons()
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 async function checkRangeFields(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const fields = page.getByRole('dialog').getByRole('spinbutton')

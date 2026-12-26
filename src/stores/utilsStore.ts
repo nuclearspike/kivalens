@@ -110,7 +110,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       showAllLoans: false,
       showAllLoansChosen: false,
       defaultLayout: 'simple',
-      criteriaSortMode: 'abc',
+      criteriaSortMode: 'count',
       teamGraphsRaw: false,
       aiServerEnabled: null,
       aiCallout: null,
@@ -305,6 +305,10 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
     })),
     {
       name: 'kivalens-utils',
+      // Version 0 wrote ABC before the lender ever touched a menu. Start those
+      // browsers on Count once, then retain either choice across visits.
+      version: 1,
+      migrate: (stored): Partial<UtilsState> => ({ ...(stored as Partial<UtilsState>), criteriaSortMode: 'count' }),
       partialize: (state) => ({
         lenderId: state.lenderId,
         aiWidgetDisabled: state.aiWidgetDisabled,

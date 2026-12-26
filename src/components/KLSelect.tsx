@@ -1,7 +1,7 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import ReactSelect, { components as RSComponents } from 'react-select'
-import type { GroupBase, Props, OptionProps, MenuListProps, MultiValueGenericProps, SingleValueProps } from 'react-select'
+import type { GroupBase, Props, OptionProps, MenuListProps, MultiValueGenericProps, SingleValueProps, SelectInstance } from 'react-select'
 import { useI18n } from '../i18n'
 
 type SortMode = 'abc' | 'count'
@@ -32,7 +32,7 @@ interface KLDistExtra {
   klDistribution?: Record<string, number>
   klNote?: string | null
   klMaxCount?: number
-  klSortMode?: SortMode
+  klSortMode: SortMode
   klOnSortMode?: (mode: SortMode) => void
 }
 
@@ -84,13 +84,14 @@ function DistOption(op: AnyOption) {
 function DistMenuList(ml: AnyMenuList) {
   const { t } = useI18n()
   const sp = ml.selectProps as unknown as KLDistExtra
-  const sortMode: SortMode = sp.klSortMode ?? 'abc'
+  const sortMode = sp.klSortMode
   const onSortMode = sp.klOnSortMode
   // Fire on mousedown (preventDefault keeps the menu open): inside an open menu the
   // click event is unreliable across re-renders.
   const tab = (mode: SortMode, text: string) => (
     <button
       type="button"
+      aria-pressed={sortMode === mode}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -104,7 +105,10 @@ function DistMenuList(ml: AnyMenuList) {
         color: sortMode === mode ? 'var(--kl-on-accent)' : 'var(--kl-green-text)',
         fontWeight: 600,
         fontSize: 13,
-        padding: '8px 0',
+        padding: '8px',
+        minHeight: 44,
+        minWidth: 44,
+        overflowWrap: 'anywhere',
         cursor: 'pointer',
         lineHeight: 1.2,
       }}
@@ -119,7 +123,7 @@ function DistMenuList(ml: AnyMenuList) {
         onMouseDown={(e) => e.preventDefault()}
         style={{ padding: '2px 4px 6px', position: 'sticky', top: 0, background: 'var(--kl-surface-raised)', zIndex: 2, borderBottom: '1px solid var(--kl-line)' }}
       >
-        <div style={{ display: 'flex', gap: 4 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
           {tab('abc', t('sort_abc'))}
           {tab('count', t('sort_count'))}
         </div>
@@ -145,8 +149,19 @@ export default function KLSelect<
   IsMulti extends boolean = false,
   Group extends GroupBase<Option> = GroupBase<Option>,
 >(props: Props<Option, IsMulti, Group> & KLDistProps) {
-  const { distribution, distributionNote, sortMode = 'abc', onSortMode, options, components, ...rest } = props
+  const { distribution, distributionNote, sortMode = 'count', onSortMode, options, components, ...rest } = props
   const hasDist = !!distribution && Array.isArray(options)
+  const select = useRef<SelectInstance<Option, IsMulti, Group>>(null)
+
+  // react-select follows the previously focused option across a reorder. Start
+  // at the top when counts first appear or the lender changes sort, but leave
+  // ordinary typing and background count updates alone.
+  useLayoutEffect(() => {
+    const current = select.current
+    if (!hasDist || !current?.props.menuIsOpen) return
+    if (current.menuListRef) current.menuListRef.scrollTop = 0
+    current.focusOption('first')
+  }, [hasDist, sortMode])
 
   const maxCount = useMemo(() => {
     if (!distribution) return 0
@@ -196,5 +211,5 @@ export default function KLSelect<
     klOnSortMode: onSortMode,
     ...rest,
   } as unknown as Props<Option, IsMulti, Group>
-  return <ReactSelect {...allProps} />
+  return <ReactSelect {...allProps} ref={select} />
 }

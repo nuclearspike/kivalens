@@ -187,6 +187,26 @@ describe('toggles', () => {
     expect(store().aiServerEnabled).toBe(true)
   })
 
+  it('defaults criteria menus to the most matches first', () => {
+    expect(useUtilsStore.getInitialState().criteriaSortMode).toBe('count')
+  })
+
+  it('replaces the old automatic ABC value once, keeps other options and remembers a later ABC choice', async () => {
+    const before = store()
+    try {
+      localStorage.setItem('kivalens-utils', JSON.stringify({
+        version: 0, state: { criteriaSortMode: 'abc', showAllLoans: true, teamGraphsRaw: true },
+      }))
+      await useUtilsStore.persist.rehydrate()
+      expect(store()).toMatchObject({ criteriaSortMode: 'count', showAllLoans: true, showAllLoansChosen: true, teamGraphsRaw: true })
+      store().setCriteriaSortMode('abc')
+      await useUtilsStore.persist.rehydrate()
+      expect(store().criteriaSortMode).toBe('abc')
+    } finally {
+      useUtilsStore.setState(before, true)
+    }
+  })
+
   it.each(['abc', 'count'] as const)('criteria sort mode accepts %s', (mode) => {
     store().setCriteriaSortMode(mode)
     expect(store().criteriaSortMode).toBe(mode)

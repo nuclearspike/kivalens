@@ -277,16 +277,15 @@ function SelectRow({
   canAll?: boolean
   /** what each Any / All / None mode would give; null while no value is chosen */
   aanCounts?: () => AanCounts | null
-  /** focus/menu-open: reports the facet's viewport top for the floating graph */
-  onInspect?: (top?: number) => void
-  /** blur: lets the parent dismiss the floating graph (with a grace delay) */
+  /** Use the menu's lifetime for counts. Focus also fires after a menu closes. */
+  onInspect?: () => void
   onInspectEnd?: () => void
   /** criteria field key — exposes data-aikl="crit-<key>" so the AI can point here */
   fieldKey?: string
   active: boolean
   /** a Partner tab list, whose entries are read as the partner tester reads them (partnerTerms) */
   partnerField?: boolean
-  /** option label -> count; draws in-list distribution bars + the sort tabs */
+  /** Option value to count for the distribution bars and sort buttons. */
   distribution?: Record<string, number>
   /** The result caps the counts apply (resultCapsText); said under the sort tabs. */
   distributionNote?: string | null
@@ -297,9 +296,6 @@ function SelectRow({
   const localizedLabel = t(label)
   const localizedHelp = helpText ? t(helpText) : undefined
   const localizedOptions = useMemo(() => options.map((option) => ({ ...option, label: t(option.label) })), [options, t])
-  // react-select refocuses its input right after its menu closes; that
-  // spurious focus must not (re-)arm this row's distribution graph.
-  const selfSuppressUntil = useRef(0)
 
   const selectedOptions = useMemo(() => {
     if (!isMulti) {
@@ -347,15 +343,8 @@ function SelectRow({
             options={localizedOptions}
             value={selectedOptions}
             onChange={handleChange as (newVal: MultiValue<SelectOption> | SingleValue<SelectOption>) => void}
-            onFocus={(e) => {
-              if (Date.now() < selfSuppressUntil.current) return
-              onInspect?.((e.target as HTMLElement)?.getBoundingClientRect?.().top)
-            }}
-            onMenuOpen={() => onInspect?.()}
-            onMenuClose={() => {
-              selfSuppressUntil.current = Date.now() + 300
-            }}
-            onBlur={onInspectEnd}
+            onMenuOpen={onInspect}
+            onMenuClose={onInspectEnd}
             placeholder=""
             isClearable={isMulti}
             menuPortalTarget={document.body}
@@ -1004,7 +993,7 @@ export function LoanCriteriaPanel({
 }: {
   criteria: Criteria
   onUpdate: (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
-  onInspectSelect: (group: 'loan' | 'partner', key: string, canAll?: boolean, top?: number) => void
+  onInspectSelect: (group: 'loan' | 'partner', key: string, canAll?: boolean) => void
   onInspectEnd: () => void
   countAanModes: (group: 'loan' | 'partner', key: string, canAll?: boolean, draft?: string) => AanCounts | null
   distribution?: Record<string, number>
@@ -1078,7 +1067,7 @@ export function LoanCriteriaPanel({
           helpText={sel.helpText}
           canAll={sel.canAll}
           aanCounts={sel.hasAan ? () => countAanModes('loan', sel.key, sel.canAll) : undefined}
-          onInspect={sel.showDistribution ? (top) => onInspectSelect('loan', sel.key, sel.canAll, top) : undefined}
+          onInspect={sel.showDistribution ? () => onInspectSelect('loan', sel.key, sel.canAll) : undefined}
           onInspectEnd={onInspectEnd}
           distribution={sel.showDistribution && distributionKey === sel.key ? distribution : undefined}
           distributionNote={capsText}
@@ -1170,7 +1159,7 @@ export function PartnerCriteriaPanel({
 }: {
   criteria: Criteria
   onUpdate: (group: 'loan' | 'partner' | 'portfolio', key: string, value: unknown) => void
-  onInspectSelect: (group: 'loan' | 'partner', key: string, canAll?: boolean, top?: number) => void
+  onInspectSelect: (group: 'loan' | 'partner', key: string, canAll?: boolean) => void
   onInspectEnd: () => void
   countAanModes: (group: 'loan' | 'partner', key: string, canAll?: boolean) => AanCounts | null
   /** Removes every partner criterion, leaving the MFI/Direct choice as it is. */
@@ -1250,7 +1239,7 @@ export function PartnerCriteriaPanel({
           helpText={sel.helpText}
           canAll={sel.canAll}
           aanCounts={sel.hasAan ? () => countAanModes('partner', sel.key, sel.canAll) : undefined}
-          onInspect={sel.showDistribution ? (top) => onInspectSelect('partner', sel.key, sel.canAll, top) : undefined}
+          onInspect={sel.showDistribution ? () => onInspectSelect('partner', sel.key, sel.canAll) : undefined}
           onInspectEnd={onInspectEnd}
           distribution={sel.showDistribution && distributionKey === sel.key ? distribution : undefined}
           distributionNote={capsText}
@@ -1661,13 +1650,10 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   const aiCriteriaTab = useUtilsStore((s) => s.aiCriteriaTab)
   const [activeTab, setActiveTab] = useState<string>(() => aiCriteriaTab?.tab ?? 'borrower')
   const [helperTarget, setHelperTarget] = useState<HelperChartTarget | null>(null)
-  const removeGraphTimer = useRef(0)
-  // react-select refocuses its input after closing the menu on an outside
-  // click; suppress that follow-up onFocus so it can't re-arm the graph.
-  const suppressInspectUntil = useRef(0)
+
   const hideGraphs = !!lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs
 
-  // What each option of the focused dropdown would give, keyed by option value,
+  // What each option of the open dropdown would give, keyed by option value,
   // through the search's result caps (src/lib/optionCounts.ts). Computed at render
   // from what is already loaded: kl.filter() and kl.matching() run synchronously
   // over loaded data, they are not fetches.
@@ -1938,44 +1924,12 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   // it unanswered, since a yes would have no panel to apply to.
   useEffect(() => () => closeMfiOnlyDialogRef.current?.(), [])
 
-  const handleInspectSelect = useCallback(
-    (group: 'loan' | 'partner', key: string, canAll = false) => {
-      if (hideGraphs) return
-      if (Date.now() < suppressInspectUntil.current) return
-      window.clearTimeout(removeGraphTimer.current)
-      setHelperTarget({ group, key, canAll })
-    },
-    [hideGraphs],
-  )
+  const handleInspectSelect = useCallback((group: 'loan' | 'partner', key: string, canAll = false) => {
+    if (!hideGraphs) setHelperTarget({ group, key, canAll })
+  }, [hideGraphs])
+  const handleInspectEnd = useCallback(() => setHelperTarget(null), [])
 
-  // Delay removal on blur so clicks inside the popover land first
-  const handleInspectEnd = useCallback(() => {
-    window.clearTimeout(removeGraphTimer.current)
-    removeGraphTimer.current = window.setTimeout(() => {
-      setHelperTarget(null)
-    }, 200)
-  }, [])
-
-  useEffect(() => () => window.clearTimeout(removeGraphTimer.current), [])
-
-  // Blur alone is unreliable (react-select refocuses internally on menu
-  // close), so also dismiss on any mousedown outside the popover/selects.
-  useEffect(() => {
-    if (!helperChart) return
-    const onDocMouseDown = (e: MouseEvent) => {
-      const target = e.target as Element | null
-      if (!target?.closest) return
-      if (target.closest('.kl-helper-popover')) return
-      if (target.closest('[class*="Select__"]')) return
-      suppressInspectUntil.current = Date.now() + 400
-      window.clearTimeout(removeGraphTimer.current)
-      setHelperTarget(null)
-    }
-    document.addEventListener('mousedown', onDocMouseDown)
-    return () => document.removeEventListener('mousedown', onDocMouseDown)
-  }, [helperChart, handleInspectEnd])
-
-  // The focused field's counts, fed INTO its own dropdown as in-list bars.
+  // The open menu's counts appear as bars behind its options.
   const distributionMap = helperChart ?? undefined
 
   const panels = [
