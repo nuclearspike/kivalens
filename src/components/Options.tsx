@@ -344,10 +344,11 @@ export default function Options() {
           </Card>
 
           {/* --- AI Assistant --- */}
-          <Card className="mb-3">
+          <Card className="mb-3" id="ai-assistant" tabIndex={-1}>
             <Card.Header>{t('ai_assistant')}</Card.Header>
             <Card.Body>
               <Form.Check
+                id="kl-show-assistant"
                 type="checkbox"
                 label={t('show_ask_kivalens_ai_assistant')}
                 checked={!aiWidgetDisabled}

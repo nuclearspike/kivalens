@@ -391,6 +391,7 @@ const catalog: Record<string, string> = {
   'australia_new_zealand': 'Austrália/Nova Zelândia',
   'ask_about_finding_loans_ellipsis': 'Pergunte como encontrar empréstimos…',
   'ask_kivalens': 'Perguntar ao KivaLens',
+  'ask_hidden': 'Você pode voltar a exibir “Perguntar ao KivaLens” em {options}.',
   'ask_kivalens_ai_assistant_conversations': 'Conversas com o assistente de IA Ask KivaLens',
   'ask_kivalens_suggestion': 'Pedir uma sugestão ao KivaLens',
   'authenticated_kiva_session': 'Autenticado com sua sessão da Kiva.',

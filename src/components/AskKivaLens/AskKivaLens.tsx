@@ -120,10 +120,12 @@ function ChartBubble({ spec }: { spec: ChartSpec }) {
 }
 
 export default function AskKivaLens() {
-  const { t, locale, currency } = useI18n()
+  const { t, tx, locale, currency } = useI18n()
   const open = useUtilsStore((s) => s.askKlOpen)
   const askKlSeed = useUtilsStore((s) => s.askKlSeed)
   const disabled = useUtilsStore((s) => s.aiWidgetDisabled)
+  const setDisabled = useUtilsStore((s) => s.setAiWidgetDisabled)
+  const [notice, setNotice] = useState<'shown' | 'focused'>()
   const aiServerEnabled = useUtilsStore((s) => s.aiServerEnabled)
   const setAiServerEnabled = useUtilsStore((s) => s.setAiServerEnabled)
   const openAskKl = useUtilsStore((s) => s.openAskKl)
@@ -169,7 +171,7 @@ export default function AskKivaLens() {
   // Eyes follow the cursor (cross-eyed when it's between them). Pure DOM.
   useEffect(() => {
     const root = rootRef.current
-    if (!root || typeof window === 'undefined') return
+    if (disabled || !root || typeof window === 'undefined') return
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     const MAX = 5 // max pupil travel within the eye (px) — reaches the inner edge so it goes fully cross-eyed
     // Coalesce to one DOM write per animation frame. A raw mousemove listener
@@ -553,15 +555,47 @@ export default function AskKivaLens() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  if (disabled || aiServerEnabled !== true) return null
+  // Pause the timeout while a keyboard user is on the link or dismiss button.
+  useEffect(() => {
+    if (notice !== 'shown') return
+    const timer = window.setTimeout(() => setNotice(undefined), 10000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  // A change via Options must not replay the last Hide notice.
+  if (!disabled && notice) setNotice(undefined)
+  if (aiServerEnabled !== true || (disabled && !notice)) return null
+
+  const dismissNotice = () => setNotice(undefined)
 
   return (
     <div className="ask-kl" ref={rootRef}>
-      {!open && (
-        <button type="button" className="ask-kl-chip" aria-label={t('open_kivalens_ai_assistant')} onClick={() => openAskKl()}>
-          <Eyes />
-          <span>{t('ask_kivalens')}</span>
-        </button>
+      <div role="status" className="ask-kl-status">
+        {disabled && notice && (
+          <div className="ask-kl-notice" onFocus={() => setNotice('focused')} onBlur={() => setNotice('shown')}
+            onKeyDown={e => { if (e.key === 'Escape') dismissNotice() }}>
+            <span>{tx('ask_hidden', {
+              options: <Link to="/options#ai-assistant" onClick={dismissNotice}>{t('options')} → {t('ai_assistant')}</Link>,
+            })}</span>
+            <button type="button" aria-label={t('dismiss')} title={t('dismiss')} onClick={dismissNotice}>
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M2 2l12 12M14 2L2 14" />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
+      {!open && !disabled && (
+        <div className="ask-kl-launcher" role="group" aria-label={t('ask_kivalens')}>
+          <button type="button" className="ask-kl-chip" aria-label={t('open_kivalens_ai_assistant')} onClick={() => openAskKl()}>
+            <Eyes />
+            <span>{t('ask_kivalens')}</span>
+          </button>
+          <button type="button" className="ask-kl-hide" onClick={() => {
+            setDisabled(true)
+            setNotice('shown')
+          }}>{t('hide')}</button>
+        </div>
       )}
       {open && (
         <div className="ask-kl-panel" role="dialog" aria-label={t('kivalens_ai_assistant')}>

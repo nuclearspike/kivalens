@@ -182,6 +182,8 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       },
 
       openAskKl: (seed?: string) => {
+        // A saved open chat or a shortcut must not reopen a hidden assistant.
+        if (get().aiWidgetDisabled) return
         set((state) => {
           state.askKlOpen = true
           if (seed) state.askKlSeed = seed
@@ -207,7 +209,10 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       setAiWidgetDisabled: (disabled: boolean) => {
         set((state) => {
           state.aiWidgetDisabled = disabled
-          if (disabled) state.askKlOpen = false
+          if (disabled) {
+            state.askKlOpen = false
+            state.askKlSeed = null
+          }
         })
       },
 

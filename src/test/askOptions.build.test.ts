@@ -106,3 +106,81 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the search filters in the fee
     expect(await checkCopy(page)).toContain('expiring_in_days=..3')
   } finally { await browser.close() }
 })
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('hides the Ask bar and links to the same saved choice in Options', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const phone of [false, true]) {
+      const page = await browser.newPage({
+        locale: phone ? 'de-DE' : 'en-US', viewport: phone ? { width: 320, height: 740 } : { width: 1440, height: 900 },
+        hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light', reducedMotion: 'reduce',
+      })
+      await localChat(page)
+      const requests: string[] = []
+      page.on('request', request => { if (request.url().endsWith('/api/chat')) requests.push(request.url()) })
+      await page.goto('http://localhost/search')
+      const launcher = page.locator('.ask-kl-chip')
+      const hide = page.locator('.ask-kl').getByRole('button', { name: phone ? 'Ausblenden' : 'Hide', exact: true })
+      const popup = page.locator('.ask-kl [role="status"]')
+      const option = page.locator('#kl-show-assistant')
+      await launcher.waitFor()
+      if (phone) await page.addStyleTag({ content: '.ask-kl { font-size: 20px !important }' })
+      await page.evaluate(() => document.fonts.ready)
+      expect(await hide.isVisible()).toBe(true)
+      const [ask, dismiss] = await page.locator('.ask-kl button').evaluateAll(measureControlSpacing)
+      // The two halves of the pill share a divider. Include the animated eyes
+      // in the label bounds, and check the insets on both sides of that divider.
+      ask.content.push(await launcher.locator('.ask-kl-eyes').evaluate(el => el.getBoundingClientRect().toJSON()))
+      expect(ask.box.top).toBe(dismiss.box.top)
+      expect(ask.box.bottom).toBe(dismiss.box.bottom)
+      expect(ask.box.right).toBeCloseTo(dismiss.box.left)
+      expect(ask.box.left).toBeGreaterThanOrEqual(6)
+      expect(dismiss.box.right).toBeLessThanOrEqual(page.viewportSize()!.width - 6)
+      for (const row of [ask, dismiss]) {
+        expect(row.box.bottom - row.box.top).toBeGreaterThanOrEqual(44)
+        expect(row.box.right - row.box.left).toBeGreaterThanOrEqual(44)
+        expect(Math.min(...row.content.map(box => box.left)) - row.box.left).toBeGreaterThanOrEqual(6)
+        expect(row.box.right - Math.max(...row.content.map(box => box.right))).toBeGreaterThanOrEqual(6)
+        expect(Math.max(...row.padding)).toBeLessThanOrEqual(row.font)
+      }
+      if (phone) await hide.tap()
+      else await hide.press('Enter')
+      const link = popup.getByRole('link')
+      await link.waitFor()
+      expect(await launcher.count()).toBe(0)
+      expect(await page.locator('.ask-kl-panel').count()).toBe(0)
+      expect(await popup.innerText()).toContain(phone ? 'Einstellungen' : 'Options')
+      expect(await link.getAttribute('href')).toBe('/options#ai-assistant')
+      const close = popup.getByRole('button')
+      expect(controlSpacingErrors(await close.evaluateAll(measureControlSpacing))).toEqual([])
+      expect(await popup.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      if (phone) await link.tap()
+      else await link.click()
+      await option.waitFor()
+      await expect.poll(() => page.locator('#ai-assistant').evaluate(el => el === document.activeElement)).toBe(true)
+      expect(await option.isChecked()).toBe(false)
+      expect(await link.count()).toBe(0)
+      await page.reload()
+      await option.waitFor()
+      expect(await option.isChecked()).toBe(false)
+      expect(await launcher.count()).toBe(0)
+      expect(await link.count()).toBe(0)
+      await option.check()
+      await launcher.waitFor()
+      await page.reload()
+      await launcher.waitFor()
+      expect(await option.isChecked()).toBe(true)
+      await launcher.click()
+      await page.locator('.ask-kl-foot input').waitFor()
+      await page.locator('.ask-kl-close').click()
+      await launcher.waitFor()
+      await hide.click()
+      await close.click()
+      expect(await launcher.count()).toBe(0)
+      expect(await link.count()).toBe(0)
+      expect(await option.isChecked()).toBe(false)
+      expect(requests).toEqual([])
+      await page.close()
+    }
+  } finally { await browser.close() }
+}, 30000)

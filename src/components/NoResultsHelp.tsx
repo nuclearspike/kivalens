@@ -18,7 +18,7 @@ export function NoResultsHelp() {
   const lastKnown = useCriteriaStore((s) => s.lastKnown)
   const setCriteria = useCriteriaStore((s) => s.setCriteria)
   const startFresh = useCriteriaStore((s) => s.startFresh)
-  const aiServerEnabled = useUtilsStore((s) => s.aiServerEnabled)
+  const showAssistant = useUtilsStore((s) => s.aiServerEnabled && !s.aiWidgetDisabled)
   const openAskKl = useUtilsStore((s) => s.openAskKl)
   const lenderId = useUtilsStore((s) => s.lenderId)
 
@@ -85,7 +85,7 @@ export function NoResultsHelp() {
           <div style={{ fontSize: 13, color: 'var(--kl-text-muted)' }}>{t('no_removable_filters_detected')}</div>
         )}
         <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {aiServerEnabled ? (
+          {showAssistant ? (
             <Button
               size="sm"
               variant="success"

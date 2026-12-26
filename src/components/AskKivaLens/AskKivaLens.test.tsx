@@ -15,10 +15,34 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.mocked(streamChat).mockReset()
-  useUtilsStore.setState({ askKlOpen: false, aiServerEnabled: null })
+  vi.useRealTimers()
+  useUtilsStore.setState({ askKlOpen: false, aiServerEnabled: null, aiWidgetDisabled: false })
 })
 
 describe('Ask KivaLens', () => {
+  it('keeps the draft, pauses the Hide notice on focus and never sends a chat', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ enabled: true })))
+    useUtilsStore.setState({ askKlOpen: true, aiServerEnabled: true })
+    await act(async () => { render(<MemoryRouter><AskKivaLens /></MemoryRouter>) })
+    fireEvent.change(screen.getByLabelText(en.message_kivalens_assistant), { target: { value: 'Unsent question' } })
+    fireEvent.click(screen.getByRole('button', { name: en.minimize }))
+    fireEvent.click(screen.getByRole('button', { name: en.hide }))
+    const link = screen.getByRole('link', { name: 'Options → AI Assistant' })
+    expect(screen.getByRole('status')).toHaveTextContent('You can show Ask KivaLens again in Options → AI Assistant.')
+    act(() => link.focus())
+    act(() => { vi.advanceTimersByTime(12000) })
+    expect(link).toHaveFocus()
+    act(() => link.blur())
+    act(() => { vi.advanceTimersByTime(10000) })
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    act(() => useUtilsStore.getState().setAiWidgetDisabled(false))
+    fireEvent.click(screen.getByRole('button', { name: en.open_kivalens_ai_assistant }))
+    expect(screen.getByLabelText(en.message_kivalens_assistant)).toHaveValue('Unsent question')
+    expect(streamChat).not.toHaveBeenCalled()
+  })
+
   it('a chat closed while text is streaming in sets nothing afterwards, and nothing throws', async () => {
     // The page's frames, run when the test says.
     const frames: Array<FrameRequestCallback | null> = []

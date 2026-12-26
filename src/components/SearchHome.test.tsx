@@ -370,6 +370,18 @@ describe('the lender’s own Kiva lending', () => {
 })
 
 describe('filter removal with no results', () => {
+  it('offers the suggestion shortcut only while the assistant is visible', () => {
+    useUtilsStore.setState({ aiServerEnabled: true, aiWidgetDisabled: false })
+    render(<I18nProvider><NoResultsHelp /></I18nProvider>)
+    const shortcut = () => screen.queryByRole('button', { name: /Ask KivaLens for a suggestion/ })
+    expect(shortcut()).toBeVisible()
+    act(() => useUtilsStore.getState().setAiWidgetDisabled(true))
+    expect(shortcut()).toBeNull()
+    act(() => useUtilsStore.getState().setAiWidgetDisabled(false))
+    expect(shortcut()).toBeVisible()
+    act(() => useUtilsStore.setState({ aiServerEnabled: null }))
+  })
+
   it('explains the gain from zero and keeps the filter removable without an estimate', () => {
     useCriteriaStore.setState({ lastKnown: withSector('Retail') })
     useUtilsStore.setState({ showAllLoans: true })

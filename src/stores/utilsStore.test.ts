@@ -182,6 +182,17 @@ describe('toggles', () => {
     expect(store().aiWidgetDisabled).toBe(false)
   })
 
+  it('ignores a saved open panel and pending suggestions while the assistant is hidden', () => {
+    store().openAskKl('pending')
+    store().setAiWidgetDisabled(true)
+    store().openAskKl()
+    store().openAskKl('later')
+    expect(store().askKlOpen).toBe(false)
+    store().setAiWidgetDisabled(false)
+    expect(store().consumeAskKlSeed()).toBeNull()
+    expect(store().askKlOpen).toBe(false)
+  })
+
   it('AI server-enabled flag round-trips', () => {
     store().setAiServerEnabled(true)
     expect(store().aiServerEnabled).toBe(true)

@@ -391,6 +391,7 @@ const catalog: Record<string, string> = {
   'australia_new_zealand': '澳大利亚/新西兰',
   'ask_about_finding_loans_ellipsis': '询问如何查找贷款…',
   'ask_kivalens': '询问 KivaLens',
+  'ask_hidden': '您可以在{options}中重新显示“询问 KivaLens”。',
   'ask_kivalens_ai_assistant_conversations': 'Ask KivaLens AI 助手对话',
   'ask_kivalens_suggestion': '向 KivaLens 征求建议',
   'authenticated_kiva_session': '已通过您的 Kiva 会话验证。',

@@ -391,6 +391,7 @@ const catalog: Record<string, string> = {
   'australia_new_zealand': 'オーストラリア/ニュージーランド',
   'ask_about_finding_loans_ellipsis': 'ローンの探し方を質問…',
   'ask_kivalens': 'KivaLensに質問',
+  'ask_hidden': '{options} で「KivaLensに質問」を再表示できます。',
   'ask_kivalens_ai_assistant_conversations': 'Ask KivaLens AIアシスタントとの会話',
   'ask_kivalens_suggestion': 'KivaLensに提案を求める',
   'authenticated_kiva_session': 'Kivaのセッションで認証済みです。',

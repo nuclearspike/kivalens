@@ -9,25 +9,73 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-  font-size: 14px;
+  font-size: max(14px, .875rem);
 
-  .ask-kl-chip {
+  .ask-kl-launcher {
+    display: flex;
+    max-width: calc(100vw - 40px);
+    border-radius: 999px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(12, 27, 53, 0.18);
+    button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 6px 12px;
+      background: var(--kl-green);
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 500;
+      line-height: 1.25;
+      border: 0;
+      &:hover { background: var(--kl-green-hover); }
+      &:focus-visible { outline: 2px solid #fff; outline-offset: -4px; border-radius: 999px; }
+    }
+    .ask-kl-chip { gap: 8px; }
+    .ask-kl-hide {
+      flex: none;
+      border-inline-start: 1px solid rgb(255 255 255 / 50%);
+      background: var(--kl-green-hover);
+      &:hover { background: var(--kl-green-dark); }
+    }
+  }
+  .ask-kl-status:empty { position: absolute; }
+  .ask-kl-notice {
     display: flex;
     align-items: center;
     gap: 10px;
-    background: var(--kl-green);
-    color: #fff;
-    border: none;
-    border-radius: 999px;
-    padding: 9px 16px 9px 11px;
-    cursor: pointer;
-    font-weight: 500;
-    box-shadow: 0 8px 24px rgba(12, 27, 53, 0.18);
+    width: min(24em, 100vw - 40px);
+    padding: 8px 8px 8px 14px;
+    background: var(--kl-surface-raised);
+    color: var(--kl-text);
+    border: 1px solid var(--kl-overlay-border);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px var(--kl-shadow);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    a { color: var(--kl-green-text); font-weight: 600; text-decoration: underline; }
+    button {
+      display: grid;
+      place-items: center;
+      flex: 0 0 44px;
+      height: 44px;
+      padding: 0;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      &:hover { background: var(--kl-row-hover); }
+      &:focus-visible { outline: 2px solid var(--kl-green-text); }
+    }
   }
-  .ask-kl-chip:hover { background: var(--kl-green-hover); }
 
   .ask-kl-eyes {
     display: flex;
+    flex: none;
     gap: 5px;
   }
   .ask-kl-eye {
