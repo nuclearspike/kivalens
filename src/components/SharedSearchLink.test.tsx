@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SavedSearches } from './SavedSearches'
@@ -115,6 +116,7 @@ describe('a shared saved-search link', () => {
   })
 
   it('adds the searches it can keep and names the one it cannot', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     // Codex round 4 on 3186d57d: a search nested 4,000 levels deep threw while the searches were
     // stored, so none was added and the page said nothing.
     let deep: unknown = 'Retail'

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -272,6 +273,7 @@ describe('restoring an entry as loading puts it in force (Codex round 5)', () =>
   })
 
   it('says so when an entry cannot be restored, and leaves the history and the search as they were', () => {
+    expectProblemReports('criteria history: an entry could not be restored:')
     let sector: unknown = 'Food'
     for (let i = 0; i < 100_000; i++) sector = { a: sector }
     const f = freshCriteria()
@@ -303,6 +305,10 @@ describe('restoring an entry as loading puts it in force (Codex round 5)', () =>
   })
 
   it('restores the previous search if storage refuses the change after the store mutates', () => {
+    expectProblemReports(
+      'Restoring the previous search in storage failed:',
+      'criteria history: an entry could not be restored:',
+    )
     criteria().setCriteria(withLoan({ sector: 'Food' }))
     useCriteriaStore.setState({ lastSwitch: 'Mine' })
     const before = criteria().lastKnown
@@ -325,6 +331,7 @@ describe('restoring an entry as loading puts it in force (Codex round 5)', () =>
   })
 
   it('puts the history, its undo and the switcher back when the search refuses the entry', () => {
+    expectProblemReports('criteria history: an entry could not be restored:')
     // immer refuses a value nested too deeply as it walks the new search, after History has
     // made the entry the newest, and before the search changes.
     const f = freshCriteria()
