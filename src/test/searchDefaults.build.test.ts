@@ -248,11 +248,16 @@ async function measureReadyMade(page: Page) {
     const showAll = el.querySelector('.kl-search-start button')!.getBoundingClientRect()
     const rows = Array.from(list.children, row => {
       const name = row.querySelector('.kl-home-row-name')!.getBoundingClientRect()
-      const count = row.querySelector('.kl-home-row-count')!.getBoundingClientRect()
+      const label = row.querySelector('.kl-home-row-count')!
+      const count = label.getBoundingClientRect()
+      const text = document.createRange()
+      text.selectNodeContents(label)
       const button = row.querySelector('button')!
       const box = button.getBoundingClientRect()
       const css = getComputedStyle(button)
       return {
+        countWidth: count.width,
+        countLines: text.getClientRects().length,
         gap: Math.min(...[name, count].map(text => Math.max(box.left - text.right, box.top - text.bottom))),
         target: Math.min(box.width, box.height),
         padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].map(parseFloat),
@@ -266,6 +271,8 @@ async function measureReadyMade(page: Page) {
   expect(gaps.rows).toHaveLength(2)
   for (const row of gaps.rows) {
     expect(row.target).toBeGreaterThanOrEqual(44)
+    expect(row.countWidth).toBeGreaterThan(0)
+    expect(row.countLines).toBe(1)
     expect(row.gap, JSON.stringify(gaps)).toBeGreaterThanOrEqual(6)
     expect(Math.min(...row.padding)).toBeGreaterThanOrEqual(6)
     expect(Math.max(...row.padding)).toBeLessThanOrEqual(14)
@@ -309,7 +316,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('offers matching searches above Show
     await page.locator('html[lang="de"]').waitFor()
     await idle.locator('.kl-home-row').nth(1).waitFor()
     await page.addStyleTag({ content: '.kl-search-idle *, .kl-saved-include-empty { font-size: 20px !important }' })
-    for (const width of [800, 360]) {
+    for (const width of [800, 360, 320]) {
       await page.setViewportSize({ width, height: 620 })
       await measureReadyMade(page)
       await measureStart(page)

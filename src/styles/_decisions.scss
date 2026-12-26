@@ -39,9 +39,11 @@
 }
 @container (max-width: 230px) {
   .kl-home-row:has(.kl-home-row-action) {
+    // The longer of Open and the current-search label can take the entire row.
+    // Give the count its own line above the action in very narrow panels.
+    grid-template-columns: minmax(0, 1fr);
     row-gap: 6px;
-    .kl-home-row-name { grid-column: 1 / -1; }
-    .kl-home-row-action { grid-row: 2; }
+    .kl-home-row-action { grid-column: 1; grid-row: 3; justify-items: start; }
     .kl-home-row-in-force { white-space: normal; overflow-wrap: anywhere; }
   }
 }
