@@ -30,6 +30,45 @@ describe('RangeExactControl', () => {
     expect(dialog.querySelector('.modal-dialog > .modal-content')).toBeInTheDocument()
   })
 
+  it.each([0, 1])('activates only the clicked field %i, ready for input, and waits for Apply', index => {
+    const onChange = vi.fn()
+    render(<RangeExactControl label="Profit" min={-100} max={100} step={0.1}
+      minVal={null} maxVal={null} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: /set exact/i }))
+    const fields = screen.getAllByRole('spinbutton')
+    const checks = screen.getAllByRole('checkbox', { name: 'not set' })
+    fireEvent.click(fields[index])
+    expect(checks[index]).not.toBeChecked()
+    expect(fields[index]).toHaveFocus()
+    expect(fields[index]).toHaveValue(index === 0 ? -100 : 100)
+    expect(checks[1 - index]).toBeChecked()
+    expect(fields[1 - index]).toHaveValue(null)
+    fireEvent.change(fields[index], { target: { value: '3.5' } })
+    fireEvent.click(checks[index])
+    expect(fields[index]).toHaveValue(null)
+    fireEvent.click(fields[index])
+    expect(fields[index]).toHaveValue(3.5)
+    expect(fields[index]).toHaveFocus()
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(index === 0 ? 3.5 : null, index === 1 ? 3.5 : null)
+  })
+
+  it('accepts keyboard input and leaves an empty field unset on Apply', () => {
+    const onChange = vi.fn()
+    render(<RangeExactControl label="Profit" min={-100} max={100} minVal={null} maxVal={null} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: /set exact/i }))
+    const min = screen.getAllByRole('spinbutton')[0]
+    const unset = screen.getAllByRole('checkbox')[0]
+    min.focus()
+    expect(unset).toBeChecked()
+    fireEvent.change(min, { target: { value: '7' } })
+    expect(unset).not.toBeChecked()
+    fireEvent.change(min, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(null, null)
+  })
+
   it('shows the current bounds and commits typed values on Apply', () => {
     const onChange = vi.fn()
     render(

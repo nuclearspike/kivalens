@@ -27,6 +27,88 @@ async function loadApp(page: Page) {
   await page.waitForFunction(() => localStorage.getItem('kl_saved_matches_v1') !== null)
 }
 
+async function checkRangeFields(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  const fields = page.getByRole('dialog').getByRole('spinbutton')
+  const measurements = await fields.evaluateAll(inputs => inputs.map(input => {
+    const row = input.parentElement!
+    const box = input.getBoundingClientRect()
+    const check = row.querySelector('input[type=checkbox]')!.getBoundingClientRect()
+    const label = row.querySelector('label')!.getBoundingClientRect()
+    const style = getComputedStyle(input)
+    return {
+      gap: Math.max(box.left - label.right, box.top - label.bottom),
+      checkGap: label.left - check.right,
+      height: box.height, width: box.width, left: box.left,
+      padding: [style.paddingLeft, style.paddingRight, style.paddingTop, style.paddingBottom].map(parseFloat),
+      overflow: row.scrollWidth - row.clientWidth,
+    }
+  }))
+  expect(measurements).toHaveLength(2)
+  expect(measurements[0].left).toBeCloseTo(measurements[1].left)
+  expect(measurements[0].width).toBeCloseTo(measurements[1].width)
+  for (const { gap, checkGap, height, width, padding, overflow } of measurements) {
+    expect(Math.min(gap, checkGap)).toBeGreaterThanOrEqual(6)
+    expect(Math.min(height, width)).toBeGreaterThanOrEqual(44)
+    expect(Math.min(...padding)).toBeGreaterThanOrEqual(6)
+    expect(Math.max(...padding)).toBeLessThanOrEqual(12)
+    expect(overflow).toBe(0)
+  }
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('edits either gray range field directly in Search and Partners', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', hasTouch: true })
+    await loadApp(page)
+    const dialog = page.getByRole('dialog')
+    const fields = dialog.getByRole('spinbutton')
+    const checks = dialog.getByRole('checkbox')
+    const range = page.locator('[data-aikl="crit-repaid_in"] .kl-field-slider button')
+    await range.click()
+    await fields.nth(1).click()
+    expect(await checks.nth(0).isChecked()).toBe(true)
+    expect(await checks.nth(1).isChecked()).toBe(false)
+    await page.keyboard.type('18')
+    expect(await fields.nth(1).inputValue()).toBe('18')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await range.click()
+    expect(await checks.nth(1).isChecked()).toBe(true)
+    await page.keyboard.press('Escape')
+
+    await page.locator('[data-aikl="nav-partners"]').click()
+    const profit = page.getByRole('button', { name: 'Set exact Profit (%) minimum and maximum' })
+    await profit.click()
+    expect(await dialog.getByText('Return on Assets indicator.').isVisible()).toBe(true)
+    await checkRangeFields(page)
+    await fields.first().click()
+    expect(await checks.first().isChecked()).toBe(false)
+    expect(await checks.last().isChecked()).toBe(true)
+    await page.keyboard.type('-2.5')
+    expect(await fields.first().inputValue()).toBe('-2.5')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await profit.click()
+    expect(await fields.first().inputValue()).toBe('-2.5')
+    expect(await checks.last().isChecked()).toBe(true)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+    await page.locator('.kl-language-menu button').first().click()
+    await page.locator('.kl-language-menu-list [lang="de"]').click()
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.getByRole('button', { name: /Gewinn \(%\)/ }).click()
+    await page.addStyleTag({ content: '.modal-body, .modal-body input, .modal-body label { font-size: 20px !important }' })
+    await checkRangeFields(page)
+    await fields.last().tap()
+    expect(await checks.last().isChecked()).toBe(false)
+    expect(await fields.last().evaluate(input => document.activeElement === input)).toBe(true)
+    await page.keyboard.type('12')
+    expect(await fields.last().inputValue()).toBe('12')
+    await checkRangeFields(page)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 async function measureStart(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const panel = page.locator('.kl-search-start')

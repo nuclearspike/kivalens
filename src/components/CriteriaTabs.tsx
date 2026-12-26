@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo, useId, useImperativeHandle, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import { useLatestRef } from '../lib/useLatestRef'
 import { Row, Col, Tab, Tabs, Form, Field, FieldRows, Dropdown, Card, Alert, OverlayTrigger, Popover, Modal, Button } from '../ui'
 import Select from './KLSelect'
@@ -450,11 +451,11 @@ export function RangeExactControl({
             <p className="text-muted" style={{ fontSize: 13 }}>{localizedHelp}</p>
           ) : null}
           {[
-            { which: 'Min', unset: minUnset, setUnset: setMinUnset, draft: minDraft, setDraft: setMinDraft },
-            { which: 'Max', unset: maxUnset, setUnset: setMaxUnset, draft: maxDraft, setDraft: setMaxDraft },
+            { which: 'min', unset: minUnset, setUnset: setMinUnset, draft: minDraft, setDraft: setMinDraft },
+            { which: 'max', unset: maxUnset, setUnset: setMaxUnset, draft: maxDraft, setDraft: setMaxDraft },
           ].map((r) => (
-            <div key={r.which} className="d-flex align-items-center gap-2 mb-2">
-              <span style={{ width: 36, fontWeight: 600 }}>{t(r.which)}</span>
+            <div key={r.which} className="kl-range-bound mb-2">
+              <span>{t(r.which)}</span>
               <Form.Check
                 type="checkbox"
                 label={t('not_set')}
@@ -465,10 +466,21 @@ export function RangeExactControl({
                 type="number"
                 size="sm"
                 step={step}
-                style={{ width: 120 }}
-                value={r.unset ? '' : r.draft}
-                disabled={r.unset}
-                onChange={(e) => r.setDraft(Number(e.target.value))}
+                aria-label={t(r.which)}
+                data-unset={r.unset}
+                value={r.unset || Number.isNaN(r.draft) ? '' : r.draft}
+                onClick={e => {
+                  if (!r.unset) return
+                  // Restore the draft before selecting it so the first keystroke replaces it.
+                  flushSync(() => r.setUnset(false))
+                  e.currentTarget.focus()
+                  e.currentTarget.select()
+                }}
+                onChange={e => {
+                  // Tab alone leaves a bound unset. Typing in the field activates it.
+                  r.setUnset(false)
+                  r.setDraft(e.currentTarget.valueAsNumber)
+                }}
               />
             </div>
           ))}
