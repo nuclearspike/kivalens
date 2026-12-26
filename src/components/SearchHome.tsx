@@ -273,7 +273,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   // Opened from a saved search and changed since: Reset, History and a link each clear lastSwitch.
   const startedFrom = !savedInForce && lastSwitch && savedSearches[lastSwitch] ? lastSwitch : null
   const notApplied = partnerLinesNotApplied(lastKnown, deps)
-  const findsText = !hasQuery ? t('search_choose_filter') : loansReady
+  const findsText = !hasQuery ? t('no_filters_set') : loansReady
     ? t(one(filteredLoans.length) ? 'home_search_finds_one' : 'home_search_finds', { count: number(filteredLoans.length) })
     : t('home_search_finds', { count: '…' })
 

@@ -8,6 +8,8 @@ import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
 import { useCompareStore } from '../stores/compareStore'
 import { countVisitMatches, useMatchView } from '../lib/savedMatches'
 import { searchChanges } from '../lib/searchChanges'
+import { initializeSearchDefaults } from '../stores/searchDefaults'
+import * as problems from '../lib/reportProblem'
 import { basketPlan } from '../lib/basketPlan'
 import { closestLoans } from '../lib/replacements'
 import { freshCriteria } from '../lib/freshCriteria'
@@ -66,7 +68,10 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
   expect(useLoanStore.getState().filteredLoans).toEqual([])
   render(<MemoryRouter><Search /></MemoryRouter>)
   expect(screen.getByRole('radio', { name: 'Simple' })).toBeChecked()
-  expect(screen.getByText('Choose a filter or open a saved search to see loans.')).toBeVisible()
+  const results = within(document.querySelector<HTMLElement>('.results-col')!)
+  expect(results.getByText('Choose a filter to see loans here.')).toBeVisible()
+  const showAll = () => results.queryByRole('button', { name: 'Show all loans' })
+  expect(showAll()).toBeVisible()
   expect(screen.queryByText(/This search finds|No loans match/)).toBeNull()
   const { setCriteria, startFresh } = useCriteriaStore.getState()
   act(() => setCriteria({ ...freshCriteria(), loan: { sort: 'newest', name: '  ' } }))
@@ -78,10 +83,35 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
   expect(document.querySelector('.kl-compare-bar')).toBeNull()
   act(() => setCriteria({ ...freshCriteria(), loan: { repaid_in_max: 6 } }))
   expect(document.querySelector('.no-results-help')).toBeVisible()
+  expect(showAll()).toBeNull()
   vi.mocked(kl.filter).mockClear()
   act(() => startFresh())
   expect(kl.filter).not.toHaveBeenCalled()
   expect(document.querySelector('.no-results-help, .notification-bar, .loan-count-bar, .loan_list_item')).toBeNull()
+  fireEvent.click(showAll()!)
+  expect(showAll()).toBeNull()
+  expect(useUtilsStore.getState().showAllLoans).toBe(true)
+  expect(results.getAllByRole('link')).toHaveLength(3)
+  expect(useLoanStore.getState().basket).toHaveLength(0)
+})
+
+it('recognizes a saved search without a prior visit even if the Options write fails', () => {
+  useCriteriaStore.setState({ savedSearches: { Farms: { ...freshCriteria(), loan: { sector: 'Agriculture' } } } })
+  const visit = currentVisit()
+  const report = vi.spyOn(problems, 'reportProblem').mockImplementation(() => {})
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
+  initializeSearchDefaults(visit)
+  expect(report).toHaveBeenCalledWith('Save search defaults: Storage full')
+  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'all', showAllLoans: true, compareLoans: false })
+})
+
+it('still shows loans if the browser cannot remember the choice', () => {
+  useLoanStore.getState().filterLoans()
+  const report = vi.spyOn(problems, 'reportProblem').mockImplementation(() => {})
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
+  useUtilsStore.getState().setShowAllLoans(true)
+  expect(report).toHaveBeenCalledWith('Save unfiltered search preference: Storage full')
+  expect(useLoanStore.getState().filteredLoans).toHaveLength(3)
 })
 
 it('skips a saved search with only a sort and counts it once the lender opts in', () => {

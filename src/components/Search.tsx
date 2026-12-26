@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { useMatchView, useResultSubset, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
-import { Container, Col, Row, Alert } from '../ui'
+import { Container, Col, Row, Alert, Button } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
@@ -35,6 +35,8 @@ export function Search() {
   const allMatches = useLoanStore((s) => s.filteredLoans)
   const criteria = useCriteriaStore((s) => s.lastKnown)
   const showAll = useUtilsStore(s => s.showAllLoans)
+  const setShowAllLoans = useUtilsStore(s => s.setShowAllLoans)
+  const resultsRef = useRef<HTMLDivElement>(null)
   const compare = useUtilsStore(s => s.compareLoans)
   const hasQuery = shouldRunSearch(criteria, showAll)
   const subset = useResultSubset(criteria)
@@ -169,13 +171,26 @@ export function Search() {
         )}
 
         {/* Loan list */}
-        <Col md={listCol} data-aikl="results" className="results-col">
+        <Col md={listCol} data-aikl="results" className="results-col"
+          ref={resultsRef} role="region" aria-label={t('loans')} tabIndex={-1}>
           {hasQuery && <FilteringProgress />}
           <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={hasQuery ? openBulkAdd : undefined} />
           {compare && hasQuery && <LoanComparison results={filteredLoans} />}
           <LenderIdNotice className="d-none d-md-block" />
 
-          {hasQuery && <>
+          {!hasQuery ? (
+            <div className="kl-search-start">
+              <p>{t('search_start_hint')}</p>
+              <Button variant="primary" className="btn-wrap" aria-describedby="kl-show-all-note"
+                onClick={() => {
+                  setShowAllLoans(true)
+                  resultsRef.current?.focus({ preventScroll: true })
+                }}>
+                {t('search_show_all_action')}
+              </Button>
+              <small id="kl-show-all-note">{t('search_show_all_note')}</small>
+            </div>
+          ) : <>
             {secondaryStatus ? (
               <Alert variant="warning" className="not-rounded" style={{ marginBottom: 0 }}>
                 {t('more_loans_still_loading_carry')} {secondaryStatus}

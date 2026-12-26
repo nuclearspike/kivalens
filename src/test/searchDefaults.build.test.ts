@@ -23,8 +23,17 @@ async function loadApp(page: Page) {
     return route.fulfill({ status: 404 })
   })
   await page.goto('http://localhost/search')
-  await page.locator('.kl-layout-options input[value="simple"]:checked').waitFor()
+  await page.locator('.kl-layout-options input:checked').waitFor()
   await page.waitForFunction(() => localStorage.getItem('kl_saved_matches_v1') !== null)
+}
+
+async function measureStart(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  const panel = page.locator('.kl-search-start')
+  const rows = await panel.locator('button').evaluateAll(measureControlSpacing)
+  expect(rows).toHaveLength(1)
+  expect(controlSpacingErrors(rows)).toEqual([])
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 }
 
 async function measureOptions(page: Page) {
@@ -100,6 +109,10 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
     const search = () => navigate('search')
     const options = () => navigate('options')
     const controls = results.locator('.kl-compare-bar, .kl-choice-toggle')
+    const browse = results.getByRole('button', { name: 'Show all loans', exact: true })
+    expect(await page.getByRole('radio', { name: 'Simple' }).isChecked()).toBe(true)
+    expect(await browse.isVisible()).toBe(true)
+    await measureStart(page)
     expect(await results.locator('.loan_list_container, .no-results-help, .loan-count-bar, [data-aikl="bulk-add"]').count()).toBe(0)
     await page.locator('[data-aikl="crit-sector"] input[role="combobox"]').fill('Agriculture')
     await page.locator('.Select__option').filter({ hasText: 'Agriculture' }).first().click()
@@ -117,11 +130,14 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
     expect(await compare.isChecked()).toBe(false)
     expect(await showAll.isChecked()).toBe(false)
     await measureOptions(page)
-    await showAll.check()
     await search()
+    await browse.click()
     await loans.nth(2).waitFor()
+    expect(await browse.count()).toBe(0)
+    expect(await results.evaluate(el => el.contains(document.activeElement))).toBe(true)
     expect(await controls.count()).toBe(0)
     await options()
+    expect(await showAll.isChecked()).toBe(true)
     await compare.check()
     await page.reload()
     expect(await compare.isChecked()).toBe(true)
@@ -145,7 +161,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
       await page.reload()
       await page.locator('html[lang="' + language + '"]').waitFor()
       await page.setViewportSize({ width, height: 900 })
-      await page.addStyleTag({ content: '.kl-compare-bar button, .kl-search-options * { font-size: 20px !important }' })
+      await page.addStyleTag({ content: '.kl-compare-bar button, .kl-search-options *, .kl-search-start, .kl-search-start button { font-size: 20px !important }' })
       await checks.nth(2).waitFor()
       await measureComparison(page, 2)
       await checks.nth(0).check()
@@ -155,16 +171,59 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
       await options()
       await compare.waitFor()
       await measureOptions(page)
-      await page.setViewportSize({ width: 1400, height: 900 })
+      await showAll.uncheck()
       await search()
+      await measureStart(page)
+      await results.locator('.kl-search-start button').click()
+      await loans.nth(2).waitFor()
+      await page.setViewportSize({ width: 1400, height: 900 })
     }
     await options()
     await compare.uncheck()
     await showAll.uncheck()
     await search()
-    await page.locator('.kl-layout-options').waitFor()
+    await page.locator('.kl-search-start').waitFor()
     expect(await loans.count()).toBe(0)
     expect(await controls.count()).toBe(0)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps first-visit defaults through refresh, restores the old defaults on return and respects explicit choices', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const first = await browser.newPage({ locale: 'en-US' })
+    await loadApp(first)
+    await first.reload()
+    await first.locator('.kl-layout-options input[value="simple"]:checked').waitFor()
+    expect(await first.locator('.loan_list_container').count()).toBe(0)
+
+    // Keep the real first visit's browser data, but start a separate visit two hours later.
+    const storageState = await first.context().storageState()
+    const visit = storageState.origins[0].localStorage.find(item => item.name === 'kl_visits')!
+    const then = Date.now() - 2 * 60 * 60_000
+    visit.value = JSON.stringify({ start: then, seen: then, previousEnd: null })
+    const page = await browser.newPage({ locale: 'en-US', storageState })
+    await loadApp(page)
+    const layout = (name: string) => page.getByRole('radio', { name, exact: true })
+    expect(await layout('All criteria').isChecked()).toBe(true)
+    await page.locator('.loan_list_item').nth(2).waitFor()
+    expect(await page.locator('.kl-choice-toggle, .kl-compare-bar').count()).toBe(0)
+    await layout('Simple').check()
+    await page.goto('http://localhost/options')
+    const all = page.locator('#kl-show-all-loans')
+    expect(await all.isChecked()).toBe(true)
+    await all.uncheck()
+    await page.goto('http://localhost/search')
+    await page.locator('.kl-layout-options input:checked').waitFor()
+    expect(await layout('Simple').isChecked()).toBe(true)
+    expect(await page.getByRole('button', { name: 'Show all loans', exact: true }).isVisible()).toBe(true)
+    expect(await page.locator('.loan_list_container').count()).toBe(0)
+    await page.getByRole('button', { name: 'Customize layout' }).click()
+    await page.getByRole('button', { name: 'Restore defaults' }).click()
+    await page.getByRole('button', { name: 'Save layout' }).click()
+    expect(await layout('All criteria').isChecked()).toBe(true)
   } finally {
     await browser.close()
   }

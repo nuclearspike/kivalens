@@ -9,6 +9,7 @@ import { applyThemeChoice, readThemeChoice } from './lib/theme'
 import { installGlassLens } from './lib/glassLens'
 import { COLLECTOR_URL } from './lib/rum/config'
 import { currentVisit } from './lib/visits'
+import { initializeSearchDefaults } from './stores/searchDefaults'
 import 'rc-slider/assets/index.css'
 import './styles/base/index.scss'
 import './styles/main.scss'
@@ -32,7 +33,7 @@ if (measuring) {
 // The visit begins when the page does, whichever page that is. It does not wait for the
 // Search page to ask: a search made from Partners or Saved before then would be dated
 // before the visit, and the start panel would call it the one "you had last time".
-currentVisit()
+initializeSearchDefaults(currentVisit())
 
 // public/theme-init.js already set <html data-theme> before first paint; this
 // also brings the browser-chrome colour in line with a forced theme.

@@ -16,6 +16,20 @@
   .form-text { margin-top: 6px; font-size: inherit; }
 }
 
+.kl-search-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 1.5rem 0.75rem;
+  text-align: center;
+  text-wrap: balance;
+
+  p { margin: 0; }
+  .btn { min-height: 44px; padding: 0.5em 0.75em; }
+  small { color: var(--kl-text-muted); }
+}
+
 .kl-choice-row {
   position: relative;
 

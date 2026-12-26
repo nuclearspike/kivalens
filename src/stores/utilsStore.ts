@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 import { lsj } from '../lib/localStorage'
+import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
 import { useCompareStore } from './compareStore'
@@ -43,6 +44,8 @@ export interface UtilsState {
   aiWidgetDisabled: boolean
   compareLoans: boolean
   showAllLoans: boolean
+  showAllLoansChosen: boolean
+  defaultLayout: 'simple' | 'all'
   /** Sticky sort for criteria multi-select dropdowns: alphabetical or by count. */
   criteriaSortMode: 'abc' | 'count'
   /** Sticky: the Teams graphs draw Kiva's totals as sent instead of totalled in date order. */
@@ -105,6 +108,8 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       aiWidgetDisabled: false,
       compareLoans: false,
       showAllLoans: false,
+      showAllLoansChosen: false,
+      defaultLayout: 'simple',
       criteriaSortMode: 'abc',
       teamGraphsRaw: false,
       aiServerEnabled: null,
@@ -207,7 +212,11 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       },
 
       setShowAllLoans: (enabled) => {
-        set({ showAllLoans: enabled })
+        try {
+          set({ showAllLoans: enabled, showAllLoansChosen: true })
+        } catch (error) {
+          reportProblem('Save unfiltered search preference: ' + reasonOf(error))
+        }
         useLoanStore.getState().filterLoans()
       },
 
@@ -300,13 +309,15 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         lenderId: state.lenderId,
         aiWidgetDisabled: state.aiWidgetDisabled,
         compareLoans: state.compareLoans,
-        showAllLoans: state.showAllLoans,
+        // Automatic store writes must not turn a first-visit default into an opt-out.
+        showAllLoans: state.showAllLoansChosen ? state.showAllLoans : undefined,
         criteriaSortMode: state.criteriaSortMode,
         teamGraphsRaw: state.teamGraphsRaw,
       }),
       merge: (persisted, current) => ({
         ...current,
         ...(persisted as Partial<UtilsState>),
+        showAllLoansChosen: typeof (persisted as Partial<UtilsState> | undefined)?.showAllLoans === 'boolean',
       }),
     },
   ),

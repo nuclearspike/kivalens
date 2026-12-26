@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react'
 import { reasonOf, reportProblem } from './reportProblem'
+import { useUtilsStore } from '../stores/utilsStore'
 import { isPreset, layoutFields, presets, type CriteriaGroup, type Preset, type LayoutPreference, type LayoutUsage } from './layoutFields'
 export type { CriteriaGroup, LayoutPreference } from './layoutFields'
 
@@ -16,7 +17,7 @@ export interface LayoutSettings {
   custom?: Layout
 }
 export const LAYOUT_KEY = 'kl_criteria_layout_v1'
-export const DEFAULT_PRESET: Preset = 'simple'
+export const defaultLayoutChoice = () => useUtilsStore.getState().defaultLayout
 const DEFAULT_LAYOUT: LayoutPreference = { order: [], hidden: [] }
 
 export function tabLayout(layout: Layout, group: CriteriaGroup, fields: { key: string }[]): LayoutPreference {
@@ -56,12 +57,12 @@ function readLayout(): LayoutSettings {
     return parseSettings(localStorage.getItem(LAYOUT_KEY))
   } catch (error) {
     reportProblem('Read criteria layout: ' + reasonOf(error))
-    return { choice: DEFAULT_PRESET }
+    return { choice: defaultLayoutChoice() }
   }
 }
 
 function parseSettings(raw: string | null): LayoutSettings {
-  if (!raw) return { choice: DEFAULT_PRESET }
+  if (!raw) return { choice: defaultLayoutChoice() }
   const saved = JSON.parse(raw)
   const layout: Layout = {}
   for (const group of ['loan', 'partner', 'portfolio'] as const) {
@@ -71,7 +72,7 @@ function parseSettings(raw: string | null): LayoutSettings {
   // Older layouts stored just the tabs. Selecting a preset keeps them intact.
   const custom = Object.keys(layout).length ? layout : undefined
   if (custom && isPreset(saved.base)) custom.base = saved.base
-  const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : DEFAULT_PRESET
+  const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : defaultLayoutChoice()
   return { choice, custom }
 }
 

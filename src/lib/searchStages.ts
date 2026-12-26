@@ -65,7 +65,9 @@ export const CHECKOUT_FRESH_MS = 24 * 60 * 60 * 1000
 export const FEW_RESULTS = 5
 
 /** Whether anything shows this browser has been used for KivaLens before. */
-export function isReturning(i: StageInput): boolean {
+export function isReturning(i: Pick<StageInput,
+  'previousVisitEnd' | 'historyBeforeVisit' | 'ownSavedSearchCount' | 'basketCount' | 'lenderId'
+>): boolean {
   return i.previousVisitEnd !== null || i.historyBeforeVisit || i.ownSavedSearchCount > 0 || i.basketCount > 0 || !!i.lenderId
 }
 

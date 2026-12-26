@@ -2,7 +2,7 @@ import { createContext, useContext, useId, useLayoutEffect, useReducer, useRef, 
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import {
-  DEFAULT_PRESET, LayoutContext, RequestedCriterion, orderedFields, setFieldChecks, tabLayout, useSearchLayout,
+  defaultLayoutChoice, LayoutContext, RequestedCriterion, orderedFields, setFieldChecks, tabLayout, useSearchLayout,
   type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
 } from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
@@ -190,7 +190,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
           </svg>
           {t('layout_active_only')}
         </Button>
-        <button type="button" className="kl-link-button" onClick={() => setDraft({ base: DEFAULT_PRESET })}>{t('layout_defaults')}</button>
+        <button type="button" className="kl-link-button" onClick={() => setDraft(defaultLayoutChoice() === 'all' ? {} : { base: 'simple' })}>{t('layout_defaults')}</button>
         <Button variant="outline-secondary" onClick={() => onClose()}>{t('cancel')}</Button>
         <Button variant="primary" onClick={() => {
           if (draft !== saved) {
