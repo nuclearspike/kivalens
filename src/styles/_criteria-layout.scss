@@ -98,13 +98,31 @@
     &:hover { background: var(--kl-green-light); }
   }
   .kl-layout-more {
-    display: inline-flex;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    justify-self: start;
-    font-weight: 600;
-    &[aria-expanded="true"] svg { transform: rotate(90deg); }
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 64px;
+    padding: 10px 1em;
+    border: 1px solid var(--kl-border-strong);
+    border-radius: 6px;
+    background: var(--kl-fill);
+    color: var(--kl-text-strong);
+    font: inherit;
+    font-size: max(16px, 1em);
+    font-weight: 650;
+    line-height: 1.35;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: normal;
+    cursor: pointer;
+    box-shadow: 0 1px 2px var(--kl-shadow);
+
+    &:hover { background: color-mix(in srgb, var(--kl-fill), var(--kl-text) 7%); }
+    &:focus-visible { outline: 2px solid var(--kl-focus-ring); outline-offset: 2px; }
+    &[aria-expanded="true"] svg { transform: rotate(180deg); }
   }
 }
 

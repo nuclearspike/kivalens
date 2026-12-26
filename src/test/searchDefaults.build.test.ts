@@ -69,6 +69,58 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('opens Countries by count and moves 
   }
 }, 30000)
 
+it.runIf(process.env.KL_TEST_BUILD === '1')('stacks the More criteria chevron below a full-width label and toggles the extra fields', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 }, colorScheme: 'light' })
+    await loadApp(page)
+    const toggle = page.locator('.kl-layout-more:visible')
+    async function checkToggle(expanded: boolean) {
+      await page.evaluate(() => document.fonts.ready)
+      expect(await toggle.getAttribute('aria-expanded')).toBe(String(expanded))
+      const rows = await toggle.evaluateAll(measureControlSpacing)
+      expect(rows).toHaveLength(1)
+      expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+      const geometry = await toggle.evaluate(button => {
+        const rect = button.getBoundingClientRect()
+        const icon = button.querySelector('svg')!
+        const arrow = icon.getBoundingClientRect()
+        return {
+          widthDiff: Math.abs(rect.width - button.parentElement!.getBoundingClientRect().width),
+          offset: Math.abs(arrow.left + arrow.right - rect.left - rect.right),
+          gap: arrow.top - button.querySelector('span')!.getBoundingClientRect().bottom,
+          reversed: new DOMMatrix(getComputedStyle(icon).transform).d < 0,
+          shown: !document.getElementById(button.getAttribute('aria-controls')!)!.hidden,
+        }
+      })
+      expect(geometry.widthDiff).toBeLessThan(1)
+      expect(geometry.offset).toBeLessThan(2)
+      expect(geometry.gap).toBeGreaterThanOrEqual(6)
+      expect(geometry.reversed).toBe(expanded)
+      expect(geometry.shown).toBe(expanded)
+    }
+    await toggle.waitFor()
+    await checkToggle(false)
+    await toggle.click()
+    await checkToggle(true)
+    await toggle.press('Space')
+    await checkToggle(false)
+    await page.locator('.kl-language-menu button').first().click()
+    await page.locator('.kl-language-menu-list [lang="de"]').click()
+    await page.locator('html[lang="de"]').waitFor()
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.addStyleTag({ content: '.kl-layout-more { font-size: 22px !important }' })
+    await checkToggle(false)
+    await toggle.press('Enter')
+    await checkToggle(true)
+    await toggle.click()
+    expect(await toggle.evaluate(el => el === document.activeElement)).toBe(true)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 async function checkRangeFields(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const fields = page.getByRole('dialog').getByRole('spinbutton')

@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecciona criterios de búsqueda por tema o por columna. Puedes combinar varios temas.',
   'news_criteria_keys': 'Para mover un criterio con las flechas del teclado, primero haz clic en su tirador o pulsa Tab hasta llegar a él.',
   'news_filter_count': 'Pasa el cursor por el botón que quita un filtro para ver cómo cambiaría el número de resultados.',
+  'news_search_start': 'En tu primera visita, elige un filtro, abre una búsqueda predefinida o selecciona «Mostrar todos los préstamos».',
+  'news_compare_option': 'Para comparar préstamos, activa la comparación en Opciones → Avanzado.',
   'news_import_report': 'Si KivaLens no puede importar una búsqueda, el mensaje ahora es más claro. Su enlace «Reintentar», como el de Equipos, es más fácil de leer y de seleccionar.',
   'news_ask_kiva_policy_help': 'Ask KivaLens ahora te dirige al Centro de ayuda de Kiva si tienes preguntas sobre sus políticas.',
   'news_mfi_screenshots': 'Las nuevas capturas de MFI Builder muestran Riverbend y la carga de trabajo de cada empleado de la sucursal.',

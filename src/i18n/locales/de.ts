@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Wählen Sie Suchkriterien nach Thema oder spaltenweise aus. Sie können mehrere Themen kombinieren.',
   'news_criteria_keys': 'Klicken Sie zuerst auf den Griff oder wählen Sie ihn mit der Tabulatortaste aus. Verschieben Sie dann das Kriterium mit den Pfeiltasten.',
   'news_filter_count': 'Zeigen Sie mit der Maus auf das Kreuz neben einem Filter, um zu sehen, wie sich die Anzahl der Ergebnisse ohne diesen Filter ändern würde.',
+  'news_search_start': 'Wählen Sie beim ersten Besuch einen Filter, öffnen Sie eine vorgefertigte Suche oder wählen Sie „Alle Kredite anzeigen“.',
+  'news_compare_option': 'Den Kreditvergleich können Sie unter Einstellungen → Fortgeschritten aktivieren.',
   'news_import_report': 'Kann KivaLens eine Suche nicht importieren, ist die Meldung jetzt klarer. Ihr Link „Erneut versuchen“ ist, wie der unter „Teams“, leichter zu lesen und auszuwählen.',
   'news_ask_kiva_policy_help': 'Ask KivaLens verweist bei Fragen zu Kivas Richtlinien jetzt auf das Kiva-Hilfecenter.',
   'news_mfi_screenshots': 'Neue Screenshots von MFI Builder zeigen Riverbend und die Arbeitsbelastung des Filialteams.',

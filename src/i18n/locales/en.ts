@@ -9,6 +9,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Select search criteria by topic or by column. You can combine several topics.',
   'news_criteria_keys': 'To move a criterion with the arrow keys, first click its handle or use Tab to reach it.',
   'news_filter_count': 'Hover over a filter’s remove button to see how the number of results would change.',
+  'news_search_start': 'On your first visit, choose a filter, open a ready-made search or select “Show all loans”.',
+  'news_compare_option': 'To compare loans, go to Options → Advanced and enable loan comparison.',
   'news_import_report': 'If KivaLens cannot import a search, the message now says so more clearly. Its Try again link, like the one on Teams, is easier to read and select.',
   'news_ask_kiva_policy_help': 'Ask KivaLens now directs questions about Kiva’s policies to the Kiva Help Center.',
   'news_mfi_screenshots': 'New MFI Builder screenshots show Riverbend and the workload of each staff member at the branch.',

@@ -277,13 +277,13 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
       onFocusCapture={e => setFocus(focusedKey(e.target))}
       onBlurCapture={e => setFocus(focusedKey(e.relatedTarget))}>
       {renderRows(main, false)}
-      {(expanded || hidden.length > 0) && <button type="button" className="kl-layout-more kl-link-button"
+      {(expanded || hidden.length > 0) && <button type="button" className="kl-layout-more"
         aria-expanded={expanded} aria-controls={id}
         onClick={() => setExtra(expanded ? undefined : { layout, keys: hidden.map(f => f.key) })}>
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-          <path d="M4 2l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <span>{expanded ? t('layout_less') : t('layout_more', { count: number(hidden.length) })}</span>
+        <svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true">
+          <path d="M3 2.5 12 11.5 21 2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        {expanded ? t('layout_less') : t('layout_more', { count: number(hidden.length) })}
       </button>}
       <div id={id} className={expanded ? 'kl-field-group' : undefined} hidden={!expanded}>
         {expanded && renderRows(additional, true)}

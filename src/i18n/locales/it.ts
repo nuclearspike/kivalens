@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Seleziona i criteri di ricerca per tema o per colonna. Puoi combinare più temi.',
   'news_criteria_keys': 'Per spostare un criterio con i tasti freccia, fai prima clic sulla maniglia o premi Tab per raggiungerla.',
   'news_filter_count': 'Passa il puntatore sul pulsante per rimuovere un filtro e vedrai come cambierebbe il numero di risultati.',
+  'news_search_start': 'Alla prima visita, scegli un filtro, apri una ricerca predefinita o seleziona «Mostra tutti i prestiti».',
+  'news_compare_option': 'Per confrontare i prestiti, attiva il confronto in Opzioni → Avanzato.',
   'news_import_report': 'Se KivaLens non riesce a importare una ricerca, il messaggio ora è più chiaro. Il suo link «Riprova», come quello di Squadre, è più facile da leggere e da selezionare.',
   'news_ask_kiva_policy_help': 'Ora Ask KivaLens rimanda al Centro assistenza di Kiva per le domande sulle sue politiche.',
   'news_mfi_screenshots': 'Le nuove schermate di MFI Builder mostrano Riverbend e il carico di lavoro di ciascun dipendente della filiale.',

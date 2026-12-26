@@ -1,4 +1,5 @@
 [
+  { "date": "2026-12-25", "items": ["news_search_start", "news_compare_option"] },
   { "date": "2026-12-20", "items": ["news_import_report"] },
   { "date": "2026-12-17", "items": ["news_ask_kiva_policy_help"] },
   { "date": "2026-12-16", "items": ["news_mfi_screenshots", "news_checkout_review", "news_layout_usage"] },

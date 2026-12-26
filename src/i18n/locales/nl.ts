@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
+  'news_search_start': 'Kies bij je eerste bezoek een filter, open een kant-en-klare zoekopdracht of kies ‘Alle leningen tonen’.',
+  'news_compare_option': 'Schakel de vergelijking van leningen in via Opties → Geavanceerd.',
   'news_import_report': 'Als KivaLens een zoekopdracht niet kan importeren, is de melding nu duidelijker. De link ‘Opnieuw proberen’ daarin is, net als die bij Teams, beter leesbaar en makkelijker te kiezen.',
   'news_ask_kiva_policy_help': 'Ask KivaLens verwijst je bij vragen over het beleid van Kiva nu naar het Kiva-helpcentrum.',
   'news_mfi_screenshots': 'De nieuwe schermafbeeldingen van MFI Builder tonen Riverbend en de werkdruk van elke medewerker in het filiaal.',
