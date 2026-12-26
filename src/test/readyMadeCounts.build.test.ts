@@ -1,7 +1,30 @@
 import { expect, it } from 'vitest'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
 import { criteriaFromParams } from '../../server/criteriaUrl.mjs'
 import { loadApp } from './loadSearchBuild'
+
+// The same ready-made searches move from the center to the side after Show all.
+async function checkNames(panel: Locator) {
+  const names = await panel.locator('.kl-home-row-name').evaluateAll(elements => elements.map(name => {
+    const row = name.parentElement!
+    const count = row.querySelector('.kl-home-row-count')!
+    const button = row.querySelector('button')!
+    const style = getComputedStyle(name)
+    const size = parseFloat(style.fontSize)
+    return {
+      size, weight: Number(style.fontWeight),
+      difference: size - Math.max(parseFloat(getComputedStyle(count).fontSize), parseFloat(getComputedStyle(button).fontSize)),
+      overflow: Math.max(name.scrollWidth - name.clientWidth, row.scrollWidth - row.clientWidth),
+    }
+  }))
+  expect(names).toHaveLength(2)
+  for (const name of names) {
+    expect(name.size).toBeGreaterThanOrEqual(16)
+    expect(name.weight).toBeGreaterThanOrEqual(600)
+    expect(name.difference).toBeGreaterThanOrEqual(3)
+    expect(name.overflow).toBeLessThanOrEqual(1)
+  }
+}
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('keeps a confirmed count visible as descriptions arrive and Show all moves the card', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -33,8 +56,11 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps a confirmed count visible as 
       })
       sendKeywords()
       await rows.last().filter({ hasText: /^1 loan$/ }).waitFor()
+      const panel = page.getByRole('region', { name: 'Start with a ready-made search' })
+      await checkNames(panel)
       await page.locator('.kl-search-start button').click()
       await page.locator('.kl-home .kl-home-row-count').first().filter({ hasText: /^1 loan$/ }).waitFor()
+      await checkNames(panel)
       expect(await changes.jsonValue()).toEqual(['1 loan'])
       await page.close()
     }

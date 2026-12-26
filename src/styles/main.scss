@@ -2766,6 +2766,11 @@ button[data-aikl="rss-copy"] {
 .kl-home-row-name {
   overflow-wrap: anywhere;
 }
+.kl-home-list[data-stage="first_visit"] .kl-home-row-name {
+  font-size: 1.3em;
+  font-weight: 600;
+  line-height: 1.25;
+}
 .kl-home-row-count {
   color: var(--kl-text-muted);
   font-size: 13px;

@@ -94,7 +94,7 @@ function SearchRows({ names, matches, stage, extra, onOpen }: {
   const lastKnown = useCriteriaStore(s => s.lastKnown)
   const subset = useMatchView(s => s.subset)
   // Open and the current-search mark share a cell so counts stay aligned.
-  return <ul className="kl-home-list">{names.map(name => {
+  return <ul className="kl-home-list" data-stage={stage}>{names.map(name => {
     const count = matches.totals.get(name)
     const countText = count === null ? t('no_filters_set') : count === undefined
       ? t('home_loans', { count: '…' })
