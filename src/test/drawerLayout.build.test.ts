@@ -20,7 +20,7 @@ async function openLoan(page: Page) {
   await loan(first.id).click()
   const drawer = page.locator('.kl-loan-drawer')
   await drawer.locator('.kl-facts').waitFor()
-  return { drawer, next: loan(second.id) }
+  return { drawer, current: loan(first.id), next: loan(second.id) }
 }
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views across upgrades without forcing other views to change', async () => {
@@ -74,7 +74,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views a
   }
 }, 30000)
 
-it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order and hidden items on upgrade and the next visit', async () => {
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order and hidden items across upgrades, visits and preset changes', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     const card = {
@@ -119,7 +119,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
         storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [visit, ...layouts] }] },
       })
       await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
-      const { drawer } = await openLoan(page)
+      const { drawer, current } = await openLoan(page)
       const sections = () => drawer.locator('[data-section]').evaluateAll(rows => rows.map(row => row.getAttribute('data-section')))
       const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
       const check = async () => {
@@ -152,15 +152,50 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
         expect(await sections()).toEqual(['profile', 'identity'])
         expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
         await drawer.locator('.kl-loan-tabs button').nth(1).click()
-        // Include inactive cards and fields that have no data on this loan.
-        expect(await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved)))
-          .toEqual(layouts.map(layout => layout.value))
+      }
+      const stored = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved))
+      const reload = async () => {
+        await page.reload()
+        await drawer.locator('.kl-facts').waitFor()
       }
       await check()
+      expect(await stored()).toEqual(layouts.map(layout => layout.value))
       await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
       await startNewVisitsOnNavigation(page)
-      await page.reload()
-      await drawer.locator('.kl-facts').waitFor()
+      await reload()
+      await check()
+      expect(await stored()).toEqual(layouts.map(layout => layout.value))
+
+      // Use the preset buttons, never the editor's Restore defaults action.
+      const choose = async (mode: 'Basic' | 'Detailed' | 'Custom') => {
+        const cardButton = page.locator('.kl-result-modes').getByRole('button', { name: mode, exact: true })
+        const tab = drawer.locator('.kl-drawer-modes').getByRole('button', { name: mode, exact: true })
+        await cardButton.click()
+        expect(await cardButton.getAttribute('aria-pressed')).toBe('true')
+        await tab.click()
+        expect(await tabMode()).toBe(mode)
+        await drawer.locator('.kl-partner-tab button').click()
+        await tab.click()
+        expect(await tabMode()).toBe(mode)
+        await drawer.locator('.kl-loan-tabs button').nth(1).click()
+        await drawer.locator('.kl-loan-close').click()
+        const choice = { Basic: 'simple', Detailed: 'all', Custom: 'custom' }[mode]
+        await page.locator('.kl-layout-options input[value="' + choice + '"]').check()
+        await current.click()
+        await drawer.locator('.kl-facts').waitFor()
+      }
+      // Across the two formats, return from each preset both immediately and on a later visit.
+      const presetAcrossVisits = legacy ? 'Detailed' : 'Basic'
+      for (const preset of ['Basic', 'Detailed'] as const) {
+        await choose(preset)
+        if (preset === presetAcrossVisits) await reload()
+        await choose('Custom')
+        await check()
+        // The first change upgrades the old single-card and criteria formats.
+        // Named layouts, including inactive cards and unavailable fields, stay intact.
+        if (!legacy) expect((await stored()).map(value => JSON.parse(value!))).toEqual(Object.values(saved))
+      }
+      await reload()
       await check()
       await page.close()
     }
