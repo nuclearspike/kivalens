@@ -107,7 +107,12 @@ export interface Partner {
   average_loan_size_percent_per_capita_income?: number
   loans_posted?: number
   charges_fees_and_interest?: boolean
-  social_performance_strengths?: Array<{ id: number | string }>
+  url?: string
+  total_amount_raised?: number
+  delinquency_rate_note?: string
+  default_rate_note?: string
+  portfolio_yield_note?: string
+  social_performance_strengths?: Array<{ id: number | string; name?: string; description?: string }>
   // KivaLens computed
   kl_sp?: (number | string)[]
   kl_regions?: string[]

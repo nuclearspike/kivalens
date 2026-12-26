@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import {
   ComposedChart,
@@ -13,6 +13,7 @@ import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
 import { translateLoan, TranslateError } from '../api/aiChat'
 import type { KivaLoan } from '../types'
 import KivaImage from './KivaImage'
+import DrawerLayout, { type DrawerField, type DrawerSection } from './DrawerLayout'
 import LoanDescription from './LoanDescription'
 import PartnerDetail from './PartnerDetail'
 import { getKivaLoans } from '../api/kiva'
@@ -25,110 +26,57 @@ import { reasonOf, reportProblem } from '../lib/reportProblem'
 import { MONTH_FORMAT, monthWhenBack, monthsUntilMonth } from '../../server/repaymentSchedule.mjs'
 import { pluralCategory } from '../lib/pluralCategory'
 
-// ---------------------------------------------------------------------------
-// RepaymentGraphs sub-component
-// ---------------------------------------------------------------------------
-
-interface RepaymentChartDatum {
-  label: string
-  amount: number
-  /** bar length as % of the largest repayment, like highcharts auto-scaling */
-  amountPct: number
-  percent: number
-}
-
-
-
-function RepaymentGraphs({ loan }: { loan: KivaLoan }) {
-  const { t, data: dataLabel, date, currency, percent } = useI18n()
-  // The lines above the chart are read from the months the chart draws, so the two
-  // always describe the same schedule. A month is 00:00 UTC on its first day and is
-  // shown in UTC (MONTH_FORMAT); in the reader's own zone it is the month before
-  // everywhere west of Greenwich (server/repaymentSchedule.mjs).
-  const { data, halfBack, threeQuartersBack, finalMonth } = useMemo(() => {
-    const months = loan.kl_repayments ?? []
-    const maxAmount = Math.max(...months.map((p) => p.amount), 1)
-    return {
-      data: months.map((p): RepaymentChartDatum => ({
-        label: p.date ? date(p.date, MONTH_FORMAT) : p.display,
-        amount: p.amount,
-        amountPct: (p.amount * 100) / maxAmount,
-        percent: p.percent ?? 0,
-      })),
-      halfBack: monthWhenBack(months, 50),
-      threeQuartersBack: monthWhenBack(months, 75),
-      finalMonth: months.length ? months[months.length - 1] : null,
-    }
-  }, [loan.kl_repayments, date])
-
-  if (!data.length) return null
+function RepaymentGraph({ loan }: { loan: KivaLoan }) {
+  const { t, date, currency, percent } = useI18n()
+  const data = useMemo(() => (loan.kl_repayments ?? []).map(p => ({
+    label: p.date ? date(p.date, MONTH_FORMAT) : p.display,
+    amount: p.amount, percent: p.percent ?? 0,
+  })), [loan.kl_repayments, date])
   const chartHeight = Math.max(300, Math.min(data.length * 25, 600))
-  const monthOf = (m: { date: Date | string; display: string }) => (m.date ? date(m.date, MONTH_FORMAT) : m.display)
-
   return (
-    <div style={{ marginTop: 8 }}>
-      {/* Repayment info */}
-      <div style={{ fontSize: 13, lineHeight: 1.6, marginBottom: 4 }}>
-        {loan.terms.repayment_interval && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('interval')}:</span> <b>{dataLabel(loan.terms.repayment_interval)}</b></div>
-        )}
-        {halfBack && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(halfBack.percent) })}:</span> <b>{date(halfBack.date, MONTH_FORMAT)}</b></div>
-        )}
-        {/* A schedule that passes 50% and 75% in the same month (one payment) says it once. */}
-        {threeQuartersBack && threeQuartersBack.date.getTime() !== halfBack?.date.getTime() && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('percent_percent_back', { percent: Math.round(threeQuartersBack.percent) })}:</span> <b>{date(threeQuartersBack.date, MONTH_FORMAT)}</b></div>
-        )}
-        {finalMonth && (
-          <div><span style={{ color: 'var(--kl-text-muted)' }}>{t('final')}:</span> <b>{monthOf(finalMonth)}</b></div>
-        )}
-      </div>
-
-      {/* SINGLE combined chart: bars (amount) + area (cumulative %) */}
-      <ResponsiveContainer width="100%" height={chartHeight}>
-        <ComposedChart
-          data={data}
-          layout="vertical"
-          margin={{ left: 40, right: 10, top: 5, bottom: 5 }}
-          barCategoryGap="25%"
-        >
-          {/* dataMax domain mimics highcharts: largest repayment spans the plot */}
-          <XAxis xAxisId="amount" type="number" domain={[0, 'dataMax']} hide />
-          <XAxis xAxisId="pct" type="number" domain={[0, 100]} hide />
-          {/* label every month like the original (9px, rows compress as months grow) */}
-          <YAxis dataKey="label" type="category" tick={{ fontSize: 9 }} width={60} interval={0} />
-          <Tooltip
-            formatter={(value, name) =>
-              name === t('repayment')
-                ? currency(value, 2)
-                : percent(value, 1)
-            }
-          />
-          {/* Bars and area are themed tokens held at 3:1 against each other (themeContrast.test.ts) */}
-          {/* no barSize: bars scale with the row band (50% bar, 50% gap) */}
-          <Bar
-            xAxisId="amount"
-            dataKey="amount"
-            fill="var(--kl-chart-bar)"
-            // A hairline in the surface colour parts each bar from the area behind
-            // it by shape as well as by tone, which is what a colour-blind reader needs.
-            stroke="var(--kl-surface)"
-            strokeWidth={1}
-            name={t('repayment')}
-            isAnimationActive={false}
-          />
-          <Area
-            xAxisId="pct"
-            dataKey="percent"
-            stroke="var(--kl-chart-ink)"
-            fill="var(--kl-chart-area)"
-            fillOpacity={1}
-            name={t('cumulative_percent')}
-            isAnimationActive={false}
-          />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
+    <ResponsiveContainer width="100%" height={chartHeight}>
+      <ComposedChart
+        data={data}
+        layout="vertical"
+        margin={{ left: 40, right: 10, top: 5, bottom: 5 }}
+        barCategoryGap="25%"
+      >
+        {/* dataMax domain mimics highcharts: largest repayment spans the plot */}
+        <XAxis xAxisId="amount" type="number" domain={[0, 'dataMax']} hide />
+        <XAxis xAxisId="pct" type="number" domain={[0, 100]} hide />
+        {/* label every month like the original (9px, rows compress as months grow) */}
+        <YAxis dataKey="label" type="category" tick={{ fontSize: 9 }} width={60} interval={0} />
+        <Tooltip
+          formatter={(value, name) =>
+            name === t('repayment')
+              ? currency(value, 2)
+              : percent(value, 1)
+          }
+        />
+        {/* Bars and area are themed tokens held at 3:1 against each other (themeContrast.test.ts) */}
+        {/* no barSize: bars scale with the row band (50% bar, 50% gap) */}
+        <Bar
+          xAxisId="amount"
+          dataKey="amount"
+          fill="var(--kl-chart-bar)"
+          // A hairline in the surface colour parts each bar from the area behind
+          // it by shape as well as by tone, which is what a colour-blind reader needs.
+          stroke="var(--kl-surface)"
+          strokeWidth={1}
+          name={t('repayment')}
+          isAnimationActive={false}
+        />
+        <Area
+          xAxisId="pct"
+          dataKey="percent"
+          stroke="var(--kl-chart-ink)"
+          fill="var(--kl-chart-area)"
+          fillOpacity={1}
+          name={t('cumulative_percent')}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </ResponsiveContainer>
   )
 }
 
@@ -234,8 +182,6 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
   const fundedPerc = (loan.funded_amount * 100) / loan.loan_amount
   const basketPerc = (loan.basket_amount * 100) / loan.loan_amount
 
-  const matchingNames = getMatchingCriteria(loan)
-
   const pictured = loan.borrowers.filter((b) => b.pictured)
   const notPictured = loan.borrowers.filter((b) => !b.pictured)
 
@@ -303,6 +249,154 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
     setTranslation(result)
     setShowOriginal(false)
     setTranslating(false)
+  }
+
+  const details = (): DrawerSection[] => {
+    const matchingNames = getMatchingCriteria(loan)
+    const raising = loan.status === 'fundraising'
+    const fact = (key: string, value: ReactNode, basic = false, label = t(key)): DrawerField => ({
+      key, label, basic, content: value != null && <div>
+        <div className="detail-label">{label}</div>
+        <div>{value}</div>
+      </div>,
+    })
+    const amount = (key: string, value?: number, basic = false, digits = 0): DrawerField => ({
+      key, label: t(key), basic, content: raising && value != null && <div>
+        <span className="detail-label">{t(key)}</span>{' '}{currency(value, digits)}
+      </div>,
+    })
+
+    // Dates and the chart use the same UTC months. If both thresholds fall
+    // in one month, show it once unless the lender selected just the later one.
+    const months = loan.kl_repayments
+    const half = monthWhenBack(months, 50)
+    const threeQuarters = monthWhenBack(months, 75)
+    const payment = (key: string, label: string, value?: string, basic = false): DrawerField => ({
+      key, label, basic, content: !!value && <div>
+        <span className="text-muted">{label}:</span> <b>{value}</b>
+      </div>,
+    })
+    const milestone = (target: number, month: typeof half) => ({
+      ...payment('back' + target, t('percent_percent_back', { percent: Math.round(month?.percent ?? target) }),
+        month ? date(month.date, MONTH_FORMAT) : undefined),
+      label: t('percent_percent_back', { percent: target }),
+    })
+
+    return [
+      {
+        key: 'progress', label: t('drawer_progress'),
+        fields: [{ key: 'progress', label: t('drawer_progress'), basic: true, content:
+          // Reserve the bar while the loan status check runs.
+          <div className="progress" style={{ visibility: detailLoading || detailError || loan.status === 'unavailable' ? 'hidden' : undefined }}>
+            <div
+              className="progress-bar progress-bar-striped"
+              style={{
+                width: `${Math.min(fundedPerc, 100)}%`,
+                backgroundColor: 'var(--kl-success)',
+              }}
+            />
+            <div
+              className="progress-bar"
+              style={{
+                width: `${Math.min(basketPerc, 100 - fundedPerc)}%`,
+                backgroundColor: 'var(--kl-warning)',
+              }}
+            />
+          </div>
+        }],
+      },
+      {
+        key: 'purpose', label: t('layout_purpose'),
+        wrap: children => <p className="kl-loan-purpose fw-bold">{children}</p>,
+        fields: [
+          { key: 'country', label: t('mix_label_country'), basic: true, content: <span>{data(loan.location.country)}</span> },
+          { key: 'sector', label: t('mix_label_sector'), basic: true, content: <span>{sector(loan.sector)}</span> },
+          { key: 'activity', label: t('mix_label_activity'), content: <span>{data(loan.activity)}</span> },
+          { key: 'use', label: t('layout_purpose'), basic: true, content: !!loan.use && <span>{loan.use}</span> },
+        ],
+      },
+      {
+        key: 'facts', label: t('drawer_facts'),
+        wrap: children => <div className="kl-facts">{children}</div>,
+        fields: [
+          fact('matches_saved_searches', matchingNames.length ? matchingNames.map((name, i) =>
+            <span key={name}>
+              {i > 0 ? ', ' : ''}
+              <a href="#" onClick={e => { e.preventDefault(); loadSearch(name) }}>{t(name)}</a>
+            </span>) : t('none')),
+          fact('tags', tags.length ? tags.map(tag => humanize(tag)).join(', ') : t('none')),
+          fact('themes', themes.length ? themes.join(', ') : null),
+          fact('borrowers', loan.borrowers.length === 1
+            ? t(loan.kl_percent_women === 100 ? 'female' : 'male')
+            : t('count_percent_percent_female', { count: loan.borrowers.length, percent: Math.round(loan.kl_percent_women ?? 0) }),
+            true, t(loan.borrowers.length === 1 ? 'borrower' : 'borrowers')),
+          fact('posted', loan.kl_posted_date ?
+            <>{date(loan.kl_posted_date, { dateStyle: 'medium', timeStyle: 'short' })} ({timeAgo(loan.posted_date)})</> : null),
+          fact('status', raising ? null : data(humanize(loan.status)), true),
+          fact('expires', raising && loan.kl_planned_expiration_date ?
+            <>{date(loan.kl_planned_expiration_date, { dateStyle: 'medium', timeStyle: 'short' })} ({timeAgo(loan.planned_expiration_date ?? '')})</> : null, true),
+          fact('disbursed', loan.terms.disbursal_date ?
+            <>{date(loan.terms.disbursal_date, { dateStyle: 'medium' })} ({timeAgo(loan.terms.disbursal_date)})</> : null),
+          fact('final_repayment', raising && monthsLeft != null
+            ? t(pluralCategory(locale, monthsLeft) === 'one' ? 'count_months_one' : 'count_months', { count: number(monthsLeft) }) : null, true),
+          amount('dollar_hour_2', raising ? loan.kl_dollars_per_hour?.() : undefined, false, 2),
+          amount('amount', loan.loan_amount, true),
+          amount('funded', loan.funded_amount),
+          amount('baskets', loan.basket_amount),
+          amount('still_needed', detailError || detailLoading ? undefined : loan.kl_still_needed ?? 0, true),
+        ],
+      },
+      {
+        key: 'repayments', label: t('repayments'),
+        unavailable: !detailLoading && !detailError && !lastMonth && <p>{t('repayment_public_unavailable')}</p>,
+        fields: [
+          payment('interval', t('interval'), lastMonth && loan.terms.repayment_interval ? data(loan.terms.repayment_interval) : undefined, true),
+          milestone(50, half),
+          { ...milestone(75, threeQuarters), duplicateOf: threeQuarters?.date.getTime() === half?.date.getTime() ? 'back50' : undefined },
+          payment('final', t('final'), lastMonth ? (lastMonth.date ? date(lastMonth.date, MONTH_FORMAT) : lastMonth.display) : undefined, true),
+          { key: 'graph', label: t('drawer_graph'), content: lastMonth && <RepaymentGraph loan={loan} /> },
+        ],
+      },
+      {
+        key: 'story', label: t('description'),
+        fields: [{ key: 'description', label: t('description'), basic: true, content: !!descriptionText &&
+          <div>
+            {locale !== 'en' && aiServerEnabled && (
+              <div className="mb-1">
+                {!translation ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-success"
+                    onClick={handleTranslate}
+                    disabled={translating || !canTranslate}
+                    aria-describedby={canTranslate ? undefined : 'translate-fundraising-only'}
+                  >
+                    {translating ? t('translating_ellipsis') : t('translate')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-link p-0"
+                    onClick={() => setShowOriginal((o) => !o)}
+                  >
+                    {showOriginal ? t('show_translation') : t('show_original')}
+                  </button>
+                )}
+                {!translation && !canTranslate && !translateError && (
+                  <span id="translate-fundraising-only" className="text-muted small ms-2">{t('translation_fundraising_only')}</span>
+                )}
+                {translateError && (
+                  <span className={`${translateError === 'closed' ? 'text-muted' : 'text-danger'} small ms-2`} role="status">
+                    {t(translateError === 'closed' ? 'translation_loan_closed' : translateError === 'limited' ? 'translation_rate_limited' : 'translation_failed_try_again')}
+                  </span>
+                )}
+              </div>
+            )}
+            <LoanDescription html={translation && !showOriginal ? translation : descriptionText} />
+          </div>
+        }],
+      },
+    ]
   }
 
   return (
@@ -441,202 +535,13 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
           </div>
         )}
 
-        {/* Details tab */}
-        {shownTab === DETAILS_TAB && (
-          <div>
-            {/* Funding progress bar — striped Flatly success + warning */}
-            {/* Kept in the layout while it has nothing certain to show, so the details below do not jump. */}
-            <div className="progress" style={{ visibility: detailLoading || detailError || loan.status === 'unavailable' ? 'hidden' : undefined }}>
-              <div
-                className="progress-bar progress-bar-striped"
-                style={{
-                  width: `${Math.min(fundedPerc, 100)}%`,
-                  backgroundColor: 'var(--kl-success)',
-                }}
-              />
-              <div
-                className="progress-bar"
-                style={{
-                  width: `${Math.min(basketPerc, 100 - fundedPerc)}%`,
-                  backgroundColor: 'var(--kl-warning)',
-                }}
-              />
-            </div>
-
-            <p className="fw-bold mb-2">
-              {data(loan.location.country)} | {sector(loan.sector)} | {data(loan.activity)} | {loan.use}
-            </p>
-
-            <div className="kl-loan-summary">
-              {/* Left detail column: each fact is a direct child, so the stack's gap spaces it. */}
-              <div className="kl-facts">
-                <div>
-                  <div className="detail-label">{t('matches_saved_searches')}</div>
-                  <div>
-                  {matchingNames.length > 0
-                    ? matchingNames.map((name, i) => (
-                        <span key={name}>
-                          {i > 0 ? ', ' : ''}
-                          <a
-                            href="#"
-                            onClick={(e) => {
-                              e.preventDefault()
-                              loadSearch(name)
-                            }}
-                          >
-                             {t(name)}
-                          </a>
-                        </span>
-                       ))
-                    : t('none')}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="detail-label">{t('tags')}</div>
-                  <div>{tags.length ? tags.map((tag) => humanize(tag)).join(', ') : t('none')}</div>
-                </div>
-
-                {themes.length > 0 && (
-                  <div>
-                    <div className="detail-label">{t('themes')}</div>
-                    <div>{themes.join(', ')}</div>
-                  </div>
-                )}
-
-                <div>
-                  <div className="detail-label">
-                    {t(loan.borrowers.length === 1 ? 'borrower' : 'borrowers')}
-                  </div>
-                  <div>
-                  {loan.borrowers.length === 1
-                    ? loan.kl_percent_women === 100
-                      ? t('female')
-                      : t('male')
-                    : t('count_percent_percent_female', { count: loan.borrowers.length, percent: Math.round(loan.kl_percent_women ?? 0) })}
-                  </div>
-                </div>
-
-                {loan.kl_posted_date && (
-                  <div>
-                    <div className="detail-label">{t('posted')}</div>
-                    <div>
-                    {date(loan.kl_posted_date, { dateStyle: 'medium', timeStyle: 'short' })} ({timeAgo(loan.posted_date)})
-                    </div>
-                  </div>
-                )}
-
-                {loan.status !== 'fundraising' && (
-                  <div>
-                    <div className="detail-label">{t('status')}</div>
-                    <div>{data(humanize(loan.status))}</div>
-                  </div>
-                )}
-
-                {loan.status === 'fundraising' && loan.kl_planned_expiration_date && (
-                  <div>
-                    <div className="detail-label">{t('expires')}</div>
-                    <div>
-                    {date(loan.kl_planned_expiration_date, { dateStyle: 'medium', timeStyle: 'short' })} ({timeAgo(loan.planned_expiration_date ?? '')})
-                    </div>
-                  </div>
-                )}
-
-                {loan.terms.disbursal_date && (
-                  <div>
-                    <div className="detail-label">{t('disbursed')}</div>
-                    <div>
-                    {date(loan.terms.disbursal_date, { dateStyle: 'medium' })} ({timeAgo(loan.terms.disbursal_date)})
-                    </div>
-                  </div>
-                )}
-
-                {loan.status === 'fundraising' && monthsLeft != null && (
-                  <div>
-                    <div className="detail-label">{t('final_repayment')}</div>
-                    <div>{t(pluralCategory(locale, monthsLeft) === 'one' ? 'count_months_one' : 'count_months', { count: number(monthsLeft) })}</div>
-                  </div>
-                )}
-
-                {loan.status === 'fundraising' && (
-                  <>
-                    {loan.kl_dollars_per_hour && (
-                      <div>
-                        <span className="detail-label">{t('dollar_hour_2')}</span>{' '}
-                        {currency(loan.kl_dollars_per_hour(), 2)}
-                      </div>
-                    )}
-                    <div>
-                      <span className="detail-label">{t('amount')}</span>{' '}
-                      {currency(loan.loan_amount)}{' '}
-                      <span style={{ color: 'var(--kl-text-muted)' }}>|</span>{' '}
-                      <span className="detail-label">{t('funded')}</span>{' '}
-                      {currency(loan.funded_amount)}
-                    </div>
-                    <div>
-                      <span className="detail-label">{t('baskets')}</span>{' '}
-                      {currency(loan.basket_amount)}{' '}
-                      <span style={{ color: 'var(--kl-text-muted)' }}>|</span>{' '}
-                      {loan.status === 'fundraising' && !detailError && !detailLoading && <>
-                        <span className="detail-label">{t('still_needed')}</span>{' '}
-                        {currency(loan.kl_still_needed ?? 0)}
-                      </>}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Right detail column: repayment graph */}
-              <div>
-                {loan.kl_repayments && <RepaymentGraphs loan={loan} />}
-                {!detailLoading && !detailError && !loan.kl_repayments?.length && <p>{t('repayment_public_unavailable')}</p>}
-              </div>
-            </div>
-
-            {descriptionText && (
-              <div className="mt-3">
-                {locale !== 'en' && aiServerEnabled && (
-                  <div className="mb-1">
-                    {!translation ? (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-success"
-                        onClick={handleTranslate}
-                        disabled={translating || !canTranslate}
-                        aria-describedby={canTranslate ? undefined : 'translate-fundraising-only'}
-                      >
-                        {translating ? t('translating_ellipsis') : t('translate')}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-link p-0"
-                        onClick={() => setShowOriginal((o) => !o)}
-                      >
-                        {showOriginal ? t('show_translation') : t('show_original')}
-                      </button>
-                    )}
-                    {!translation && !canTranslate && !translateError && (
-                      <span id="translate-fundraising-only" className="text-muted small ms-2">{t('translation_fundraising_only')}</span>
-                    )}
-                    {translateError && (
-                      <span className={`${translateError === 'closed' ? 'text-muted' : 'text-danger'} small ms-2`} role="status">
-                        {t(translateError === 'closed' ? 'translation_loan_closed' : translateError === 'limited' ? 'translation_rate_limited' : 'translation_failed_try_again')}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <LoanDescription html={translation && !showOriginal ? translation : descriptionText} />
-              </div>
-            )}
-          </div>
-        )}
+        {shownTab === DETAILS_TAB && <DrawerLayout tab="details" sections={details()} />}
 
         {/* Partner tab */}
         {shownTab === PARTNER_TAB && loan.partner_id && (() => {
           const kl = getKivaLoans()
           const partner = kl?.getPartner(loan.partner_id)
-          return partner ? <PartnerDetail partner={partner} /> : <p>{t('partner_data_not_available')}</p>
+          return partner ? <PartnerDetail partner={partner} inDrawer /> : <p>{t('partner_data_not_available')}</p>
         })()}
       </div>
     </div>

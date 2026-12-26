@@ -37,7 +37,7 @@ function overList(list: HTMLOListElement, x: number, y: number) {
 }
 
 export default function LayoutEditor({ group, title, hint, fields, layout, onChange }: {
-  group: CriteriaGroup | 'results'
+  group: CriteriaGroup | 'results' | `drawer-${string}`
   title: string
   hint: string
   fields: LayoutField[]
@@ -134,7 +134,7 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
     <div className="kl-layout-heading">
       <div>
         <h3 id={titleId}>{title}</h3>
-        <span id={countId}>{group !== 'results' && t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
+        <span id={countId}>{group !== 'results' && !group.startsWith('drawer-') && t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
       </div>
       <label>
         <input type="checkbox" aria-describedby={`${titleId} ${countId}`} checked={allChecked}

@@ -1,0 +1,138 @@
+// The drawer uses the same view icons, palette and hit targets as the results.
+// Keep translated names intact when a narrow column needs a second line.
+.kl-drawer-modes {
+  margin: 0 0 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  button { container-type: normal; overflow-wrap: normal; hyphens: none; }
+  @container (width < 30em) {
+    button { flex-direction: column; gap: 4px; }
+  }
+  @container (width < 23em) {
+    button { flex-direction: row; }
+    button span { display: none; }
+  }
+}
+
+.PartnerDetail { container-type: inline-size; }
+.kl-loan-summary.kl-drawer-content {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  // Adjacent columns share a row on wider screens. When the user hides or
+  // separates them, both take the full width in the chosen reading order.
+  @container (min-width: 33rem) {
+    &:has(> [data-section="facts"] + [data-section="repayments"],
+          > [data-section="repayments"] + [data-section="facts"],
+          > [data-section="profile"] + [data-section="photo"],
+          > [data-section="photo"] + [data-section="profile"]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      > :not(:is([data-section="facts"], [data-section="repayments"], [data-section="profile"], [data-section="photo"])) {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+  .kl-loan-purpose, .progress, h2, dl, ul { margin-block: 0; }
+  .kl-loan-purpose span + span::before { content: ' | '; }
+  [data-section="repayments"] { line-height: 1.6; }
+  [data-section="sectors"] > .mt-3 { margin-top: 0 !important; }
+  .dl-horizontal {
+    margin: 0;
+    dt, dd {
+      margin: 0;
+      float: none;
+      width: auto;
+      text-align: start;
+      white-space: normal;
+      overflow: visible;
+    }
+    dt { color: var(--kl-text-muted); }
+    dd { margin-bottom: 6px; }
+    dd::before, dd::after { display: none; }
+  }
+  @container (min-width: 33rem) {
+    .dl-horizontal {
+      display: grid;
+      grid-template-columns: minmax(0, min(48%, 16rem)) minmax(0, 1fr);
+      gap: 6px 12px;
+      dt { text-align: right; }
+      dd { margin: 0; }
+    }
+  }
+}
+.kl-partner-available {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 8px;
+  background: var(--kl-green-light);
+  button { min-height: 44px; }
+}
+
+.kl-drawer-dialog[open] {
+  grid-template-columns: minmax(0, 1fr) fit-content(50%) auto;
+  .kl-layout-intro {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    gap: 8px;
+    padding-block: 8px;
+    h2 { margin: 0; overflow-wrap: anywhere; }
+  }
+  .kl-drawer-close {
+    grid-column: -2;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .kl-layout-workspace {
+    display: block;
+    grid-area: 2 / 1 / 3 / -1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    > p { margin: 12px var(--layout-gap) 0; color: var(--kl-text-muted); }
+  }
+  .kl-layout-columns {
+    grid-template-columns: repeat(auto-fit, minmax(min(19em, 100%), 1fr));
+    grid-template-rows: max-content;
+    grid-auto-rows: max-content;
+    overflow: visible;
+    padding-block: 12px;
+  }
+  .kl-layout-editor { max-height: none; }
+  .kl-layout-list {
+    overflow: visible;
+    button { flex: none; align-self: center; min-width: 44px; min-height: 44px; }
+    > li, .kl-layout-steps { gap: 6px; }
+    label { padding-inline: 0 8px; min-height: 44px; }
+  }
+  .kl-layout-heading {
+    gap: 6px;
+    h3, label { overflow-wrap: anywhere; }
+    label { min-height: 44px; }
+  }
+  .kl-layout-actions {
+    grid-template-columns: repeat(3, auto);
+    button { font: inherit; line-height: 1.2; padding-block: 4px; min-height: 44px; }
+  }
+  @media (min-width: 800px) and (min-height: 481px) {
+    .kl-layout-actions { padding: 8px var(--layout-gap); margin-inline-end: var(--layout-gap); }
+  }
+  @media (max-width: 799px), (max-height: 480px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    .kl-layout-actions { grid-area: 3 / 1 / 4 / -1; }
+  }
+  @media (max-width: 38em) {
+    .kl-layout-actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-rows: auto;
+      .kl-link-button { grid-column: 1 / -1; }
+    }
+  }
+}

@@ -1,0 +1,217 @@
+import { expect, it } from 'vitest'
+import { chromium, type Locator, type Page } from 'playwright-core'
+import { loadApp } from './loadSearchBuild'
+import { recorded } from './upstream'
+import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
+
+async function openLoan(page: Page) {
+  const [first, second] = recorded('kiva-search-page.json').loans!
+  const partner = {
+    id: Number(first.partner_id), name: 'Local partner', status: 'active', countries: [],
+    image: first.image as { id: number }, start_date: '2010-01-01', currency_exchange_loss_rate: 1.25,
+    loans_at_risk_rate: 3, profitability: 4, loans_posted: 207,
+    social_performance_strengths: [{ id: 1, name: 'Anti-poverty', description: 'Example strength' }],
+  }
+  await loadApp(page, { loanDetails: true, partners: [partner] })
+  await page.locator('.kl-search-start button').click()
+  const loan = (id: number) => page.locator('.loan_list_item[href^="/loans/' + id + '"]')
+  await loan(first.id).click()
+  const drawer = page.locator('.kl-loan-drawer')
+  await drawer.locator('.recharts-wrapper').waitFor()
+  return { drawer, next: loan(second.id) }
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout across modes, loans and visits', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+    const { drawer, next } = await openLoan(page)
+    const modes = drawer.locator('.kl-drawer-modes')
+    const mode = (name: string) => modes.getByRole('button', { name, exact: true })
+    const dialog = page.locator('dialog[open]')
+    const group = (name: string) => dialog.locator('[data-group="drawer-' + name + '"]')
+    const box = (key: string, section = 'sections') => group(section).locator('[data-field="' + key + '"] input')
+    const save = dialog.getByRole('button', { name: 'Save layout' })
+    // Check the actual facts and spacing, including the amount fields, now
+    // that one renderer owns all labels instead of separate blocks of JSX.
+    const facts = await drawer.locator('.kl-facts > div').evaluateAll(rows => rows.map((el, i) => ({
+      label: el.querySelector('.detail-label')?.textContent,
+      margin: [getComputedStyle(el).marginTop, getComputedStyle(el).marginBottom],
+      gap: i ? el.getBoundingClientRect().top - rows[i - 1].getBoundingClientRect().bottom : undefined,
+    })))
+    expect(facts.length).toBeGreaterThanOrEqual(12)
+    for (const { label, margin, gap } of facts) {
+      expect(label).toBeTruthy()
+      expect(margin).toEqual(['0px', '0px'])
+      if (gap !== undefined) expect(gap).toBeCloseTo(6, 0)
+    }
+    expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
+    await mode('Basic').click()
+    expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
+    await mode('Detailed').click()
+    await mode('Custom').click()
+    await box('graph', 'repayments').uncheck()
+    await box('repayments').uncheck()
+    expect(await group('repayments').count()).toBe(0)
+    await box('repayments').check()
+    expect(await box('graph', 'repayments').isChecked()).toBe(false)
+    await group('sections').locator('[data-field="repayments"] button').press('Home')
+    await group('repayments').locator('[data-field="final"] button').press('Home')
+    await save.click()
+    expect(await mode('Custom').evaluate(el => el === document.activeElement)).toBe(true)
+    expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
+    expect(await drawer.locator('[data-section]').first().getAttribute('data-section')).toBe('repayments')
+    expect(await drawer.locator('[data-section="repayments"]').innerText()).toMatch(/^Final/)
+    await drawer.locator('.kl-partner-tab button').click()
+    expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
+    const profile = drawer.locator('.PartnerDetail .kl-drawer-content')
+    expect(await profile.innerText()).toContain('Profitability')
+    await mode('Custom').click()
+    await group('sections').getByRole('checkbox', { name: 'Select All' }).uncheck()
+    expect(await save.isDisabled()).toBe(true)
+    await box('profile').check()
+    await group('profile').getByRole('checkbox', { name: 'Select All' }).uncheck()
+    await box('currency_ex_loss', 'profile').check()
+    // A failed write leaves the same draft open for another attempt.
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'kl_drawer_partner_v1') {
+          Storage.prototype.setItem = write
+          throw new DOMException('Storage full', 'QuotaExceededError')
+        }
+        write.call(this, key, value)
+      }
+    })
+    await save.click()
+    await dialog.getByRole('alert').waitFor()
+    expect(await box('currency_ex_loss', 'profile').isChecked()).toBe(true)
+    await save.click()
+    const checkSingle = async () => {
+      expect(await profile.locator('dt').allTextContents()).toEqual(['Currency exchange loss rate'])
+      expect(await profile.locator('dd').innerText()).toContain('1.25')
+      expect(await profile.locator('h2,h3,img,.kl-bars,button').count()).toBe(0)
+    }
+    await checkSingle()
+    await mode('Detailed').click()
+    expect(await profile.innerText()).toContain('Profitability')
+    await mode('Custom').click()
+    await checkSingle()
+    await mode('Custom').click()
+    await dialog.getByRole('button', { name: 'Restore defaults' }).click()
+    await page.keyboard.press('Escape')
+    await checkSingle()
+    await next.click()
+    await checkSingle()
+    await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+    await page.reload()
+    await profile.waitFor()
+    await checkSingle()
+    await drawer.locator('.kl-loan-tabs button').nth(1).click()
+    await drawer.locator('[data-section="repayments"]').waitFor()
+    expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
+    await mode('Detailed').click()
+    await drawer.locator('.recharts-wrapper').waitFor()
+    await mode('Custom').click()
+    expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
+async function measureModes(drawer: Locator, labels: string[]) {
+  const toolbar = drawer.locator('.kl-drawer-modes')
+  const rows = await toolbar.getByRole('button').evaluateAll(measureControlSpacing)
+  expect(rows.map(row => row.label)).toEqual(labels)
+  const tabs = await drawer.locator('.kl-loan-tabs').evaluate(el => el.getBoundingClientRect().toJSON())
+  const content = await drawer.locator('.kl-drawer-content').evaluate(el => el.getBoundingClientRect().toJSON())
+  for (const row of rows) {
+    row.neighbors.push(tabs, content)
+    expect(row.box.top).toBe(rows[0].box.top)
+    expect(row.box.bottom).toBe(rows[0].box.bottom)
+  }
+  expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+}
+
+async function measureEditor(dialog: Locator) {
+  const close = dialog.locator('.kl-drawer-close')
+  const closeRows = await close.evaluateAll(measureControlSpacing)
+  expect(closeRows).toHaveLength(1)
+  const footer = await dialog.locator('.kl-layout-actions').evaluate(el => el.getBoundingClientRect().toJSON())
+  closeRows[0].neighbors.push(footer)
+  expect(controlSpacingErrors(closeRows)).toEqual([])
+  const actions = await dialog.locator('.kl-layout-actions button').evaluateAll(measureControlSpacing)
+  expect(actions).toHaveLength(3)
+  expect(controlSpacingErrors(actions, { stretch: true })).toEqual([])
+  const grips = await dialog.locator('.kl-layout-grip').evaluateAll(measureControlSpacing)
+  expect(grips.length).toBeGreaterThan(20)
+  expect(controlSpacingErrors(grips)).toEqual([])
+  const boxes = await dialog.locator('label').evaluateAll(labels => labels.map(el => {
+    const input = el.querySelector('input')!.getBoundingClientRect()
+    const text = document.createRange()
+    text.selectNodeContents(el.lastChild!)
+    const box = el.getBoundingClientRect()
+    return { gap: text.getBoundingClientRect().left - input.right, height: box.height, overflow: el.scrollWidth - el.clientWidth }
+  }))
+  expect(boxes.length).toBeGreaterThan(grips.length)
+  for (const box of boxes) {
+    expect(box.gap).toBeGreaterThanOrEqual(6)
+    expect(box.height).toBeGreaterThanOrEqual(43)
+    expect(box.overflow).toBeLessThanOrEqual(1)
+  }
+  expect(await dialog.evaluate(el => Math.max(...[el, ...el.querySelectorAll('.kl-layout-workspace,.kl-layout-columns,.kl-layout-actions,.kl-layout-editor,.kl-layout-list')]
+    .map(node => node.scrollWidth - node.clientWidth)))).toBeLessThanOrEqual(1)
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('fits both editors on desktop and a narrow phone with larger German labels', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const compact of [false, true]) {
+      const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
+      const { drawer } = await openLoan(page)
+      if (compact) {
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await page.locator('.kl-language-menu button').first().click()
+        await page.locator('.kl-language-menu-list [lang="de"]').click()
+        await page.locator('html[lang="de"]').waitFor()
+        await page.setViewportSize({ width: 320, height: 740 })
+        await page.addStyleTag({ content: '.kl-drawer-modes, .kl-drawer-dialog[open] { font-size: 20px }' })
+        await page.locator('.loan_list_item').first().click()
+      }
+      const labels = compact ? ['Einfach', 'Detailliert', 'Eigene'] : ['Basic', 'Detailed', 'Custom']
+      const custom = drawer.getByRole('button', { name: labels[2], exact: true })
+      const dialog = page.locator('.kl-drawer-dialog[open]')
+      for (const tab of [1, 2]) {
+        await drawer.locator('.kl-loan-tabs button').nth(tab).click()
+        await page.evaluate(() => document.fonts.ready)
+        await measureModes(drawer, labels)
+        await custom.click()
+        await measureEditor(dialog)
+        const sectionRows = dialog.locator('[data-group="drawer-sections"] li')
+        const first = sectionRows.first()
+        const key = await first.getAttribute('data-field')
+        if (compact) {
+          await first.locator('button').click()
+          await first.locator('.kl-layout-steps button').last().click()
+        } else {
+          await first.locator('button').dragTo(sectionRows.nth(1), { targetPosition: { x: 20, y: 38 } })
+        }
+        expect(await sectionRows.nth(1).getAttribute('data-field')).toBe(key)
+        if (tab === 1) {
+          await dialog.getByRole('button', { name: compact ? 'Abbrechen' : 'Cancel' }).click()
+        } else {
+          const close = dialog.getByRole('button', { name: compact ? 'Schließen' : 'Close', exact: true })
+          const position = await close.boundingBox()
+          await dialog.locator('.kl-layout-workspace').evaluate(el => { el.scrollTop = el.scrollHeight })
+          expect(await close.boundingBox()).toEqual(position)
+          await close.click()
+        }
+        expect(await custom.evaluate(el => document.activeElement === el)).toBe(true)
+        expect(await drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe(labels[1])
+      }
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)

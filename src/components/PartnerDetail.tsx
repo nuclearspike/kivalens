@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button } from '../ui'
 import type { Partner } from '../types'
@@ -7,6 +7,8 @@ import { getKivaLoans } from '../api/kiva'
 import { freshThen } from '../lib/freshCriteria'
 import { countBySector, partnerLoansSearch } from '../lib/partnerLoans'
 import { pluralCategory } from '../lib/pluralCategory'
+import DrawerLayout, { type DrawerField, type DrawerSection } from './DrawerLayout'
+import { SOCIAL_PERFORMANCE_OPTIONS } from '../lib/criteriaOptions'
 import KivaImage from './KivaImage'
 import PartnerSectorChart from './PartnerSectorChart'
 import { useI18n } from '../i18n'
@@ -14,6 +16,7 @@ import { useI18n } from '../i18n'
 interface PartnerDetailProps {
   partner: Partner
   showStatus?: boolean
+  inDrawer?: boolean
 }
 
 const statusVariant: Record<string, string> = {
@@ -41,7 +44,7 @@ function safeWebsiteUrl(value: unknown): string | null {
   }
 }
 
-export default function PartnerDetail({ partner, showStatus = true }: PartnerDetailProps) {
+export default function PartnerDetail({ partner, showStatus = true, inDrawer = false }: PartnerDetailProps) {
   const { t, data, date, number, currency, percent, locale } = useI18n()
   const navigate = useNavigate()
   const loans = useLoanStore((s) => s.loans)
@@ -75,158 +78,111 @@ export default function PartnerDetail({ partner, showStatus = true }: PartnerDet
 
   const countryNames = partner.countries?.length ? partner.countries.map((c) => data(c.name)).join(', ') : t('unknown')
   const atheistScore = partner.atheistScore
-  const showAtheistResearch = !!atheistScore
-  const website = safeWebsiteUrl((partner as unknown as { url?: string }).url)
+  const website = safeWebsiteUrl(partner.url)
+  const fact = (key: string, value: ReactNode, basic = false, label = t(key)): DrawerField => ({
+    key, label, basic, content: value === null ? null : <><dt>{label}</dt><dd>{value}</dd></>,
+  })
+  const research = (key: string, value: ReactNode, label = t(key)) =>
+    fact(key, atheistScore ? value : null, false, label)
 
-  return (
-    <div className="PartnerDetail">
-      {loanCount > 0 && (
-        <div
-          className="d-flex align-items-center justify-content-between mb-2 p-2 rounded"
-          style={{ background: 'var(--kl-green-light)' }}
-        >
-          <span>
-            {t(pluralCategory(locale, loanCount) === 'one' ? 'count_fundraising_loans_one' : 'count_fundraising_loans', { count: number(loanCount) })}
-          </span>
-          <Button size="sm" variant="success" onClick={() => searchLoans()}>
-             {t('show_loans')}
-          </Button>
-        </div>
-      )}
+  // Keep every known strength editable, even when this partner has none. Retain
+  // Kiva's order in Detailed and include any new strengths before catalog updates.
+  const strengths = partner.kl_sp?.length ? partner.social_performance_strengths ?? [] : []
+  const social = strengths.map(sp => {
+    const option = SOCIAL_PERFORMANCE_OPTIONS.find(o => o.value === String(sp.id))
+    const label = option ? t(option.label) : sp.name ?? t('unknown')
+    return { key: String(sp.id), label, content: <li><b>{sp.name ?? label}</b>{sp.description && ': ' + sp.description}</li> }
+  })
+  const absent = SOCIAL_PERFORMANCE_OPTIONS.filter(o => !social.some(s => s.key === o.value))
+    .map(o => ({ key: o.value, label: t(o.label), content: null }))
 
-      <h2>
-        <KivaLink path={`about/where-kiva-works/partners/${partner.id}`}>
-          <span
-            className="d-inline-block text-center text-white fw-bold align-middle"
-            style={{
-              width: 18,
-              height: 18,
-              lineHeight: '18px',
-              borderRadius: '50%',
-              background: 'var(--kl-green)',
-              fontSize: 11,
-              marginRight: 6,
-              position: 'relative',
-              top: -2,
-            }}
-          >
-            K
-          </span>
-        </KivaLink>
-        {partner.name}
-        {showStatus && partner.status !== 'active' && (
-          <>{' '}
-            <Badge bg={statusVariant[partner.status] ?? 'secondary'}>{t(partner.status)}</Badge>
-          </>
-        )}
-      </h2>
-
-      <div className="row">
-        <div className="col-lg-6">
-          <dl className="dl-horizontal">
-            <dt>{t('rating')}</dt>
-            <dd>{partner.rating}</dd>
-            {partner.status !== 'active' && (
-              <>
-                <dt>{t('status')}</dt>
-                <dd>{t(partner.status)}</dd>
-              </>
-            )}
-            <dt>{t('start_date')}</dt>
-            <dd>{date(partner.start_date, { dateStyle: 'medium' })}</dd>
-            <dt>{t(partner.countries?.length === 1 ? 'country_2' : 'countries')}</dt>
-            <dd>{countryNames}</dd>
-            <dt>{t('delinquency')}</dt>
-            <dd>
-              {percent(partner.delinquency_rate, 3)}{' '}
-              {(partner as unknown as { delinquency_rate_note?: string }).delinquency_rate_note}
-            </dd>
-            <dt>{t('loans_risk_rate')}</dt>
-            <dd>{percent(partner.loans_at_risk_rate, 3)}</dd>
-            <dt>{t('default')}</dt>
-            <dd>
-              {percent(partner.default_rate, 3)}{' '}
-              {(partner as unknown as { default_rate_note?: string }).default_rate_note}
-            </dd>
-            <dt>{t('total_raised')}</dt>
-            <dd>{currency((partner as unknown as { total_amount_raised?: number }).total_amount_raised)}</dd>
-            <dt>{t('loans')}</dt>
-            <dd>{number(partner.loans_posted)}</dd>
-            <dt>{t('portfolio_yield')}</dt>
-            <dd>
-              {percent(partner.portfolio_yield, 1)}{' '}
-              {(partner as unknown as { portfolio_yield_note?: string }).portfolio_yield_note}
-            </dd>
-            <dt>{t('profitability')}</dt>
-            {partner.profitability != null ? (
-              <dd>{percent(partner.profitability, 1)}</dd>
-            ) : (
-              <dd>{t('unknown')}</dd>
-            )}
-            <dt>{t('charges_fees_interest')}</dt>
-            <dd>{t(partner.charges_fees_and_interest ? 'yes' : 'no')}</dd>
-            <dt>{t('currency_ex_loss')}</dt>
-            <dd>{percent(partner.currency_exchange_loss_rate, 3)}</dd>
-            {website ? (
-              <>
-                <dt>{t('website')}</dt>
-                <dd>
-                  <a href={website} target="_blank" rel="noopener noreferrer">
-                    {website}
-                  </a>
-                </dd>
-              </>
-            ) : null}
-          </dl>
-        </div>
-
-        <div className="col-lg-6">
-          <KivaImage
-            key={partner.image?.id}
-            image_id={partner.image?.id}
-            image_width={800}
-            width={800}
-            type="width"
-          />
-        </div>
-      </div>
-
-      {sectorRows.length > 0 && <PartnerSectorChart rows={sectorRows} onSearchSector={searchLoans} />}
-
-      {partner.kl_sp && partner.kl_sp.length > 0 && partner.social_performance_strengths && (
-        <div className="mt-3">
-          <h3>{t('social_performance_strengths')}</h3>
-          <ul>
-            {partner.social_performance_strengths.map((sp, i) => (
-              <li key={i}>
-                <b>{(sp as unknown as { name: string }).name}</b>
-                {': '}
-                {(sp as unknown as { description: string }).description}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {showAtheistResearch && atheistScore && (
-        <div className="mt-3">
-          <h3>{t('team_research')}</h3>
-          <dl className="dl-horizontal">
-            <dt>{t('secular_rating')}</dt>
-            <dd>{atheistScore.secularRating}</dd>
-            <dt>{t('religious_affiliation')}</dt>
-            <dd>{atheistScore.religiousAffiliation}</dd>
-            <dt>{t('comments_rating')}</dt>
-            <dd>{atheistScore.commentsOnSecularRating}</dd>
-            <dt>{t('social_rating')}</dt>
-            <dd>{atheistScore.socialRating}</dd>
-            <dt>{t('comments_rating')}</dt>
-            <dd>{atheistScore.commentsOnSocialRating}</dd>
-            <dt>{t('review_comments')}</dt>
-            <dd>{atheistScore.reviewComments}</dd>
-          </dl>
-        </div>
-      )}
-    </div>
-  )
+  const sections: DrawerSection[] = [
+    {
+      key: 'available', label: t('fundraising_loans'),
+      wrap: children => <div className="kl-partner-available rounded">{children}</div>,
+      fields: [
+        { key: 'count', label: t('loan_count'), content: loanCount > 0 && <span>
+          {t(pluralCategory(locale, loanCount) === 'one' ? 'count_fundraising_loans_one' : 'count_fundraising_loans', { count: number(loanCount) })}
+        </span> },
+        { key: 'show', label: t('show_loans'), content: loanCount > 0 &&
+          <Button size="sm" variant="success" onClick={() => searchLoans()}>{t('show_loans')}</Button> },
+      ],
+    },
+    {
+      key: 'identity', label: t('name'),
+      fields: [{ key: 'name', label: t('name'), basic: true, content:
+        <h2>
+          <KivaLink path={`about/where-kiva-works/partners/${partner.id}`}>
+            <span
+              className="d-inline-block text-center text-white fw-bold align-middle"
+              style={{
+                width: 18,
+                height: 18,
+                lineHeight: '18px',
+                borderRadius: '50%',
+                background: 'var(--kl-green)',
+                fontSize: 11,
+                marginRight: 6,
+                position: 'relative',
+                top: -2,
+              }}
+            >
+              K
+            </span>
+          </KivaLink>
+          {partner.name}
+          {showStatus && !inDrawer && partner.status !== 'active' &&
+            <> <Badge bg={statusVariant[partner.status] ?? 'secondary'}>{t(partner.status)}</Badge></>}
+        </h2> }],
+    },
+    {
+      key: 'profile', label: t('layout_partner_profile'),
+      wrap: children => <dl className="dl-horizontal">{children}</dl>,
+      fields: [
+        fact('rating', partner.rating, true),
+        fact('status', partner.status !== 'active' ? t(partner.status) : null, true),
+        fact('start_date', date(partner.start_date, { dateStyle: 'medium' })),
+        fact('countries', countryNames, true, t(partner.countries?.length === 1 ? 'country_2' : 'countries')),
+        fact('delinquency', <>{percent(partner.delinquency_rate, 3)} {partner.delinquency_rate_note}</>, true),
+        fact('loans_risk_rate', percent(partner.loans_at_risk_rate, 3)),
+        fact('default_rate_percent', <>{percent(partner.default_rate, 3)} {partner.default_rate_note}</>, true),
+        fact('total_raised', currency(partner.total_amount_raised)),
+        fact('loans', number(partner.loans_posted)),
+        fact('portfolio_yield', <>{percent(partner.portfolio_yield, 1)} {partner.portfolio_yield_note}</>),
+        fact('profitability', partner.profitability != null ? percent(partner.profitability, 1) : t('unknown')),
+        fact('charges_fees_interest', t(partner.charges_fees_and_interest ? 'yes' : 'no')),
+        fact('currency_ex_loss', partner.currency_exchange_loss_rate == null ? t('unknown') : percent(partner.currency_exchange_loss_rate, 3), true),
+        fact('website', website ? <a href={website} target="_blank" rel="noopener noreferrer">{website}</a> : null),
+      ],
+    },
+    {
+      key: 'photo', label: t('result_photo'),
+      fields: [{ key: 'photo', label: t('result_photo'), content: partner.image?.id != null &&
+        <KivaImage key={partner.image.id} image_id={partner.image.id} image_width={800} width={800} type="width" /> }],
+    },
+    {
+      key: 'sectors', label: t('fundraising_loans_sector'),
+      fields: [{ key: 'chart', label: t('fundraising_loans_sector'), content: sectorRows.length > 0 &&
+        <PartnerSectorChart rows={sectorRows} onSearchSector={searchLoans} /> }],
+    },
+    {
+      key: 'social', label: t('social_performance_strengths'), fields: [...social, ...absent],
+      wrap: children => <><h3>{t('social_performance_strengths')}</h3><ul>{children}</ul></>,
+    },
+    {
+      key: 'research', label: t('team_research'),
+      wrap: children => <><h3>{t('team_research')}</h3><dl className="dl-horizontal">{children}</dl></>,
+      fields: [
+        research('secular_rating', atheistScore?.secularRating),
+        research('religious_affiliation', atheistScore?.religiousAffiliation),
+        research('secular_comments', atheistScore?.commentsOnSecularRating, t('drawer_secular_comments')),
+        research('social_rating', atheistScore?.socialRating),
+        research('social_comments', atheistScore?.commentsOnSocialRating, t('drawer_social_comments')),
+        research('review_comments', atheistScore?.reviewComments),
+      ],
+    },
+  ]
+  return <div className="PartnerDetail">
+    <DrawerLayout tab={inDrawer ? 'partner' : undefined} sections={sections} />
+  </div>
 }
