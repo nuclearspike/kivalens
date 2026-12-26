@@ -134,7 +134,10 @@ export default function About() {
 
           <h3>{t('rss_feeds')}</h3>
           <p>
-            {tx('rss_set_criteria_or_ifttt', { ifttt: <NewTabLink href="https://www.ifttt.com">IFTTT</NewTabLink> })}
+            {tx('rss_set_criteria_or_ifttt', {
+              options: <Link to="/options#kl-show-rss-tab">{t('options')} → {t('advanced')}</Link>,
+              ifttt: <NewTabLink href="https://www.ifttt.com">IFTTT</NewTabLink>,
+            })}
           </p>
 
           <h3>{t('reducing_risk')}</h3>

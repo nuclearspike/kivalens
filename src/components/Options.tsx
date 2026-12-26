@@ -120,6 +120,8 @@ export default function Options() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-kl-set-lender-id]')?.focus())
   }, [lenderId])
   const compareLoans = useUtilsStore(s => s.compareLoans)
+  const showRssTab = useUtilsStore(s => s.showRssTab)
+  const setShowRssTab = useUtilsStore(s => s.setShowRssTab)
   const showAllLoans = useUtilsStore(s => s.showAllLoans)
   const setCompareLoans = useUtilsStore(s => s.setCompareLoans)
   const setShowAllLoans = useUtilsStore(s => s.setShowAllLoans)
@@ -287,6 +289,17 @@ export default function Options() {
                 label={t('search_show_all')}
                 checked={showAllLoans}
                 onChange={e => setShowAllLoans(e.target.checked)}
+              />
+              <Form.Check
+                id="kl-show-rss-tab"
+                label={<>
+                  <span id="kl-rss-label">{t('search_show_rss_tab')}</span>
+                  <Form.Text id="kl-rss-help" className="text-muted">{t('search_rss_help')}</Form.Text>
+                </>}
+                aria-labelledby="kl-rss-label"
+                aria-describedby="kl-rss-help"
+                checked={showRssTab}
+                onChange={e => setShowRssTab(e.target.checked)}
               />
             </Card.Body>
           </Card>

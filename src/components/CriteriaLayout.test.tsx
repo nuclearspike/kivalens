@@ -55,6 +55,24 @@ afterEach(() => {
   localStorage.clear()
 })
 
+it('keeps a usable criteria panel when a link requests the hidden RSS tab', () => {
+  act(() => useUtilsStore.getState().setAiCriteriaTab('rss'))
+  panel()
+  const selected = () => screen.getByRole('tab', { selected: true })
+  expect(screen.queryByRole('tab', { name: 'RSS' })).toBeNull()
+  expect(selected()).toHaveTextContent('Borrower')
+  tab('Partner')
+  act(() => useUtilsStore.getState().setAiCriteriaTab('rss'))
+  expect(selected()).toHaveTextContent('Partner')
+  act(() => useUtilsStore.getState().setShowRssTab(true))
+  act(() => useUtilsStore.getState().setAiCriteriaTab('rss'))
+  expect(selected()).toHaveTextContent('RSS')
+  act(() => useUtilsStore.getState().setShowRssTab(false))
+  expect(selected()).toHaveTextContent('Borrower')
+  expect(screen.queryByRole('tab', { name: 'RSS' })).toBeNull()
+  expect(button('Customize')).toBeVisible()
+})
+
 it('keeps an active hidden criterion visible on a saved search and leaves search data and Reset independent', async () => {
   panel()
   const before = useCriteriaStore.getState()

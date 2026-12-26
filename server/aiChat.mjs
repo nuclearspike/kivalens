@@ -1072,6 +1072,9 @@ async function execTool(name, args, sctx, sse) {
       return { ok: true, note: `Took the user to the ${args.page} page.` }
     }
     case 'switch_criteria_tab': {
+      if (args.tab === 'rss' && sctx.showRssTab === false) {
+        return { ok: false, note: 'The RSS tab is off. Tell the lender they can enable "Show the RSS tab in Search" under Options → Advanced.' }
+      }
       sse({ type: 'switch_tab', tab: String(args.tab || '') })
       return { ok: true, note: `Switched to the ${args.tab} criteria tab.` }
     }
@@ -2058,6 +2061,7 @@ async function runChat(state, payload, stream, signal) {
     state,
     lenderId,
     criteria,
+    showRssTab: payload.showRssTab,
     visibleLoanIds: payload.visibleLoanIds === undefined ? undefined :
       Array.isArray(payload.visibleLoanIds) && payload.visibleLoanIds.every(id => Number.isSafeInteger(id) && id > 0)
         ? [...new Set(payload.visibleLoanIds)] : [],

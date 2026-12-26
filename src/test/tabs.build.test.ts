@@ -51,9 +51,9 @@ async function checkTabs(strip: Locator, count: number) {
   return rows
 }
 
-async function checkCriteria(page: Page) {
+async function checkCriteria(page: Page, count = 4) {
   const strip = page.locator('.kl-layout-shell > .nav-tabs')
-  const rows = await checkTabs(strip, 4)
+  const rows = await checkTabs(strip, count)
   const panel = (await page.locator('.kl-layout-shell > .tab-content').boundingBox())!
   expect(Math.max(...rows.map(row => row.box.bottom))).toBeCloseTo(panel.y)
   const customize = page.locator('.kl-layout-shell > .kl-customize')
@@ -70,6 +70,21 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('shows distinct tab edges, selection
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1660, height: 900 }, colorScheme: 'light' })
     await loadApp(page)
     const tabs = page.locator('.kl-layout-shell').getByRole('tab')
+    const navigate = async (to: 'options' | 'search' | 'about') => {
+      const link = page.locator('[data-aikl="nav-' + to + '"]')
+      if (!await link.isVisible()) await page.locator('[aria-controls="kl-navbar-nav"]').click()
+      await link.click()
+    }
+    expect(await tabs.allTextContents()).toEqual(['Borrower', 'Partner', 'Your Portfolio'])
+    await checkCriteria(page, 3)
+    await navigate('options')
+    const rss = page.getByRole('checkbox', { name: 'Show the RSS tab in Search' })
+    expect(await rss.isChecked()).toBe(false)
+    await rss.check()
+    await page.reload()
+    expect(await rss.isChecked()).toBe(true)
+    await navigate('search')
+    await tabs.first().waitFor()
     expect(await tabs.allTextContents()).toEqual(['Borrower', 'Partner', 'Your Portfolio', 'RSS'])
     await checkCriteria(page)
     const fill = (tab: Locator) => tab.evaluate(el => getComputedStyle(el).backgroundColor)
@@ -85,6 +100,9 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('shows distinct tab edges, selection
     for (const index of [2, 3, 0]) {
       await tabs.nth(index).click()
       expect(await tabs.nth(index).getAttribute('aria-selected')).toBe('true')
+      if (index === 3) {
+        expect(await page.getByRole('textbox', { name: 'RSS Link' }).inputValue()).toMatch(/^https:\/\/www\.kivalens\.org\/rss\?/)
+      }
       await checkCriteria(page)
     }
 
@@ -94,11 +112,11 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('shows distinct tab edges, selection
     await page.locator('.loan_list_item').first().click()
     await page.locator('.kl-loan-tabs').waitFor()
     await checkTabs(page.locator('.kl-loan-tabs'), 3)
-    await page.locator('[data-aikl="nav-about"]').click()
+    await navigate('about')
     await page.locator('#about-tabs').waitFor()
     await checkTabs(page.locator('#about-tabs'), 3)
 
-    await page.locator('[data-aikl="nav-search"]').click()
+    await navigate('search')
     const language = async (code: string) => {
       await page.locator('.kl-language-menu button').first().click()
       await page.locator('.kl-language-menu-list [lang="' + code + '"]').click()
@@ -121,13 +139,28 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('shows distinct tab edges, selection
       expect(await positions()).toEqual(before)
     }
 
+    // Turn RSS off from its own panel and confirm that the original tabs
+    // still fit with larger text and the same language after a reload.
+    await tabs.nth(3).click()
+    await navigate('options')
+    await page.locator('#kl-show-rss-tab').uncheck()
+    await page.reload()
+    expect(await page.locator('#kl-show-rss-tab').isChecked()).toBe(false)
+    await navigate('search')
+    await tabs.first().waitFor()
+    await page.addStyleTag({ content: '[data-aikl="criteria-tabs"], .nav-tabs button, .kl-customize { font-size: 20px !important }' })
+    await checkCriteria(page, 3)
+    expect(await tabs.first().getAttribute('aria-selected')).toBe('true')
     await page.locator('.loan_list_item').first().click()
     await page.locator('.kl-loan-tabs').waitFor()
     await checkTabs(page.locator('.kl-loan-tabs'), 3)
-    await page.locator('[aria-controls="kl-navbar-nav"]').click()
-    await page.locator('[data-aikl="nav-about"]').click()
+    await navigate('about')
     await page.locator('#about-tabs').waitFor()
     await checkTabs(page.locator('#about-tabs'), 3)
+    await page.locator('#about-tabs .nav-link').nth(1).click()
+    await page.locator('a[href="/options#kl-show-rss-tab"]').click()
+    await page.waitForFunction(() => document.activeElement?.id === 'kl-show-rss-tab')
+    expect(await page.locator('#kl-show-rss-tab').isChecked()).toBe(false)
   } finally {
     await browser.close()
   }

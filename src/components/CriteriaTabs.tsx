@@ -1648,7 +1648,9 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   // catches changes after mount, so the tab's own initial value has to be
   // seeded from it directly.
   const aiCriteriaTab = useUtilsStore((s) => s.aiCriteriaTab)
-  const [activeTab, setActiveTab] = useState<string>(() => aiCriteriaTab?.tab ?? 'borrower')
+  const showRssTab = useUtilsStore(s => s.showRssTab)
+  const [selectedTab, setActiveTab] = useState<string>(() => aiCriteriaTab?.tab ?? 'borrower')
+  const activeTab = selectedTab === 'rss' && !showRssTab ? 'borrower' : selectedTab
   const [helperTarget, setHelperTarget] = useState<HelperChartTarget | null>(null)
 
   const hideGraphs = !!lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs
@@ -1681,7 +1683,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   // switch lands in the same commit as the store update instead of one
   // render behind it — see
   // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes.
-  // (The initial value is handled by activeTab's own lazy initializer above;
+  // (The initial value is handled by selectedTab's own lazy initializer above;
   // this only needs to catch CHANGES after mount.)
   const [prevAiCriteriaTab, setPrevAiCriteriaTab] = useState(aiCriteriaTab)
   if (aiCriteriaTab !== prevAiCriteriaTab) {
@@ -1984,11 +1986,13 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
               <div className="pt-2">{panel.content}</div>
             </Tab>
           ))}
-          <Tab eventKey="rss" title={t('rss')}>
-            <div className="pt-2">
-              <RSSPanel criteria={criteria} />
-            </div>
-          </Tab>
+          {showRssTab && (
+            <Tab eventKey="rss" title={t('rss')}>
+              <div className="pt-2">
+                <RSSPanel criteria={criteria} />
+              </div>
+            </Tab>
+          )}
         </Tabs>
       </CriteriaLayout>
     </div>

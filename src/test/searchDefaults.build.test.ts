@@ -363,18 +363,24 @@ async function measureOptions(page: Page) {
     const range = document.createRange()
     range.selectNodeContents(label.querySelector('span') ?? label)
     const text = range.getBoundingClientRect()
-    const help = document.querySelector('#kl-compare-help')!.getBoundingClientRect()
+    const help = label.querySelector('.form-text')?.getBoundingClientRect()
+    const next = row.nextElementSibling?.getBoundingClientRect()
     const padding = parseFloat(getComputedStyle(label).paddingTop)
     return {
       gap: text.left - input.right, inset: input.left - box.left, padding,
-      helpGap: Math.max(help.top - text.bottom, text.top - help.bottom),
-      right: box.right - text.right, target: label.getBoundingClientRect().height,
+      id: row.querySelector('input')!.id,
+      helpGap: help && help.top - text.bottom,
+      nextGap: next && next.top - box.bottom,
+      right: box.right - Math.max(text.right, help?.right ?? 0), target: label.getBoundingClientRect().height,
+      overflow: label.scrollWidth - label.clientWidth,
     }
   }))
-  expect(rows).toHaveLength(2)
+  expect(rows.map(row => row.id)).toEqual(['kl-compare-loans', 'kl-show-all-loans', 'kl-show-rss-tab'])
   for (const row of rows) {
     expect(row.gap).toBeGreaterThanOrEqual(6)
-    expect(row.helpGap).toBeGreaterThanOrEqual(6)
+    if (row.id !== 'kl-show-all-loans') expect(row.helpGap).toBeGreaterThanOrEqual(6)
+    if (row.nextGap != null) expect(row.nextGap).toBeGreaterThanOrEqual(6)
+    expect(row.overflow).toBeLessThanOrEqual(1)
     expect(row.inset).toBeCloseTo(0)
     expect(row.padding).toBeGreaterThanOrEqual(6)
     expect(row.padding).toBeLessThanOrEqual(12)
@@ -409,7 +415,7 @@ async function measureComparison(page: Page, count: number) {
   }
 }
 
-it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a filter and remembers both Advanced choices', async () => {
+it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a filter and remembers the Advanced search choices', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US' })

@@ -43,6 +43,7 @@ export interface UtilsState {
   /** User preference: hide the Ask KivaLens AI widget entirely */
   aiWidgetDisabled: boolean
   compareLoans: boolean
+  showRssTab: boolean
   showAllLoans: boolean
   showAllLoansChosen: boolean
   defaultLayout: 'simple' | 'all'
@@ -71,6 +72,7 @@ export interface UtilsActions {
   consumeAskKlSeed: () => string | null
   setAiWidgetDisabled: (disabled: boolean) => void
   setCompareLoans: (enabled: boolean) => void
+  setShowRssTab: (enabled: boolean) => void
   setShowAllLoans: (enabled: boolean) => void
   setCriteriaSortMode: (mode: 'abc' | 'count') => void
   setTeamGraphsRaw: (raw: boolean) => void
@@ -107,6 +109,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       askKlSeed: null,
       aiWidgetDisabled: false,
       compareLoans: false,
+      showRssTab: false,
       showAllLoans: false,
       showAllLoansChosen: false,
       defaultLayout: 'simple',
@@ -211,6 +214,13 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         if (!enabled) useCompareStore.getState().clear()
       },
 
+      setShowRssTab: (enabled) => {
+        set((state) => {
+          state.showRssTab = enabled
+          if (!enabled && state.aiCriteriaTab?.tab === 'rss') state.aiCriteriaTab = null
+        })
+      },
+
       setShowAllLoans: (enabled) => {
         try {
           set({ showAllLoans: enabled, showAllLoansChosen: true })
@@ -252,6 +262,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       },
 
       setAiCriteriaTab: (tab: string) => {
+        if (tab === 'rss' && !get().showRssTab) return
         const nonce = (get().aiCriteriaTab?.nonce ?? 0) + 1
         set((state) => {
           state.aiCriteriaTab = { tab, nonce }
@@ -313,6 +324,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         lenderId: state.lenderId,
         aiWidgetDisabled: state.aiWidgetDisabled,
         compareLoans: state.compareLoans,
+        showRssTab: state.showRssTab,
         // Automatic store writes must not turn a first-visit default into an opt-out.
         showAllLoans: state.showAllLoansChosen ? state.showAllLoans : undefined,
         criteriaSortMode: state.criteriaSortMode,

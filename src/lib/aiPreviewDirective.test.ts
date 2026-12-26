@@ -381,6 +381,16 @@ describe('analyze_loans preview directive', () => {
   })
 })
 
+it('directs the lender to Options when the RSS tab is off and switches tabs only when enabled', async () => {
+  const events: unknown[] = []
+  const requestTab = (showRssTab: boolean) => execTool('switch_criteria_tab', { tab: 'rss' },
+    { state, criteria: emptyCriteria(), showRssTab }, (e: unknown) => events.push(e))
+  expect(await requestTab(false)).toMatchObject({ ok: false, note: expect.stringContaining('Options') })
+  expect(events).toEqual([])
+  expect(await requestTab(true)).toMatchObject({ ok: true })
+  expect(events).toEqual([{ type: 'switch_tab', tab: 'rss' }])
+})
+
 describe('a search that needs a lender ID, as Ask KivaLens says it (Paul, 2026-09-29)', () => {
   const countries = () => ({ loan: {}, partner: {}, portfolio: { pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } } })
 

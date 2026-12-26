@@ -260,6 +260,22 @@ it('skips a saved search with only a sort and counts it once the lender opts in'
   expect(counts(true).get('Sorted')?.total).toBe(3)
 })
 
+it('starts with the RSS tab off for an existing lender and keeps it separate from search defaults', () => {
+  useCriteriaStore.setState({ savedSearches: { Farms: { ...freshCriteria(), loan: { sector: 'Agriculture' } } } })
+  initializeSearchDefaults(currentVisit())
+  render(<MemoryRouter><Options /></MemoryRouter>)
+  const rss = screen.getByRole('checkbox', { name: 'Show the RSS tab in Search' })
+  expect(rss).not.toBeChecked()
+  expect(rss).toHaveAccessibleDescription(/feed reader.*If you do not know what RSS is, do not click this checkbox\./)
+  const before = useCriteriaStore.getState().lastKnown
+  fireEvent.click(rss)
+  expect(rss).toBeChecked()
+  expect(useUtilsStore.getState()).toMatchObject({ showRssTab: true, showAllLoans: true, compareLoans: false })
+  expect(useCriteriaStore.getState().lastKnown).toBe(before)
+  fireEvent.click(rss)
+  expect(rss).not.toBeChecked()
+})
+
 it('makes comparison and unfiltered results independent browser choices in Advanced', () => {
   const options = () => render(<MemoryRouter><Options /></MemoryRouter>)
   const all = () => screen.getByRole('checkbox', { name: 'Show all loans when no filters are selected' })

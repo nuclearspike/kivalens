@@ -446,6 +446,7 @@ export default function AskKivaLens() {
           lenderId,
           criteria,
           shownCount: visible.length,
+          showRssTab: useUtilsStore.getState().showRssTab,
           // Public catalog IDs stay between the browser and our tools. Even an
           // empty selection must not widen back to the unfiltered server catalog.
           ...(group || (onSearch && !loanState.downloading) ? { visibleLoanIds: visible.map(l => l.id) } : {}),
