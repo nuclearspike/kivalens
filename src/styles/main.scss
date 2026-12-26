@@ -960,17 +960,21 @@ html:has(.kl-loan-phone) {
 // The whole criterion stays marked after focus moves to another control.
 [data-aikl^="crit-"][data-active="true"] {
   position: relative;
+  // Use the space between fields so the label and control stay put on Reset.
+  margin: -3px -4px;
+  padding: 3px 4px;
+  border-radius: 4px;
   background-color: var(--kl-criterion-active);
 
   &.kl-imported-cap,
   > .kl-field-label { color: var(--kl-criterion-label); }
 
-  // Use the existing left gutter. A border would shift the label or slider.
+  // Keep the dark theme's marker level with the content and 8px before the label.
   &::before {
     content: "";
     position: absolute;
-    inset-block: 0;
-    inset-inline-start: -8px;
+    inset-block: 3px;
+    inset-inline-start: -4px;
     width: 3px;
     background-color: var(--kl-criterion-marker);
     pointer-events: none;
