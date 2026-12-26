@@ -144,8 +144,22 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the loan in view through a ph
     expect(await drawer.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
     await page.setViewportSize({ width: 844, height: 390 })
     await fitsPhone()
+    // Let the chart expand, then measure the first portrait frame before
+    // Recharts can replace its landscape dimensions via ResizeObserver.
+    const plot = drawer.locator('.recharts-wrapper')
+    await expect.poll(async () => (await plot.boundingBox())!.width).toBeGreaterThan(chart.width)
+    const turn = await drawer.evaluateHandle(el => {
+      const sample = { overflow: -1 }
+      window.addEventListener('resize', () => {
+        sample.overflow = el.scrollWidth - el.clientWidth
+      }, { once: true })
+      return sample
+    })
     await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => turn.evaluate(sample => sample.overflow)).toBeGreaterThanOrEqual(0)
+    expect(await turn.evaluate(sample => sample.overflow)).toBe(0)
     await fitsPhone()
+    expect((await plot.boundingBox())!.width).toBeCloseTo(facts.width, 0)
     await close.tap()
     await drawer.waitFor({ state: 'detached' })
     const layout = page.locator('.kl-layout-options')

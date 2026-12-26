@@ -638,6 +638,11 @@ html:has(.kl-loan-phone) {
   gap: 1rem;
 
   > div { min-width: 0; }
+
+  // Recharts keeps the previous pixel width until ResizeObserver runs.
+  // Use the chart column as the limit even on the first frame after a turn.
+  .recharts-responsive-container { container-type: inline-size; }
+  .recharts-wrapper { max-width: 100cqi; }
 }
 
 .kl-loan-header {
