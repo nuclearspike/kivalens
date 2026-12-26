@@ -5,7 +5,7 @@ import { useI18n } from '../i18n'
 import { shouldRunSearch } from '../lib/freshCriteria'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
-import { DEFAULT_SAVED_SEARCH_NAMES, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
+import { DEFAULT_SAVED_SEARCH_NAMES, PAYS_BACK_FAST, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
 import { useCriteriaHistory } from '../stores/criteriaHistoryStore'
@@ -45,7 +45,7 @@ import KivaImage from './KivaImage'
  */
 
 /** Built-in searches that need no lender ID: a newcomer's starting points. */
-const STARTING_POINTS = ['expiring_soon', 'only_one_more_lender_needed', 'popular', 'pays_back_fast_ex_short', 'large_groups_evenly_men_women', 'young_parent']
+const STARTING_POINTS = ['expiring_soon', PAYS_BACK_FAST.name, 'only_one_more_lender_needed', 'popular', 'large_groups_evenly_men_women', 'young_parent']
 /** Built-in searches read from the lender's own portfolio. */
 const PORTFOLIO_POINTS = ['countries_i_dont_have', 'balance_partner_risk']
 /** Saved searches listed before "All saved searches". */
@@ -131,18 +131,20 @@ function SearchRows({ names, matches, stage, extra, onOpen }: {
   })}</ul>
 }
 
-export function ReadyMadeSearches({ matches, onOpen, fallback }: {
+export function ReadyMadeSearches({ matches, onOpen, center = false }: {
   matches: SavedSearchResults
   onOpen?: () => void
-  fallback?: ReactNode
+  center?: boolean
 }) {
   const { t } = useI18n()
   const saved = useCriteriaStore(s => s.savedSearches)
-  const points = STARTING_POINTS.filter(name => saved[name] && matches.totals.get(name) !== 0)
-  if (!points.length) return fallback ?? null
+  const points = STARTING_POINTS.filter(name =>
+    (center && name === PAYS_BACK_FAST.name) || (saved[name] && matches.totals.get(name) !== 0))
+  if (!points.length) return null
+  const empty = points.every(name => matches.totals.get(name) === 0)
   return (
     <Card title={t('home_start_title')}>
-      <p className="kl-home-note">{t('home_start_body')}</p>
+      <p className="kl-home-note">{t(empty ? 'search_start_hint' : 'home_start_body')}</p>
       <SearchRows names={points} matches={matches} stage="first_visit" onOpen={onOpen} />
     </Card>
   )

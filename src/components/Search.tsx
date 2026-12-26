@@ -6,6 +6,7 @@ import { useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { useLoanSwipe } from '../lib/useLoanSwipe'
 import { Container, Col, Row, Alert, Button } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
+import { PAYS_BACK_FAST } from '../stores/criteriaStore'
 import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
 import { LayoutContext, RequestedCriterion, useSearchLayout } from '../lib/criteriaLayout'
@@ -114,7 +115,7 @@ export function Search() {
   const compare = useUtilsStore(s => s.compareLoans)
   const hasQuery = shouldRunSearch(criteria, showAll)
   const subset = useResultSubset(criteria)
-  const matches = useSavedMatches()
+  const matches = useSavedMatches(PAYS_BACK_FAST)
   const focusResults = () => resultsRef.current?.focus({ preventScroll: true })
   const filteredLoans = useMemo(() => visibleLoans(allMatches, subset), [allMatches, subset])
   const downloading = useLoanStore((s) => s.downloading)
@@ -259,7 +260,7 @@ export function Search() {
 
           {!hasQuery ? (
             <div className="kl-search-idle">
-              <ReadyMadeSearches matches={matches} onOpen={focusResults} fallback={<p>{t('search_start_hint')}</p>} />
+              <ReadyMadeSearches matches={matches} onOpen={focusResults} center />
               <div className="kl-search-start">
                 <Button variant="primary" className="btn-wrap" aria-describedby="kl-show-all-note"
                   onClick={() => {

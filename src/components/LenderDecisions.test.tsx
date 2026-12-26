@@ -69,7 +69,7 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
   render(<MemoryRouter><Search /></MemoryRouter>)
   expect(screen.getByRole('radio', { name: 'Simple' })).toBeChecked()
   const results = within(document.querySelector<HTMLElement>('.results-col')!)
-  expect(results.getByText('Choose a filter to see loans here.')).toBeVisible()
+  expect(results.getByRole('button', { name: /^Open Pays Back Fast/ })).toBeVisible()
   const showAll = () => results.queryByRole('button', { name: 'Show all loans' })
   expect(showAll()).toBeVisible()
   expect(screen.queryByText(/This search finds|No loans match/)).toBeNull()
@@ -102,7 +102,7 @@ it('waits for the catalog even if the engine has loans before the description re
   vi.useFakeTimers()
   useCriteriaStore.setState({ savedSearches: {
     expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
-    popular: { ...freshCriteria(), loan: { use: 'Seeds' } },
+    pays_back_fast_ex_short: { ...freshCriteria(), loan: { use: 'Seeds' } },
   } })
   // The engine is ready while the catalog still awaits changes since the batch.
   useLoanStore.setState({ downloading: true, loans: [] })
@@ -150,14 +150,14 @@ it('drops only the changed search count and never borrows counts from a differen
   vi.useFakeTimers()
   const saved = {
     expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
-    popular: { ...freshCriteria(), loan: { repaid_in_max: 10 } },
+    pays_back_fast_ex_short: { ...freshCriteria(), loan: { repaid_in_max: 10 } },
   }
   useCriteriaStore.setState({ savedSearches: saved })
   render(<MemoryRouter><Search /></MemoryRouter>)
   finishRecount()
   expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
   act(() => useCriteriaStore.setState({ savedSearches: {
-    ...saved, popular: { ...freshCriteria(), loan: { repaid_in_max: 7 } },
+    ...saved, pays_back_fast_ex_short: { ...freshCriteria(), loan: { repaid_in_max: 7 } },
   } }))
   expect(readyMadeCounts()).toEqual(['2 loans', '… loans'])
   finishRecount()
@@ -194,15 +194,43 @@ it('moves the ready-made searches from above Show all loans to the right and bac
   expect(useUtilsStore.getState().showAllLoans).toBe(true)
 })
 
-it('keeps Show all and a filter hint available when all ready-made searches find zero loans', async () => {
-  useCriteriaStore.setState({ savedSearches: { popular: { ...freshCriteria(), loan: { repaid_in_max: 1 } } } })
+it('keeps Pays Back Fast in the center at zero matches and preserves a customized version', async () => {
+  useCriteriaStore.setState({ savedSearches: {
+    popular: { ...freshCriteria(), loan: { repaid_in_max: 1 } },
+    pays_back_fast_ex_short: { ...freshCriteria(), loan: { repaid_in_max: 4 } },
+  } })
   useLoanStore.getState().filterLoans()
   render(<MemoryRouter><Search /></MemoryRouter>)
-  expect(await screen.findByText('Choose a filter to see loans here.')).toBeVisible()
-  expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Show all loans' }))
+  const center = within(document.querySelector<HTMLElement>('.kl-search-idle')!)
+  expect(await center.findByText('0 loans')).toBeVisible()
+  expect(center.queryByText('Popular')).toBeNull()
+  expect(center.getByRole('button', { name: 'Show all loans' })).toBeVisible()
+  fireEvent.click(center.getByRole('button', { name: /^Open Pays Back Fast/ }))
+  expect(useCriteriaStore.getState().lastKnown.loan.repaid_in_max).toBe(4)
+  expect(useCriteriaStore.getState().lastSwitch).toBe('pays_back_fast_ex_short')
+  expect(useLoanStore.getState().filteredLoans).toEqual([])
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeVisible()
+})
+
+it('offers the built-in Pays Back Fast after a rename without adding it back to Saved', async () => {
+  loans[0].kls_repaid_in = 5
+  const saved = { 'My version': { ...freshCriteria(), loan: { repaid_in_max: 10 } } }
+  useCriteriaStore.setState({ savedSearches: saved })
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  const center = within(document.querySelector<HTMLElement>('.kl-search-idle')!)
+  const open = center.getByRole('button', { name: /^Open Pays Back Fast/ })
+  expect(await center.findByText('1 loan')).toBeVisible()
+  fireEvent.click(open)
   expect(await screen.findByText('Borrower 1')).toBeVisible()
-  expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
+  expect(screen.queryByText('Borrower 2')).toBeNull()
+  expect(useCriteriaStore.getState().lastKnown).toMatchObject({
+    loan: { repaid_in_max: 6, still_needed_min: 25 },
+    portfolio: { exclude_portfolio_loans: 'true' },
+  })
+  expect(useCriteriaStore.getState().lastSwitch).toBeNull()
+  expect(useCriteriaStore.getState().savedSearches).toEqual(saved)
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+  expect(screen.getByRole('button', { name: /^Open Pays Back Fast/ })).toBeVisible()
 })
 
 it('recognizes a saved search without a prior visit even if the Options write fails', () => {

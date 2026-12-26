@@ -55,14 +55,16 @@ function previousVisit(saved: History | null, visit: VisitRecord, lender: string
 
 export function countVisitMatches(
   saved: Record<string, Criteria>, catalog: KivaLoan[], lender: string, visit: VisitRecord,
-  pending: string[], showAll = false, kl = getKivaLoans(),
+  pending: string[], showAll = false, kl = getKivaLoans(), searches = saved,
 ): Map<string, SavedMatches> {
   const priorRecord = readMatches()
   const previous = previousVisit(priorRecord, visit, lender)
   const known = new Set(previous?.catalog)
   const latest: Snapshot = { catalog: catalog.map(l => l.id), searches: [] }
   const counts = new Map<string, SavedMatches>()
-  for (const [name, raw] of Object.entries(saved)) {
+  // Count a ready-made shortcut like a saved search, but only save visit history
+  // for searches the lender actually has in Saved.
+  for (const [name, raw] of Object.entries(searches)) {
     try {
       const criteria = asLoaded(raw)
       if (!shouldRunSearch(criteria, showAll)) {
@@ -84,7 +86,7 @@ export function countVisitMatches(
         ? found.filter(l => known.has(l.id) && !before.has(l.id) && postedAt(l) <= since).map(l => l.id)
         : null
       counts.set(name, { total: found.length, new_posts: posts, newly_qualified: qualified })
-      if (complete) latest.searches.push({ criteria, ids: found.map(l => l.id) })
+      if (complete && saved[name]) latest.searches.push({ criteria, ids: found.map(l => l.id) })
     } catch (error) {
       reportProblem('Count saved search matches: ' + reasonOf(error))
     }
@@ -102,7 +104,7 @@ export function countVisitMatches(
   return counts
 }
 
-export function useSavedMatches() {
+export function useSavedMatches(preview?: { name: string; criteria: Criteria }) {
   const showAll = useUtilsStore(s => s.showAllLoans)
   const saved = useCriteriaStore(s => s.savedSearches)
   const lender = useUtilsStore(s => s.lenderId)
@@ -111,8 +113,10 @@ export function useSavedMatches() {
   const loading = useLoanStore(s => s.downloading)
   const pending = useLoanStore(s => s.pendingFilterDependencies)
   const balance = useLoanStore(s => s.balancerDataVersion)
-  const job = useMemo(() => ({ saved, catalog, lender, loading, pending, version, balance, showAll }),
-    [saved, catalog, lender, loading, pending, version, balance, showAll])
+  const searches = useMemo(() => preview && !saved[preview.name]
+    ? { ...saved, [preview.name]: preview.criteria } : saved, [saved, preview])
+  const job = useMemo(() => ({ saved, searches, catalog, lender, loading, pending, version, balance, showAll }),
+    [saved, searches, catalog, lender, loading, pending, version, balance, showAll])
   const [done, setDone] = useState<{
     job: typeof job
     counts: Map<string, SavedMatches>
@@ -124,23 +128,24 @@ export function useSavedMatches() {
   const totals = useMemo(() => {
     const kept = new Map<string, number | null>()
     if (!done || done.job.lender !== lender) return kept
-    if (done.job.saved === saved && done.job.showAll === showAll) return done.totals
+    if (done.job.searches === searches && done.job.showAll === showAll) return done.totals
     for (const [name, total] of done.totals) {
-      if (done.job.saved[name] !== saved[name]) continue
+      if (done.job.searches[name] !== searches[name]) continue
       // Show all changes the meaning of a search with no active filters.
-      if (done.job.showAll !== showAll && !shouldRunSearch(asLoaded(saved[name]), false)) continue
+      if (done.job.showAll !== showAll && !shouldRunSearch(asLoaded(searches[name]), false)) continue
       kept.set(name, total)
     }
     return kept
-  }, [done, lender, saved, showAll])
+  }, [done, lender, searches, showAll])
 
   useEffect(() => {
     // The engine can have loans before the catalog and its pending filters
     // reach the store. A zero in that interval would hide the search.
     if (job.loading || done?.job === job) return
     const timer = setTimeout(() => {
-      if (!getKivaLoans()?.isReady()) return
-      const counts = countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll)
+      const kl = getKivaLoans()
+      if (!kl?.isReady()) return
+      const counts = countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll, kl, job.searches)
       // A filter can still await descriptions or portfolio data after this pass.
       let changed: Map<string, number | null> | undefined
       for (const [name, { total }] of counts) {

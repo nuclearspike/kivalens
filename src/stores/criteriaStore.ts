@@ -213,6 +213,17 @@ export interface CriteriaActions {
 // Default saved searches
 // ---------------------------------------------------------------------------
 
+// Search always offers this shortcut, even if the lender renamed or removed
+// their saved copy. Keep its filters in one place for both cases.
+export const PAYS_BACK_FAST = {
+  name: 'pays_back_fast_ex_short',
+  criteria: {
+    loan: { repaid_in_max: 6, still_needed_min: 25 },
+    partner: {},
+    portfolio: { exclude_portfolio_loans: 'true' },
+  },
+} satisfies { name: string; criteria: SavedSearch }
+
 // Object keys here double as the saved-search's persistence identity (zustand
 // `persist` stores `savedSearches` keyed by these strings verbatim) AND its
 // t()-translated display name (SavedSearches.tsx calls t(name) on whatever's
@@ -225,11 +236,7 @@ const DEFAULT_SAVED_SEARCHES: Record<string, SavedSearch> = {
     partner: {},
     portfolio: { exclude_portfolio_loans: 'true' },
   },
-  pays_back_fast_ex_short: {
-    loan: { repaid_in_max: 6, still_needed_min: 25 },
-    partner: {},
-    portfolio: { exclude_portfolio_loans: 'true' },
-  },
+  [PAYS_BACK_FAST.name]: PAYS_BACK_FAST.criteria,
   popular: {
     loan: { sort: 'popularity', still_needed_min: 25, dollars_per_hour_min: 50 },
     partner: {},
@@ -623,6 +630,11 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
 
         loadSearch: (name: string) => {
           const crit = get().savedSearches[name]
+          if (!crit && name === PAYS_BACK_FAST.name) {
+            noteEvent(`preset:${name}`)
+            get().startFresh(PAYS_BACK_FAST.criteria)
+            return
+          }
           if (!crit) return
           // Usage statistics name a built-in search; a lender's own is only counted.
           noteEvent(DEFAULT_SAVED_SEARCH_NAMES.has(name) ? `preset:${name}` : 'saved_load')
