@@ -9,7 +9,7 @@
 //   node scripts/smoke-live.mjs [--url https://www.kivalens.org] [--wait <seconds>] [--json <file>]
 //
 // --wait keeps retrying a failing check for that long: right after a release the server starts from its
-// cache, and RSS waits for its first own batch (about four minutes). Nothing here is paid: GETs, and one
+// cache. RSS uses that snapshot too. A cache miss can still require a full refresh. No paid calls: GETs and one
 // loan-detail POST to this site's own /graphql. Exit 0 when every check passes, 1 when any fails.
 import fs from 'node:fs'
 

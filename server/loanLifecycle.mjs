@@ -66,8 +66,10 @@ function keep(store, id, status, ask, checkedAt) {
 
 /** The warm snapshot's loan ids until the first publication: a refresh that fails can leave its pages to be expanded again. */
 function warmIds(state) {
-  const details = state.warmDetails
-  if (state.filterableLoans || !Array.isArray(details)) return null
+  // RSS retains the expanded snapshot until the live batch publishes, even
+  // when a failed refresh has already replaced the catalog used by lookups.
+  const details = state.warmLoans ?? state.warmDetails
+  if (!Array.isArray(details) || details === state.allLoans) return null
   let ids = warmIndexes.get(details)
   if (!ids) warmIndexes.set(details, (ids = new Set(details.map((d) => d.id))))
   return ids

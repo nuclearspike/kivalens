@@ -118,11 +118,10 @@ const details = recorded('kiva-loan-details.json').loans!
 const kivaJson = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'text/html; charset=utf-8' } })
 const detailIds = (url: string) => /\/v1\/loans\/([\d,]+)\.json/.exec(url)?.[1].split(',').map(Number)
 
-/** A server that published Kiva's recorded loans, and the snapshot it saved for the next start. */
-async function publishedSnapshot() {
+function serveListing(loans = listing) {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     const url = String(input)
-    if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans: listing })
+    if (url.includes('/loans/search.json')) return kivaJson({ paging: { pages: 1, page: 1 }, loans })
     const wanted = detailIds(url)
     if (wanted) return kivaJson({ loans: details.filter((loan) => wanted.includes(loan.id)) })
     if (url.includes('/partners.json')) return kivaJson({ paging: { pages: 1, page: 1 }, partners: [] })
@@ -130,6 +129,11 @@ async function publishedSnapshot() {
     if (url.includes('docs.google.com')) return new Response('', { status: 404 })
     throw new Error(`unexpected request: ${url}`)
   }))
+}
+
+/** A server that published Kiva's recorded loans, and the snapshot it saved for the next start. */
+async function publishedSnapshot() {
+  serveListing()
   const live = createState()
   await prepareData(live, () => {})
   clearTimeout(live.snapshotTimer)
@@ -165,6 +169,82 @@ describe('a loan asked about right after a restart', () => {
   }
 
   afterEach(() => resetRuntime())
+
+  it('serves RSS from the saved pages on restart and omits loans since found closed', async () => {
+    const { live, snapshot } = await publishedSnapshot()
+    const { state, stop } = await restarted(snapshot, () => new Response('', { status: 404 }))
+    try {
+      vi.useFakeTimers()
+      const request = new Request('https://www.kivalens.org/rss?direct=both&sector=Agriculture&link_to=kivalens')
+      const expected = (await (await handleRss(live, request))!.text()).match(/<item>[\s\S]*?<\/item>/g)
+      expect(expected).toHaveLength(1)
+      const feed = async () => {
+        const response = handleRss(state, request)
+        await vi.advanceTimersByTimeAsync(500)
+        const result = await Promise.race([response, Promise.resolve(null)])
+        expect(result?.status).toBe(200)
+        return result!
+      }
+      const cached = await feed()
+      expect(cached.headers.get('cache-control')).toBe('no-store')
+      expect((await cached.text()).match(/<item>[\s\S]*?<\/item>/g)).toEqual(expected)
+      expect(state.rssReady).toBe(false)
+      const id = listing.find(loan => loan.sector === 'Agriculture')!.id
+      await graph(state, [id], true)
+      expect(await (await feed()).text()).not.toContain('<item>')
+    } finally { stop() }
+  })
+
+  it('answers a legacy RSS request that arrived before the snapshot, without waiting for the first refresh', async () => {
+    const { snapshot } = await publishedSnapshot()
+    let deliver!: (s: unknown) => void
+    configureRuntime({ snapshots: { save: async () => {}, load: () => new Promise(resolve => { deliver = resolve }) } })
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    vi.useFakeTimers()
+    const state = createState()
+    const refresh = startRefresh(state, () => {})
+    try {
+      const criteria = { partner: { direct: 'both' }, loan: { sector: 'Retail' }, feed: { name: 'My retail loans' } }
+      const request = new Request('https://www.kivalens.org/rss/' + encodeURIComponent(JSON.stringify(criteria)))
+      const pending = handleRss(state, request)
+      deliver(snapshot)
+      await vi.advanceTimersByTimeAsync(500)
+      const response = await Promise.race([pending, Promise.resolve(null)])
+      expect(response?.status).toBe(200)
+      const body = await response!.text()
+      expect(body).toContain('<title>My retail loans</title>')
+      expect(body).toContain('/rss_click/kiva/' + listing.find(loan => loan.sector === 'Retail')!.id)
+      expect(body.match(/<item>/g)).toHaveLength(1)
+    } finally { refresh.stop() }
+  })
+
+  it('keeps the last published RSS batch through a failed refresh and switches only at publication', async () => {
+    const { snapshot } = await publishedSnapshot()
+    configureRuntime({ snapshots: { save: async () => {}, load: async () => snapshot } })
+    serveListing(listing.slice(0, 1))
+    const state = createState()
+    const feed = () => handleRss(state, new Request('https://www.kivalens.org/rss?direct=both'))
+    const items = async (response: Response | null) => (await response!.text()).match(/<item>/g)?.length
+    let staged!: ReturnType<typeof feed>
+    const refresh = startRefresh(state, line => {
+      if (line.includes('after compress')) {
+        staged = feed()
+        throw new Error('stop before publication')
+      }
+    })
+    try {
+      await vi.waitFor(() => expect(state.building).toBe(false))
+      expect(state.rssReady).toBe(false)
+      expect(state.allLoans).toHaveLength(1)
+      expect(await items(await staged)).toBe(listing.length)
+      expect(await items(await feed())).toBe(listing.length)
+      await prepareData(state, () => {})
+      expect(state.batch).toBe(snapshot.batch + 1)
+      const published = await feed()
+      expect(published!.headers.get('cache-control')).toBe('public, max-age=300')
+      expect(await items(published)).toBe(1)
+    } finally { refresh.stop() }
+  })
 
   it('checks the status with Kiva instead of answering "unknown" from the warm start', async () => {
     const { snapshot } = await publishedSnapshot()

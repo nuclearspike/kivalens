@@ -435,11 +435,26 @@ describe('rehydrateWarmCache — filter straight from the cache, no waiting', ()
     expect(rehydrateWarmCache(createState(), silent)).toBe(false)
   })
 
-  it('does not mark RSS ready — RSS needs the LIVE refresh, not the expanded cache', async () => {
+  it('serves the expanded snapshot without marking the live batch ready', async () => {
     const warm = await warmStartState()
     rehydrateWarmCache(warm, silent)
-    expect(loansFilterable(warm)).toBe(true)
-    expect(warm.rssReady).toBe(false) // divergence is intended; RSS keeps waiting
+    const feed = await handleRss(warm, new Request('https://www.kivalens.org/rss?sector=Retail'))
+    expect(feed!.status).toBe(200)
+    expect((await feed!.text()).match(/<item>/g)).toHaveLength(2)
+    expect(warm.rssReady).toBe(false)
+  })
+
+  it('waits for required partner scores on a cached feed, without blocking other feeds', async () => {
+    const warm = await warmStartState()
+    const scored = handleRss(warm, new Request('https://www.kivalens.org/rss?direct=mfi&secular_rating=3..'))
+    const plain = await handleRss(warm, new Request('https://www.kivalens.org/rss?sector=Retail'))
+    expect(plain!.status).toBe(200)
+    warm.activePartners = [{ ...warm.activePartners[0], atheistScore: { secularRating: 2 } }]
+    warm.atheistListProcessed = true
+    await vi.advanceTimersByTimeAsync(500)
+    const feed = await scored
+    expect(feed!.status).toBe(200)
+    expect(await feed!.text()).not.toContain('<item>')
   })
 
   it('never clobbers partners a refresh already enriched (A+ merge survives the expand)', async () => {
@@ -521,10 +536,22 @@ describe('rehydrateWarmCache — filter straight from the cache, no waiting', ()
     expect((warm.allLoans[0] as Record<string, unknown>).kl_dollars_per_hour).toBeUndefined()
   })
 
+  it('waits for a live batch rather than serve a partial RSS catalog when a saved page is missing', async () => {
+    const warm = await warmStartState()
+    warm.batches.get(warm.batch)!.loanPages.pop()
+    const pending = handleRss(warm, new Request('https://www.kivalens.org/rss?direct=both'))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await Promise.race([pending, Promise.resolve('waiting')])).toBe('waiting')
+    await prepareData(warm, silent)
+    const feed = await pending
+    expect(feed!.status).toBe(200)
+    expect((await feed!.text()).match(/<item>/g)).toHaveLength(3)
+  })
+
   it('survives a corrupt cached page: returns false, latches, does not throw', async () => {
     const warm = await warmStartState()
     const served = warm.batches.get(warm.batch)!
-    served.loanPages = [Buffer.from('not gzip at all')] as never
+    served.loanPages[0] = Buffer.from('not gzip at all')
 
     expect(() => rehydrateWarmCache(warm, silent)).not.toThrow()
     expect(rehydrateWarmCache(warm, silent)).toBe(false) // latched: no second attempt

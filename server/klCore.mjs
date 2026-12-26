@@ -725,19 +725,8 @@ async function loadAplusCsv(log, partners) {
 // State + data preparation
 // ---------------------------------------------------------------------------
 
-/**
- * True once the FULL live loan objects are published, i.e. the shared filter
- * can actually be run over them.
- *
- * `state.ready` is NOT this: it only means the compressed /api pages are
- * servable. The Redis warm start sets `ready` with `allLoans` holding PARTIAL
- * detail objects (descriptions + repayments, no country/sector), which filter to
- * nothing. Anything running filterLoans must gate on this instead — otherwise,
- * for the ~3 minutes after every deploy or dyno restart, it reports "no loans
- * match" for every query while the site itself shows thousands (the browser is
- * warm from its own cache). RSS already had this distinction as `rssReady`;
- * this names the concept so the AI tools stop reaching for the wrong flag.
- */
+/** The shared filter needs whole loans, from a published batch or expanded
+ * snapshot. API readiness alone can mean only stories and schedules are loaded. */
 export function loansFilterable(state) {
   return !!(state && state.filterableLoans && state.allLoans && state.allLoans.length)
 }
@@ -814,20 +803,18 @@ const gunzipJson = (buf) => JSON.parse(zlib.gunzipSync(buf).toString('utf8'))
  * Restores partners too: without activePartners the default MFI-only filter has
  * no partner to match and would hide every loan.
  */
-export function rehydrateWarmCache(state, log = () => {}) {
-  if (!state || state.warmRehydrated || loansFilterable(state)) return false
-  // Refuse only while the refresh has STAGED its live loans and is gzipping
-  // (liveStaged): an expand in that window overwrote the freshly-built dataset
-  // with the old cached one — new pages beside stale loans, persisted by the
-  // deferred snapshot. Guarding on state.building instead was wrong: building
-  // spans the whole ~150s startup refresh, which is precisely the window this
-  // feature exists to cover (cross-exam finding). A refusal does NOT latch; the
-  // staged window is seconds, and publication resolves the caller's wait.
-  if (state.liveStaged) return false
-  const served = state.batches && state.batches.get(state.batch)
-  if (!served || !served.loanPages || !served.loanPages.length || !state.partnersGz) return false
+function warmLoans(state, log = () => {}) {
+  // Read the published pages once. RSS can use them even while allLoans holds
+  // a staged refresh, without changing what the loan status lookups see.
+  if (state.warmRehydrated) return state.warmLoans
+  const served = state.batches?.get(state.batch)
+  if (!served?.loanPages?.length || !state.partnersGz) return null
   state.warmRehydrated = true // one attempt per boot, success or not
   try {
+    const pages = served.klStart?.pages
+    if (pages && (served.loanPages.length !== pages || served.keywordPages?.length !== pages)) {
+      throw new Error('Incomplete cached loan or keyword pages')
+    }
     const partners = gunzipJson(state.partnersGz)
 
     const words = new Map()
@@ -853,14 +840,7 @@ export function rehydrateWarmCache(state, log = () => {}) {
       state.partners = partners
       state.activePartners = partners.filter((p) => p.status === 'active')
     }
-    // A loan the replaced loans also held (staged by a refresh that then failed) keeps their place in
-    // the order of Kiva's answers (kl_ask, server/loanLifecycle.mjs): both say fundraising, and
-    // theirs is the newer word, which a lookup asked for earlier must not outrank.
-    const staged = new Map((state.allLoans || []).filter((l) => Number.isFinite(l.kl_ask)).map((l) => [l.id, l.kl_ask]))
-    for (const l of loans) if (staged.has(l.id)) l.kl_ask = staged.get(l.id)
-    state.allLoans = loans
-    state.warmDetails = null // freed: merged into the loans above
-    state.filterableLoans = true
+
     // The cached partner blob predates the A+ merge (prepareData gzips partners
     // BEFORE enriching), while the browser fetches A+ itself when its payload
     // lacks it — so without this, a religion filter here returns 0 while the
@@ -875,46 +855,54 @@ export function rehydrateWarmCache(state, log = () => {}) {
           state.atheistListProcessed = aplusRowsFor(state.partners, csv) > 0
           log(`A+ merged into warm partners: ${state.aplusMerged}/${state.partners.length}`)
         })
-        .catch(() => {})
+        .catch((error) => logSafely(log, `A+ merge for cached partners failed: ${describeError(error)}`))
     }
-    log(`Warm cache expanded: ${loans.length} loans filterable without waiting for the refresh`)
-    return true
+    state.warmLoans = loans
+    logSafely(log, `Warm cache expanded: ${loans.length} loans filterable without waiting for the refresh`)
+    return loans
   } catch (e) {
     logSafely(log, `Warm cache expand skipped (non-fatal): ${describeError(e)}`)
-    return false
+    return null
   }
 }
 
-/**
- * Wait (briefly) for the live loan set to become filterable, so a request that
- * lands late in a warm start answers properly instead of punting.
- *
- * Bounded on purpose: a cold refresh takes ~150s, and an SSE response that goes
- * quiet that long trips Heroku's inter-byte router timeout — a request held to
- * the end would fail rather than succeed. So this rescues the tail of the
- * window and gives up cleanly otherwise.
- */
+export function rehydrateWarmCache(state, log = () => {}) {
+  // Never install the snapshot over staged loans. A failed refresh may leave
+  // those loans in place, so preserve the order of Kiva's answers (kl_ask).
+  if (!state || state.liveStaged || state.rssReady || loansFilterable(state)) return false
+  const loans = warmLoans(state, log)
+  if (!loans?.length) return false
+  const staged = new Map((state.allLoans || []).filter((l) => Number.isFinite(l.kl_ask)).map((l) => [l.id, l.kl_ask]))
+  for (const l of loans) if (staged.has(l.id)) l.kl_ask = staged.get(l.id)
+  state.allLoans = loans
+  state.warmDetails = null
+  state.filterableLoans = true
+  return true
+}
+
+// A request can arrive before the snapshot, during its partner enrichment, or
+// just before the live batch publishes. Only publication signals a promise.
+// Recheck the other two on a short interval, within one router-safe deadline.
+async function waitForLoanData(state, timeoutMs, ready) {
+  if (ready()) return true
+  if (!state.rssReadyPromise || timeoutMs <= 0) return false
+  let timer, poller
+  try {
+    await Promise.race([
+      state.rssReadyPromise,
+      new Promise((resolve) => { poller = setInterval(() => { if (ready()) resolve() }, 250) }),
+      new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs) }),
+    ])
+    return ready()
+  } finally {
+    clearTimeout(timer)
+    clearInterval(poller)
+  }
+}
+
 export async function awaitLoansFilterable(state, timeoutMs = 20_000) {
   if (!state) return false
-  const log = state.log || (() => {})
-  const tryNow = () => loansFilterable(state) || rehydrateWarmCache(state, log)
-  if (tryNow()) return true
-  if (!state.rssReadyPromise || timeoutMs <= 0) return false
-  // Poll while waiting: the Redis snapshot can finish loading AFTER this wait
-  // begins, and hydrateFromCache resolves no promise — without the re-try, a
-  // request arriving seconds before the snapshot landed sat out the full bound
-  // and answered "still loading" with a usable cache already on the state. The
-  // re-tries are near-free until the cache appears (guards fail before any
-  // work, and a refusal during a live refresh does not latch).
-  let timer, poller
-  const ok = await Promise.race([
-    state.rssReadyPromise.then(() => true),
-    new Promise((resolve) => { poller = setInterval(() => { if (tryNow()) resolve(true) }, 250) }),
-    new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
-  ])
-  clearTimeout(timer)
-  clearInterval(poller)
-  return ok && loansFilterable(state)
+  return waitForLoanData(state, timeoutMs, () => loansFilterable(state) || rehydrateWarmCache(state, state.log))
 }
 
 export function createState() {
@@ -930,12 +918,12 @@ export function createState() {
     // Distinct from `ready`, which only means the /api pages are servable.
     filterableLoans: false,
     warmRehydrated: false,
+    warmLoans: null, // shared by RSS and the on-demand expansion until first publication
     // True only between the refresh staging its live loans and publishing them.
     liveStaged: false,
     warmDetails: null,
-    // RSS needs the full live loan + partner objects. The Redis warm start only
-    // restores compressed API pages and per-loan details, so general API
-    // readiness must not be treated as RSS filtering readiness.
+    // Signals first live publication. RSS can also use a filterable snapshot
+    // before then, without marking the live refresh complete.
     rssReady: false,
     rssReadyPromise,
     resolveRssReady,
@@ -1126,6 +1114,7 @@ export async function prepareData(state, log = console.log) {
     // Live data supersedes anything expanded from the warm cache.
     state.filterableLoans = true
     state.warmDetails = null
+    state.warmLoans = null
     state.liveStaged = false
     // The loans raising money as of this batch, those whose details did not arrive
     // included (Kiva lists them all the same): any other loan's translations go now
@@ -1270,7 +1259,7 @@ async function maybeSendDigest(log = console.log) {
  */
 export function startRefresh(state, log = console.log) {
   // Retain the logger for paths that run outside this call chain (e.g. the
-  // on-demand warm-cache expand triggered by an AI request).
+  // on-demand warm-cache expansion for RSS or an AI request).
   state.log = log
   // Serve cached data ASAP (non-blocking) and fetch live data in parallel.
   void hydrateFromCache(state, log)
@@ -1421,23 +1410,12 @@ export async function handleRss(state, request) {
   }
 }
 
-async function waitForRssData(state) {
-  if (state.rssReady) return true
-
-  let timeout
-  try {
-    return await Promise.race([
-      state.rssReadyPromise.then(() => true),
-      new Promise((resolve) => {
-        timeout = setTimeout(() => resolve(false), RSS_READY_TIMEOUT_MS)
-      }),
-    ])
-  } finally {
-    clearTimeout(timeout)
-  }
-}
-
 const rssUnavailable = (message) => text(message, { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } })
+
+function rssScoresUnavailable() {
+  console.error('[rss] A+ data unavailable: answered 503 to a feed that filters on A+ data')
+  return rssUnavailable('RSS filter data from the A+ Team is unavailable; retry shortly')
+}
 
 async function serveRssFeed(state, request, url) {
   let crit
@@ -1490,9 +1468,14 @@ async function serveRssFeed(state, request, url) {
     return text('RSS portfolio filters require a lender id', { status: 400, headers: { 'Cache-Control': 'no-store' } })
   }
 
-  // General API readiness may come from the compressed warm start. RSS filtering
-  // needs the separately-published live loan and partner objects.
-  if (!state.rssReady && !(await waitForRssData(state))) {
+  // Expand the same cached pages as Search. A feed that uses A+ also needs
+  // the partner scores, which arrive separately from the snapshot.
+  const needsScores = needsAplusData(criteria)
+  if (!state.rssReady) {
+    await waitForLoanData(state, RSS_READY_TIMEOUT_MS, () =>
+      state.rssReady || (warmLoans(state, state.log)?.length && (!needsScores || state.atheistListProcessed)))
+  }
+  if (!state.rssReady && !state.warmLoans?.length) {
     // The deploy's log check (scripts/serverLog.mjs) reads a router 503 as warm-up only when this line
     // names its request: X-Request-ID is the id Heroku's router logs as request_id.
     const id = request.headers.get('x-request-id')
@@ -1500,23 +1483,14 @@ async function serveRssFeed(state, request, url) {
     return rssUnavailable('RSS filter data is still loading; retry shortly')
   }
 
-  // The A+ Team's scores and religion data filter correctly only once merged. Without
-  // them a feed would skip the scores and read every partner's religion as Unknown,
-  // so it is refused, as missing portfolio data is above.
-  if (needsAplusData(criteria) && !state.atheistListProcessed) {
-    console.error('[rss] A+ data unavailable: answered 503 to a feed that filters on A+ data')
-    return rssUnavailable('RSS filter data from the A+ Team is unavailable; retry shortly')
-  }
+  if (needsScores && !state.atheistListProcessed) return rssScoresUnavailable()
 
-  const ctx = {
-    loans: state.allLoans,
-    activePartners: state.activePartners,
-    atheistListProcessed: state.atheistListProcessed,
-  }
-
+  const ctx = {}
   if (needsLenderData) {
     try {
       const lender = await loadLenderRssData(lenderId, criteria.portfolio, console.log)
+      // A refresh may have replaced the scored partners during the lookup.
+      if (needsScores && !state.atheistListProcessed) return rssScoresUnavailable()
       criteria.portfolio = lender.portfolio // pb_<slice>.values now resolved
       if (criteria.portfolio.exclude_portfolio_loans === 'true') {
         ctx.lenderId = lenderId
@@ -1528,14 +1502,20 @@ async function serveRssFeed(state, request, url) {
     }
   }
 
-  // Read after the lender's data arrives: a loan a lookup found closed meanwhile is not offered,
-  // though the catalog holds it until its next refresh.
-  ctx.loans = withoutKnownClosed(state, state.allLoans)
+  // Read after any lender lookup to include new publications and omit loans
+  // that a lookup has since found closed.
+  ctx.loans = withoutKnownClosed(state, state.rssReady ? state.allLoans : state.warmLoans)
+  ctx.activePartners = state.activePartners
+  ctx.atheistListProcessed = state.atheistListProcessed
   const loans = filterLoans(criteria, ctx)
   const host = new URL(request.url).host
   const selfUrl = host ? `https://${host}${url}` : ''
   return new Response(buildRssXml(feedName, linkTo, loans, selfUrl), {
-    headers: { 'Content-Type': 'application/rss+xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+    headers: {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+      // A reader's next request should pick up the live batch immediately.
+      'Cache-Control': state.rssReady ? 'public, max-age=300' : 'no-store',
+    },
   })
 }
 
