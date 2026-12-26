@@ -17,7 +17,7 @@ export interface LayoutSettings {
   custom?: Layout
 }
 export const LAYOUT_KEY = 'kl_criteria_layout_v1'
-export const defaultLayoutChoice = () => useUtilsStore.getState().defaultLayout
+export const defaultLayoutChoice = () => useUtilsStore.getState().defaultLayout ?? 'simple'
 const DEFAULT_LAYOUT: LayoutPreference = { order: [], hidden: [] }
 
 export function tabLayout(layout: Layout, group: CriteriaGroup, fields: { key: string }[]): LayoutPreference {

@@ -233,6 +233,30 @@ it('offers the built-in Pays Back Fast after a rename without adding it back to 
   expect(screen.getByRole('button', { name: /^Open Pays Back Fast/ })).toBeVisible()
 })
 
+it.each([
+  { earlierVisits: 1, layout: 'simple' },
+  { earlierVisits: 2, layout: 'all' },
+])('keeps the layout from an older version after $earlierVisits prior visits', ({ earlierVisits, layout }) => {
+  const gap = 2 * 60 * 60_000
+  const then = Date.now() - gap
+  localStorage.setItem(VISITS_KEY, JSON.stringify({
+    start: then, seen: then, previousEnd: earlierVisits === 1 ? null : then - gap,
+  }))
+  initializeSearchDefaults(currentVisit())
+  expect(useUtilsStore.getState().defaultLayout).toBe(layout)
+  expect(JSON.parse(localStorage.getItem('kivalens-utils')!).state.defaultLayout).toBe(layout)
+  expect(useUtilsStore.getState().showAllLoans).toBe(true)
+})
+
+it('keeps Simple after the new lender saves a search and returns with a basket', () => {
+  initializeSearchDefaults(currentVisit())
+  useCriteriaStore.setState({ savedSearches: { Farms: freshCriteria() } })
+  useLoanStore.setState({ basket: [{ loan_id: 1, amount: 25 }] })
+  resetVisitForTests()
+  initializeSearchDefaults(currentVisit(Date.now() + 2 * 60 * 60_000))
+  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'simple', showAllLoans: true })
+})
+
 it('recognizes a saved search without a prior visit even if the Options write fails', () => {
   useCriteriaStore.setState({ savedSearches: { Farms: { ...freshCriteria(), loan: { sector: 'Agriculture' } } } })
   const visit = currentVisit()
@@ -240,7 +264,7 @@ it('recognizes a saved search without a prior visit even if the Options write fa
   vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
   initializeSearchDefaults(visit)
   expect(report).toHaveBeenCalledWith('Save search defaults: Storage full')
-  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'all', defaultResultMode: 'detailed', showAllLoans: true, compareLoans: false })
+  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'all', showAllLoans: true, compareLoans: false })
 })
 
 it('still shows loans if the browser cannot remember the choice', () => {

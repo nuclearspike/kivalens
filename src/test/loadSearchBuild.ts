@@ -4,6 +4,21 @@ import { compressLoan, processListed } from '../../server/klCore.mjs'
 import { recorded, type Recorded } from './upstream'
 import type { Partner } from '../types'
 
+// Advance the visit on each full navigation, after pagehide has finished
+// recording the old visit. Keep the browser's real preferences intact.
+export async function startNewVisitsOnNavigation(page: Page) {
+  await page.addInitScript(() => {
+    const raw = localStorage.getItem('kl_visits')
+    if (!raw) return
+    const visit = JSON.parse(raw)
+    const gap = 2 * 60 * 60_000
+    const then = Date.now() - gap
+    localStorage.setItem('kl_visits', JSON.stringify({
+      ...visit, start: then, seen: then, previousEnd: visit.previousEnd == null ? null : then - gap,
+    }))
+  })
+}
+
 export async function loadApp(page: Page, { loanDetails = false, keywordsReady, partners = [], extraLoans = [] }: {
   loanDetails?: boolean
   keywordsReady?: Promise<void>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { cardHeight, defaultCard, deleteDesign, maxCardHeight, nameInUse, nextName, saveDesign, minimumHeight, parseResultLayout, visibleDetails } from './resultLayout'
 
 describe('result layout preferences', () => {
-  it('uses the visit default only if there is no saved layout', () => {
+  it('uses the browser default only if there is no saved layout', () => {
     expect(parseResultLayout(null, 'basic', 'Mine')).toEqual({ mode: 'basic', layouts: [] })
     expect(parseResultLayout(null, 'detailed', 'Mine')).toEqual({ mode: 'detailed', layouts: [] })
     expect(parseResultLayout('{"mode":"detailed"}', 'basic', 'Mine')).toEqual({ mode: 'detailed', layouts: [] })

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { chromium, type Locator, type Page } from 'playwright-core'
-import { loadApp } from './loadSearchBuild'
+import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { recorded } from './upstream'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
@@ -34,6 +34,15 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts new lenders in Basic and rem
     expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Basic')
     expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
     expect(await graph.count()).toBe(0)
+    await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+    await startNewVisitsOnNavigation(page)
+    await page.reload()
+    await drawer.locator('.kl-facts').waitFor()
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    expect(await graph.count()).toBe(0)
+    await partner.click()
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    await details.click()
     await mode('Custom').click()
     const dialog = page.locator('.kl-drawer-dialog[open]')
     const graphChoice = dialog.locator('[data-field="graph"] input')
@@ -54,19 +63,12 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts new lenders in Basic and rem
     expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
     await details.click()
     await graph.waitFor()
-    await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
     await page.reload()
     await graph.waitFor()
     expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
 
-    // In a later visit the unsaved card default changes, but both tab choices stay.
-    await page.addInitScript(() => {
-      const then = Date.now() - 2 * 60 * 60_000
-      localStorage.setItem('kl_visits', JSON.stringify({ start: then, seen: then, previousEnd: null }))
-    })
-    await page.reload()
-    await graph.waitFor()
-    expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Detailed')
+    // A Detailed choice in the drawer must not change the cards or the other tab.
+    expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Basic')
     await partner.click()
     expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
     await mode('Detailed').click()
@@ -164,6 +166,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout ac
     await next.click()
     await checkSingle()
     await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+    await startNewVisitsOnNavigation(page)
     await page.reload()
     await profile.waitFor()
     await checkSingle()

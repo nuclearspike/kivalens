@@ -70,8 +70,8 @@ it('keeps a conditional layout available even on a partner with no matching valu
   expect(screen.getByText('Secular note')).toBeVisible()
 })
 
-it.each(['basic', 'detailed'] as const)('uses the %s visit default for absent or damaged layouts', mode => {
-  vi.spyOn(useUtilsStore, 'getState').mockReturnValue({ ...useUtilsStore.getState(), defaultResultMode: mode })
+it.each([['basic', 'simple'], ['detailed', 'all']] as const)('uses the %s browser default for absent or damaged layouts', (mode, defaultLayout) => {
+  vi.spyOn(useUtilsStore, 'getState').mockReturnValue({ ...useUtilsStore.getState(), defaultLayout })
   expect(readDrawer('details')).toEqual({ mode })
   expect(readDrawer('partner')).toEqual({ mode })
   const report = vi.spyOn(problems, 'reportProblem').mockImplementation(() => {})

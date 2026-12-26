@@ -144,7 +144,7 @@ function ConfigurableTab({ tab, sections }: { tab: DrawerTab; sections: DrawerSe
           aria-haspopup={edit ? 'dialog' : undefined} onClick={() => {
             if (edit) { setFailed(false); setEditing(true) }
             else {
-              // Selecting the visit default also saves it for future visits.
+              // Selecting the browser default also saves it for future visits.
               setFailed(!apply({ ...settings, mode }))
             }
           }}>

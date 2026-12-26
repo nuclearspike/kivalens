@@ -1,4 +1,4 @@
-import { useUtilsStore } from '../stores/utilsStore'
+import { defaultResultMode, useUtilsStore } from '../stores/utilsStore'
 import type { LayoutPreference } from './layoutFields'
 import { orderedFields } from './criteriaLayout'
 import { reasonOf, reportProblem } from './reportProblem'
@@ -52,8 +52,8 @@ function parseDesign(value: unknown): DrawerDesign {
   }))
 }
 
-// Match the cards' visit default, never the lender's separate card choice.
-export const defaultDrawerMode = () => useUtilsStore.getState().defaultResultMode
+// The browser default is independent of the lender's card choice.
+export const defaultDrawerMode = () => defaultResultMode(useUtilsStore.getState())
 
 export function readDrawer(tab: DrawerTab): DrawerSettings {
   try {

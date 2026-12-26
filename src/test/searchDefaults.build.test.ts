@@ -1,7 +1,7 @@
 // The release gate runs this against its own dist. All browser requests stay local.
 import { expect, it } from 'vitest'
 import { chromium, type Page } from 'playwright-core'
-import { loadApp } from './loadSearchBuild'
+import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('marks active filters with a mint inset in light mode and a side line in dark mode without moving the fields', async () => {
@@ -609,7 +609,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
   }
 }, 30000)
 
-it.runIf(process.env.KL_TEST_BUILD === '1')('keeps first-visit defaults through refresh, restores the old defaults on return and respects explicit choices', async () => {
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Simple and Basic across visits until the lender chooses another layout', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     const first = await browser.newPage({ locale: 'en-US' })
@@ -626,30 +626,39 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps first-visit defaults through 
     const page = await browser.newPage({ locale: 'en-US', storageState })
     await loadApp(page)
     const layout = (name: string) => page.getByRole('radio', { name, exact: true })
-    expect(await layout('All criteria').isChecked()).toBe(true)
+    expect(await layout('Simple').isChecked()).toBe(true)
     await page.locator('.loan_list_item').nth(2).waitFor()
     const modes = page.getByRole('group', { name: 'Result layout' })
-    expect(await modes.getByRole('button', { name: 'Detailed' }).getAttribute('aria-pressed')).toBe('true')
+    expect(await modes.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true')
+    await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
+    await startNewVisitsOnNavigation(page)
+    await page.reload()
+    await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
+    expect(await layout('Simple').isChecked()).toBe(true)
+    await layout('All criteria').check()
+    await modes.getByRole('button', { name: 'Detailed' }).click()
+    await page.reload()
     await page.locator('.loan_list_item .loan-name').first().waitFor()
+    expect(await layout('All criteria').isChecked()).toBe(true)
+    expect(await modes.getByRole('button', { name: 'Detailed' }).getAttribute('aria-pressed')).toBe('true')
     await modes.getByRole('button', { name: 'Basic' }).click()
     await page.reload()
     await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
     expect(await modes.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true')
     expect(await page.locator('.kl-choice-toggle, .kl-compare-bar').count()).toBe(0)
-    await layout('Simple').check()
     await page.goto('http://localhost/options')
     const all = page.locator('#kl-show-all-loans')
     expect(await all.isChecked()).toBe(true)
     await all.uncheck()
     await page.goto('http://localhost/search')
     await page.locator('.kl-layout-options input:checked').waitFor()
-    expect(await layout('Simple').isChecked()).toBe(true)
+    expect(await layout('All criteria').isChecked()).toBe(true)
     expect(await page.getByRole('button', { name: 'Show all loans', exact: true }).isVisible()).toBe(true)
     expect(await page.locator('.loan_list_container').count()).toBe(0)
     await page.getByRole('button', { name: 'Customize layout' }).click()
     await page.getByRole('button', { name: 'Restore defaults' }).click()
     await page.getByRole('button', { name: 'Save layout' }).click()
-    expect(await layout('All criteria').isChecked()).toBe(true)
+    expect(await layout('Simple').isChecked()).toBe(true)
   } finally {
     await browser.close()
   }

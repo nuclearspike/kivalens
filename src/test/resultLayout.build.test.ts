@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { chromium, type Page } from 'playwright-core'
-import { loadApp } from './loadSearchBuild'
+import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
 async function checkDesignerActions(page: Page) {
@@ -141,6 +141,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('switches result cards, edits a temp
     expect(await loans.first().locator('[data-detail]').first().getAttribute('data-detail')).toBe('country')
     expect(await loans.first().locator('[data-detail="sector"]').count()).toBe(0)
     expect((await loans.first().boundingBox())!.height).toBe(480)
+    await startNewVisitsOnNavigation(page)
     await page.reload()
     await loans.first().waitFor()
     expect(await button('Custom').getAttribute('aria-pressed')).toBe('true')

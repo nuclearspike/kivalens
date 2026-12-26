@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
-import { useUtilsStore } from '../stores/utilsStore'
+import { defaultResultMode, useUtilsStore } from '../stores/utilsStore'
 import { cardHeight, deleteDesign, hasDesign, readResultLayout, resultLayoutKey, saveDesign, saveResultLayout,
   type NamedLayout, type ResultLayout, type ResultMode } from '../lib/resultLayout'
 import { showConfirm } from '../lib/dialog'
@@ -15,7 +15,7 @@ const modes = ['basic', 'detailed', 'custom'] as const
 
 export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; compare: boolean }) {
   const { t } = useI18n()
-  const defaultMode = useUtilsStore(s => s.defaultResultMode)
+  const defaultMode = useUtilsStore(defaultResultMode)
   const firstName = t('layout_custom')
   const [layout, setLayout] = useState(() => readResultLayout(defaultMode, firstName))
   useEffect(() => {
@@ -60,7 +60,7 @@ export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; com
     if (mode === 'custom' && edit) {
       design(selected)
     } else {
-      // Even a click on the current visit default is an explicit choice for future visits.
+      // Even a click on the browser default is an explicit choice.
       setFailed(!apply({ ...layout, mode }))
     }
   }

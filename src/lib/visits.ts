@@ -22,6 +22,8 @@ export interface VisitRecord {
   seen: number
   /** When the lender's previous visit ended, or null when this browser has no earlier visit on record. */
   previousEnd: number | null
+  /** The previous visit was the first one recorded in this browser. */
+  firstReturn?: boolean
 }
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>
@@ -39,7 +41,7 @@ function read(store: KeyValueStorage | null): VisitRecord | null {
     const raw = JSON.parse(store?.getItem(VISITS_KEY) ?? 'null') as Partial<VisitRecord> | null
     if (!raw || typeof raw.start !== 'number' || typeof raw.seen !== 'number') return null
     const previousEnd = typeof raw.previousEnd === 'number' ? raw.previousEnd : null
-    return { start: raw.start, seen: raw.seen, previousEnd }
+    return { start: raw.start, seen: raw.seen, previousEnd, firstReturn: raw.firstReturn === true }
   } catch {
     return null
   }
@@ -58,7 +60,9 @@ export function nextVisit(stored: VisitRecord | null, now: number): VisitRecord 
   // A record from the future (the clock was changed) says nothing about when the
   // lender was last here.
   if (!stored || stored.seen > now) return { start: now, seen: now, previousEnd: null }
-  if (now - stored.seen > NEW_VISIT_GAP_MS) return { start: now, seen: now, previousEnd: stored.seen }
+  if (now - stored.seen > NEW_VISIT_GAP_MS) {
+    return { start: now, seen: now, previousEnd: stored.seen, firstReturn: stored.previousEnd === null }
+  }
   return { ...stored, seen: now }
 }
 

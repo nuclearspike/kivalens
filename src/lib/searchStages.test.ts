@@ -96,7 +96,9 @@ describe('what counts as a visit', () => {
 
   it('after half an hour away, a new visit begins and the last one ended when it was last seen', () => {
     const v = { start: NOW - 5 * H, seen: NOW - NEW_VISIT_GAP_MS - 1, previousEnd: null }
-    expect(nextVisit(v, NOW)).toEqual({ start: NOW, seen: NOW, previousEnd: NOW - NEW_VISIT_GAP_MS - 1 })
+    const second = nextVisit(v, NOW)
+    expect(second).toEqual({ start: NOW, seen: NOW, previousEnd: NOW - NEW_VISIT_GAP_MS - 1, firstReturn: true })
+    expect(nextVisit(second, NOW + 2 * H).firstReturn).toBe(false)
   })
 
   it('a record from the future says nothing about the last visit', () => {
