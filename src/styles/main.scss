@@ -494,6 +494,8 @@ body {
 }
 .saved-search-count {
   display: inline-block;
+  flex: none;
+  white-space: nowrap;
   min-width: 28px;
   padding: 1px 6px;
   margin-right: $kl-spacing-sm;

@@ -160,6 +160,33 @@ async function measureStart(page: Page) {
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 }
 
+async function checkSavedBadge(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  // The last row in this fixture has the long Pays Back Fast name. Exercise
+  // a real three-digit label even though the recorded loan sample is small.
+  const metrics = await page.locator('.saved-search-count').last().evaluate(badge => {
+    const original = badge.textContent
+    badge.textContent = '228'
+    const range = document.createRange()
+    range.selectNodeContents(badge)
+    const box = badge.getBoundingClientRect()
+    const text = range.getBoundingClientRect()
+    const row = badge.parentElement!
+    const result = {
+      lines: range.getClientRects().length,
+      inset: Math.min(text.left - box.left, box.right - text.right),
+      gap: badge.nextElementSibling!.getBoundingClientRect().left - box.right,
+      overflow: row.scrollWidth - row.clientWidth,
+    }
+    badge.textContent = original
+    return result
+  })
+  expect(metrics.lines).toBe(1)
+  expect(metrics.inset).toBeGreaterThanOrEqual(5.5)
+  expect(metrics.gap).toBeGreaterThanOrEqual(6)
+  expect(metrics.overflow).toBe(0)
+}
+
 async function measureReadyMade(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const idle = page.locator('.kl-search-idle')
@@ -223,6 +250,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('offers matching searches above Show
     await idle.getByText('1 loan', { exact: true }).waitFor()
     await page.locator('[data-aikl="saved-searches"]').click()
     expect(await page.locator('.kl-saved-switcher-menu').getByText('Popular').count()).toBe(0)
+    await checkSavedBadge(page)
     await page.keyboard.press('Escape')
     await page.locator('.kl-language-menu button').first().click()
     await page.locator('.kl-language-menu-list [lang="de"]').click()
@@ -234,6 +262,10 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('offers matching searches above Show
       await measureReadyMade(page)
       await measureStart(page)
     }
+    await page.addStyleTag({ content: '.saved-search-count, .kl-saved-switcher-menu .dropdown-item, .kl-saved-search-name { font-size: 20px !important }' })
+    await page.locator('[data-aikl="saved-searches"]').click()
+    await checkSavedBadge(page)
+    await page.keyboard.press('Escape')
     await idle.locator('.kl-search-start button').click()
     await page.locator('.loan_list_item').first().waitFor()
     expect(await right.locator('.kl-home-row-action').count()).toBe(2)
@@ -244,6 +276,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('offers matching searches above Show
     expect(await page.locator('.saved-search-count').count()).toBe(2)
     for (const width of [1440, 360]) {
       await page.setViewportSize({ width, height: 740 })
+      await checkSavedBadge(page)
       const size = await include.evaluate(label => {
         const input = label.querySelector('input')!.getBoundingClientRect()
         const text = label.querySelector('span')!.getBoundingClientRect()
