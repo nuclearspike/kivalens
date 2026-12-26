@@ -207,7 +207,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('a right swipe closes the phone draw
     // A short drag follows the finger, then returns to the open position.
     await touch('touchStart', 50)
     await touch('touchMove', 90)
-    expect(await left()).toBeGreaterThan(15)
+    await expect.poll(left).toBeGreaterThan(15)
     await touch('touchEnd')
     await settle()
     expect(await left()).toBe(0)
@@ -253,7 +253,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('a right swipe closes the phone draw
     await touch('touchStart', 50)
     await touch('touchMove', 120)
     await touch('touchMove', 245)
-    expect(await left()).toBeGreaterThan(150)
+    // Chrome can acknowledge touchMove while the drawer still shows the first 70 px.
+    await expect.poll(left).toBeGreaterThan(150)
     await touch('touchEnd')
     await drawer.waitFor({ state: 'detached' })
     expect(page.url()).toBe(search)
