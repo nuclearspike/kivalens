@@ -1,5 +1,82 @@
 [data-aikl="criteria-tabs"] { container-type: inline-size; }
 
+.kl-home-card:has(> .kl-filter-size) {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+
+  > .kl-layout-choices, > [role="status"] { flex: 1 0 100%; min-width: 0; }
+}
+
+.kl-filter-size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  max-width: 100%;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+
+  .form-select {
+    width: auto;
+    max-width: 100%;
+    min-height: 44px;
+    height: auto;
+    font-size: max(16px, 1em);
+    cursor: pointer;
+    &:focus-visible { outline: 2px solid var(--kl-green-text); outline-offset: 2px; }
+  }
+}
+
+// Filter menus and exact-value dialogs render under body, outside the fields.
+// Share only the variable. Other Search text keeps its own size.
+body:has([data-filter-size="auto"]) {
+  // 13px at the usual 16px browser default. Use the larger preference once.
+  --kl-filter-scale: env(preferred-text-scale, 1);
+  --kl-filter-font: max(13px, 0.8125rem, 13px * var(--kl-filter-scale));
+}
+body:has([data-filter-size="large"]) { --kl-filter-font: 16px; }
+body:has([data-filter-size="extra-large"]) { --kl-filter-font: 20px; }
+
+.kl-criterion-rows, .kl-filter-range, .kl-filter-help {
+  font-size: var(--kl-filter-font, inherit);
+}
+.kl-criterion-rows, .kl-filter-range {
+  .btn-sm, .form-control, .kl-unavailable-note { font-size: inherit; }
+  .form-control { height: auto; }
+  .kl-field-note, .kl-range-tip { font-size: var(--kl-filter-font, 12px); }
+  input[type="number"] { min-width: 4.5em; }
+}
+
+.kl-criterion-rows {
+  // Leave room for "any" on a 320px phone. Longer labels can still wrap the pair.
+  .kl-field-pair > .kl-field-grow:not(.kl-field-grow-short) { flex-basis: min(12em, 220px); }
+  .Select__control {
+    // React Select transitions all properties by default. Resize in one step.
+    transition-property: border-color, box-shadow;
+    min-height: max(34px, 1.5em + 12px);
+  }
+  .Select__single-value, .Select__multi-value__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: inherit;
+  }
+}
+
+.kl-filter-menu {
+  font-size: var(--kl-filter-font, inherit);
+  .kl-opt-count, .kl-opt-note { font-size: var(--kl-filter-font, 12px); }
+  .kl-opt-bar { overflow-wrap: anywhere; }
+}
+
+.dropdown-menu.kl-filter-menu {
+  font-size: max(15px, var(--kl-filter-font, 13px));
+  max-width: calc(100vw - 16px);
+  .dropdown-item { white-space: normal; overflow-wrap: anywhere; }
+}
+
 .kl-layout-choices {
   container-type: inline-size;
   display: flex;

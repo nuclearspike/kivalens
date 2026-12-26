@@ -16,7 +16,7 @@ import { postedAt, showMatches, type SavedSearchResults, useMatchView } from '..
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
 import { criteriaDetails, describeCriteria, partnerLinesNotApplied, removalTitle, type DescribeDeps } from '../lib/describeCriteria'
-import { LayoutChoices } from './CriteriaLayout'
+import { FilterTextSize, LayoutChoices } from './CriteriaLayout'
 import { SearchActions } from './SearchActions'
 import { removalSuggestions, suggestionLine, type RemovalSuggestion } from '../lib/removalSuggestions'
 import { buildBasketMix, concentrationWarnings, sanitizeLimits } from '../lib/basketMix'
@@ -316,6 +316,7 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
       <SearchActions lines={lines} kept={notApplied} deps={deps} edit={onEdit} />
     </Card>,
     <Card key="layout" title={t('layout_panel_title')}>
+      <FilterTextSize />
       <LayoutChoices />
     </Card>,
   ]

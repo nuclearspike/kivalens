@@ -111,7 +111,27 @@ function saveLayout({ choice, custom }: LayoutSettings): boolean {
   }
 }
 
+// A text preference must not commit a layout choice or collapse expanded filters.
+const TEXT_SIZE_KEY = 'kl_filter_text_size'
+const filterSizes = ['auto', 'standard', 'large', 'extra-large'] as const
+type FilterSize = typeof filterSizes[number]
+
+function filterSize(value: string | null): FilterSize {
+  return filterSizes.find(size => size === value) ?? 'auto'
+}
+
+function readFilterSize(): FilterSize {
+  try {
+    return filterSize(localStorage.getItem(TEXT_SIZE_KEY))
+  } catch (error) {
+    reportProblem('Read filter text size: ' + reasonOf(error))
+    return 'auto'
+  }
+}
+
 export interface LayoutController {
+  textSize: FilterSize
+  resize: (value: string) => boolean
   settings: LayoutSettings
   saved: Layout
   apply: (settings: LayoutSettings) => boolean
@@ -127,6 +147,7 @@ export const LayoutContext = createContext<LayoutController | null>(null)
 export function useSearchLayout(reveal?: () => void): LayoutController {
   const shared = useContext(LayoutContext)
   const [settings, setSettings] = useState(shared?.settings ?? readLayout)
+  const [textSize, setTextSize] = useState(shared?.textSize ?? readFilterSize)
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null)
   const saved = useMemo<Layout>(() => {
     if (settings.choice === 'custom') return settings.custom ?? {}
@@ -134,7 +155,18 @@ export function useSearchLayout(reveal?: () => void): LayoutController {
   }, [settings])
 
   return shared ?? {
-    settings, saved, editing: !!trigger,
+    settings, saved, editing: !!trigger, textSize,
+    resize(value) {
+      const next = filterSize(value)
+      setTextSize(next)
+      try {
+        localStorage.setItem(TEXT_SIZE_KEY, next)
+        return true
+      } catch (error) {
+        reportProblem('Save filter text size: ' + reasonOf(error))
+        return false
+      }
+    },
     open: setTrigger,
     close() {
       setTrigger(null)

@@ -6,7 +6,7 @@ import {
   type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
 } from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
-import { Button, Fields } from '../ui'
+import { Button, Fields, Form } from '../ui'
 import LayoutEditor, { type LayoutField } from './LayoutEditor'
 
 const Editor = createContext<{
@@ -27,6 +27,24 @@ function Sliders() {
   return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
     <path d="M1 4h3m4 0h7M1 12h7m4 0h3" /><circle cx="6" cy="4" r="2" /><circle cx="10" cy="12" r="2" />
   </svg>
+}
+
+export function FilterTextSize() {
+  const { t } = useI18n()
+  const { textSize, resize } = useSearchLayout()
+  const [temporary, setTemporary] = useState(false)
+  return <>
+    <label className="kl-filter-size">
+      <span>{t('filter_text_size')}</span>
+      <Form.Select size="sm" value={textSize} onChange={e => setTemporary(!resize(e.target.value))}>
+        <option value="auto">{t('filter_size_auto')}</option>
+        <option value="standard">{t('filter_size_standard')}</option>
+        <option value="large">{t('filter_size_large')}</option>
+        <option value="extra-large">{t('filter_size_extra_large')}</option>
+      </Form.Select>
+    </label>
+    {temporary && <p role="status">{t('filter_size_temporary')}</p>}
+  </>
 }
 
 export function LayoutChoices() {
@@ -259,7 +277,8 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
   const [focus, setFocus] = useState<string>()
   const [extra, setExtra] = useState<{ layout: Layout; keys: string[] }>()
   const callout = useUtilsStore(s => s.aiCallout)
-  const layout = useContext(LayoutContext)?.saved ?? allCriteria
+  const controller = useContext(LayoutContext)
+  const layout = controller?.saved ?? allCriteria
   const saved = tabLayout(layout, group, rows)
   const ordered = orderedFields(rows, saved.order)
   const hidden = ordered.filter(f => saved.hidden.includes(f.key) && !f.active && !f.required &&
@@ -273,7 +292,7 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
     ? target.closest('[data-aikl^="crit-"]')?.getAttribute('data-aikl')?.slice(5) : undefined
 
   return (
-    <Fields className="kl-criterion-rows"
+    <Fields className="kl-criterion-rows" data-filter-size={controller?.textSize}
       onFocusCapture={e => setFocus(focusedKey(e.target))}
       onBlurCapture={e => setFocus(focusedKey(e.relatedTarget))}>
       {renderRows(main, false)}

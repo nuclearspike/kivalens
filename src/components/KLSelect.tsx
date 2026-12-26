@@ -104,7 +104,7 @@ function DistMenuList(ml: AnyMenuList) {
         background: sortMode === mode ? 'var(--kl-green)' : 'transparent',
         color: sortMode === mode ? 'var(--kl-on-accent)' : 'var(--kl-green-text)',
         fontWeight: 600,
-        fontSize: 13,
+        fontSize: 'inherit',
         padding: '8px',
         minHeight: 44,
         minWidth: 44,

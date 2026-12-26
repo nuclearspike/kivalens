@@ -319,7 +319,7 @@ function SelectRow({
     <OverlayTrigger
       trigger={['hover', 'focus']}
       placement="top"
-      overlay={<Popover id={`pop-${label}`}><Popover.Body>{localizedHelp}</Popover.Body></Popover>}
+      overlay={<Popover id={`pop-${label}`}><Popover.Body className="kl-filter-help">{localizedHelp}</Popover.Body></Popover>}
     >
       <Form.Label style={{ borderBottom: 'var(--kl-text-muted) 1px dotted', cursor: 'help' }}>{localizedLabel}</Form.Label>
     </OverlayTrigger>
@@ -348,6 +348,7 @@ function SelectRow({
             placeholder=""
             isClearable={isMulti}
             menuPortalTarget={document.body}
+            classNames={{ menuPortal: () => 'kl-filter-menu' }}
             styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
             distribution={distribution}
             distributionNote={distributionNote}
@@ -431,13 +432,13 @@ export function RangeExactControl({
         &hellip;
       </Button>
 
-      <Modal show={showModal} onHide={() => setShowModal(false)} size="sm">
+      <Modal show={showModal} onHide={() => setShowModal(false)} size="sm" className="kl-filter-range">
         <Modal.Header closeButton>
-          <Modal.Title style={{ fontSize: 18 }}>{localizedLabel}</Modal.Title>
+          <Modal.Title style={{ fontSize: 'max(18px, 1em)' }}>{localizedLabel}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           {helpText ? (
-            <p className="text-muted" style={{ fontSize: 13 }}>{localizedHelp}</p>
+            <p className="text-muted">{localizedHelp}</p>
           ) : null}
           {[
             { which: 'min', unset: minUnset, setUnset: setMinUnset, draft: minDraft, setDraft: setMinDraft },
@@ -536,7 +537,7 @@ export function SliderRow({
     <OverlayTrigger
       trigger={['hover', 'focus']}
       placement="top"
-      overlay={<Popover id={`pop-${label}`}><Popover.Body>{localizedHelp}</Popover.Body></Popover>}
+      overlay={<Popover id={`pop-${label}`}><Popover.Body className="kl-filter-help">{localizedHelp}</Popover.Body></Popover>}
     >
       <Form.Label style={{ borderBottom: 'var(--kl-text-muted) 1px dotted', cursor: 'help' }}>{localizedLabel}</Form.Label>
     </OverlayTrigger>
@@ -623,7 +624,7 @@ function LimitResultRow({
           // A whole number of at least 1, as the filter reads it (limitToCount).
           onChange={(e) => onChange({ ...v, count: Math.max(1, parseInt(e.target.value) || 1) })}
         />
-        <span style={{ fontSize: 12 }}>{t('loans_per')}</span>
+        <span style={{ fontSize: 'var(--kl-filter-font, 12px)' }}>{t('loans_per')}</span>
         <div className="kl-field-grow kl-field-grow-short">
           <Select<SelectOption, false>
             options={[
@@ -641,6 +642,7 @@ function LimitResultRow({
             // hovering the bottom option scrolls the container and react-select
             // resets the highlight back to the first option.
             menuPortalTarget={document.body}
+            classNames={{ menuPortal: () => 'kl-filter-menu' }}
             styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
           />
         </div>
@@ -825,12 +827,12 @@ function BalancingRow({
       />
       {v.enabled ? (
         <>
-          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
             <Dropdown>
               <Dropdown.Toggle size="sm" variant="primary" id={`bal-hs-${name}`}>
                 {t(v.hideshow === 'show' ? 'show' : 'hide')}
               </Dropdown.Toggle>
-              <Dropdown.Menu>
+              <Dropdown.Menu className="kl-filter-menu">
                 <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'show' })}>{t('only_show')}</Dropdown.Item>
                 <Dropdown.Item onClick={() => onChange({ ...v, hideshow: 'hide' })}>{t('hide_all')}</Dropdown.Item>
               </Dropdown.Menu>
@@ -840,7 +842,7 @@ function BalancingRow({
               <Dropdown.Toggle size="sm" variant="primary" id={`bal-lg-${name}`}>
                 {v.ltgt === 'gt' ? '>' : '<'}
               </Dropdown.Toggle>
-              <Dropdown.Menu>
+              <Dropdown.Menu className="kl-filter-menu">
                 <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'lt' })}>&lt; {t('less_than')}</Dropdown.Item>
                 <Dropdown.Item onClick={() => onChange({ ...v, ltgt: 'gt' })}>&gt; {t('more_than')}</Dropdown.Item>
               </Dropdown.Menu>
@@ -857,7 +859,7 @@ function BalancingRow({
               <Dropdown.Toggle size="sm" variant="primary" id={`bal-aa-${name}`}>
                 {t(v.allactive === 'all' ? 'total' : 'active')}
               </Dropdown.Toggle>
-              <Dropdown.Menu>
+              <Dropdown.Menu className="kl-filter-menu">
                 <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'active' })}>{t('active_portfolio')}</Dropdown.Item>
                 <Dropdown.Item onClick={() => onChange({ ...v, allactive: 'all' })}>{t('total_portfolio')}</Dropdown.Item>
               </Dropdown.Menu>
@@ -867,7 +869,7 @@ function BalancingRow({
           <div className="mt-2">
             {loading ? <Alert variant="info" className="py-1">{t('loading_data_kiva_ellipsis')}</Alert> : null}
             {!loading && lenderId && refused ? (
-              <div className="text-muted" style={{ fontSize: 13 }}>
+              <div className="text-muted">
                 {tx('portfolio_not_returned', {
                   retry: (
                     <button type="button" className="kl-link-button" onClick={retryPortfolioReads}>
@@ -879,7 +881,7 @@ function BalancingRow({
             ) : null}
             {!loading && lenderId && !refused ? (
               <div>
-                <span style={{ fontSize: 13 }}>
+                <span>
                   {t('matching_count_loans_these_category', {
                     count: slices.length,
                     category: t(meta.label).toLocaleLowerCase(),
@@ -887,7 +889,7 @@ function BalancingRow({
                   })}
                 </span>
                 {slices.length > 0 ? (
-                  <ul style={{ overflowY: 'auto', maxHeight: 200, fontSize: 12, marginTop: 4 }}>
+                  <ul style={{ overflowY: 'auto', maxHeight: 200, fontSize: 'var(--kl-filter-font, 12px)', marginTop: 4 }}>
                     {slices.map((slice, i) => (
                       <li key={i}>
                         {percent(slice.percent, 3)}:{' '}
@@ -897,7 +899,7 @@ function BalancingRow({
                   </ul>
                 ) : null}
                 {lastUpdated ? (
-                  <p style={{ fontSize: 11, color: 'var(--kl-text-muted)' }}>
+                  <p style={{ fontSize: 'var(--kl-filter-font, 11px)', color: 'var(--kl-text-muted)' }}>
                     {t('last_updated_time', { time: date(Number(lastUpdated) * 1000, { dateStyle: 'medium', timeStyle: 'short' }) })}
                   </p>
                 ) : null}
@@ -1406,7 +1408,7 @@ export function PortfolioCriteriaPanel({
     return <>
       {!extra && <>
         {!lenderId && (
-          <Alert variant="warning" className="py-2" style={{ fontSize: 13 }}>
+          <Alert variant="warning" className="py-2">
             {tx('set_lender_id_required', {
               link: (
                 <a
@@ -1429,7 +1431,7 @@ export function PortfolioCriteriaPanel({
       {!!rest.length && <Card>
         <Card.Header>{t('portfolio_balancing')}</Card.Header>
         <Card.Body>
-          <p style={{ fontSize: 13 }}>{t('balance_lending_across_partners')}</p>
+          <p>{t('balance_lending_across_partners')}</p>
           <FieldRows>{rest.map(item => item.control)}</FieldRows>
         </Card.Body>
       </Card>}

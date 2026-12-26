@@ -52,7 +52,7 @@ export default function AanDropdown({
       >
         {t(selected)}
       </Dropdown.Toggle>
-      <Dropdown.Menu>
+      <Dropdown.Menu className="kl-filter-menu">
         {modes.map((mode) => {
           const count = counts?.[mode]
           const pct = count !== undefined && max > 0 ? Math.min((count / max) * 100, 100) : 0
