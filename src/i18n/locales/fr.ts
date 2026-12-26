@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Sélectionnez les critères de recherche par thème ou par colonne. Vous pouvez combiner plusieurs thèmes.',
   'news_criteria_keys': 'Pour déplacer un critère avec les touches fléchées, cliquez d’abord sur sa poignée ou utilisez la touche Tab pour l’atteindre.',
   'news_filter_count': 'Survolez le bouton de suppression d’un filtre pour voir comment le nombre de résultats changerait.',
+  'news_basic_drawer': 'Lors de votre première visite, les onglets Détails et Partenaire affichent la vue Simple. Chaque onglet mémorise votre choix.',
   'news_drawer_layouts': 'Dans les onglets Détails et Partenaire, choisissez « Personnalisé » pour masquer ou réorganiser les sections et les champs.',
   'news_hide_ask': 'Sélectionnez « Masquer » à côté de « Demander à KivaLens ». Pour réafficher le bouton, allez dans Options → Assistant IA.',
   'news_named_cards': 'Enregistrez plusieurs mises en page personnalisées pour les fiches de prêt et passez de l’une à l’autre.',

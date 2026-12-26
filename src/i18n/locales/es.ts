@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecciona criterios de búsqueda por tema o por columna. Puedes combinar varios temas.',
   'news_criteria_keys': 'Para mover un criterio con las flechas del teclado, primero haz clic en su tirador o pulsa Tab hasta llegar a él.',
   'news_filter_count': 'Pasa el cursor por el botón que quita un filtro para ver cómo cambiaría el número de resultados.',
+  'news_basic_drawer': 'En tu primera visita, Detalles y Socio se abren en la vista Básica. Cada pestaña recuerda la vista que elijas.',
   'news_drawer_layouts': 'En las pestañas Detalles y Socio, elige Personalizada para ocultar o reordenar secciones y campos.',
   'news_hide_ask': 'Usa Ocultar para ocultar el botón Preguntar a KivaLens. Puedes volver a mostrarlo en Opciones → Asistente de IA.',
   'news_named_cards': 'Guarda varios diseños personalizados para las tarjetas de préstamo y cambia de uno a otro.',

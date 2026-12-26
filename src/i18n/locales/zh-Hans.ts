@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',
+  'news_basic_drawer': '首次访问时，“详情”和“合作伙伴”标签页默认使用“简洁”视图。每个标签页都会记住您选择的视图。',
   'news_drawer_layouts': '在“详情”和“合作伙伴”标签页中选择“自定义”，即可隐藏各个区块和字段或调整其顺序。',
   'news_hide_ask': '选择“询问 KivaLens”旁的“隐藏”即可隐藏按钮。您可以在“选项 → AI 助手”中重新显示该按钮。',
   'news_named_cards': '您可以保存多种自定义贷款卡片布局，并在它们之间切换。',
