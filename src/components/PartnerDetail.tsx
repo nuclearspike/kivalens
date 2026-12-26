@@ -182,7 +182,8 @@ export default function PartnerDetail({ partner, showStatus = true }: PartnerDet
 
         <div className="col-lg-6">
           <KivaImage
-            image_id={(partner as unknown as { image?: { id: number } }).image?.id}
+            key={partner.image?.id}
+            image_id={partner.image?.id}
             image_width={800}
             width={800}
             type="width"

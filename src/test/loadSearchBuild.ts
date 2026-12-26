@@ -1,13 +1,19 @@
 // The release gate runs this against its own dist. All browser requests stay local.
 import type { Page } from 'playwright-core'
 import { compressLoan, processListed } from '../../server/klCore.mjs'
-import { recorded } from './upstream'
+import { recorded, type Recorded } from './upstream'
+import type { Partner } from '../types'
 
-export async function loadApp(page: Page, { loanDetails = false, keywordsReady }: {
+export async function loadApp(page: Page, { loanDetails = false, keywordsReady, partners = [], extraLoans = [] }: {
   loanDetails?: boolean
   keywordsReady?: Promise<void>
+  partners?: Partner[]
+  extraLoans?: Recorded['loans']
 } = {}) {
-  const batch = processListed(recorded('kiva-search-page.json').loans!, recorded('kiva-loan-details.json').loans!)
+  const batch = processListed(
+    [...recorded('kiva-search-page.json').loans!, ...extraLoans],
+    [...recorded('kiva-loan-details.json').loans!, ...extraLoans],
+  )
   const loans = batch.kept.map(({ loan }) => compressLoan(loan))
   const keywords = batch.kept.map(entry => entry.keywords)
   page.setDefaultTimeout(4000)
@@ -33,7 +39,8 @@ export async function loadApp(page: Page, { loanDetails = false, keywordsReady }
       }))
       return route.fulfill({ json: { data: { loans: details } } })
     }
-    if (pathname === '/api/partners' || pathname === '/api/since/1') return route.fulfill({ json: [] })
+    if (pathname === '/api/partners') return route.fulfill({ json: partners })
+    if (pathname === '/api/since/1') return route.fulfill({ json: [] })
     if (pathname === '/api/options') return route.fulfill({ json: {} })
     return route.fulfill({ status: 404 })
   })

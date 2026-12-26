@@ -93,6 +93,7 @@ export interface Repayment {
 export interface Partner {
   id: number
   name: string
+  image?: { id: number }
   status: string
   countries: Array<{ iso_code: string; name: string; region: string }>
   rating?: number | string

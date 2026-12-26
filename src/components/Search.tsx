@@ -44,6 +44,7 @@ function LoanDrawer({ loanId, phone, children }: { loanId: number | null; phone:
   const home = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement | null>(null)
+  const previousPartner = useRef<number | null>(null)
   const [shown, setShown] = useState(loanId)
   if (loanId && loanId !== shown) setShown(loanId)
 
@@ -61,10 +62,15 @@ function LoanDrawer({ loanId, phone, children }: { loanId: number | null; phone:
     if (!el) return
     if (loanId) {
       opener.current = document.activeElement?.closest<HTMLElement>('.loan_list_item') ?? null
-      el.scrollTop = 0
+      // The Partner tab can show the same content across several borrowers.
+      // Other tabs and a new partner still start at the top.
+      const partner = useLoanStore.getState().getLoan(loanId)?.partner_id ?? null
+      if (!partner || partner !== previousPartner.current || !el.querySelector('.PartnerDetail')) el.scrollTop = 0
+      previousPartner.current = partner
       el.focus({ preventScroll: true })
       return
     }
+    previousPartner.current = null
 
     // The list may have changed or scrolled off screen above the cards on a phone.
     const link = opener.current

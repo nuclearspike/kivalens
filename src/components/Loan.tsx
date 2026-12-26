@@ -164,7 +164,6 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
 
   // Fetch full loan details (including repayment schedule) if not yet loaded.
   // KL server loans arrive without terms.scheduled_payments, so kl_repayments is empty.
-  const [detailVersion, setDetailVersion] = useState(0)
   const [detailAttempt, setDetailAttempt] = useState(0)
   const [detailResult, setDetailResult] = useState<{ id: number; attempt: number; error: boolean } | null>(null)
   const detailLoading = detailResult?.id !== loanId || detailResult?.attempt !== detailAttempt
@@ -177,7 +176,6 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
       kl.fetchDescrAndRepayments(loan)
         .then(() => {
           if (!current) return
-          setDetailVersion((v) => v + 1)
           setDetailResult({ id: loanId, attempt: detailAttempt, error: false })
         })
         .catch(() => { if (current) setDetailResult({ id: loanId, attempt: detailAttempt, error: true }) })
@@ -413,11 +411,13 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
         </li>
       </ul>
 
-      <div className="ample-padding-top" key={detailVersion}>
+      {/* Refresh loan facts in place. Only a different photo should restart its fade. */}
+      <div className="ample-padding-top">
         {/* Image tab */}
         {shownTab === IMAGE_TAB && (
           <div className="fullsizeImage">
             <KivaImage
+              key={loan.image.id}
               loan={loan}
               useThumbAsBackground
               type="width"
