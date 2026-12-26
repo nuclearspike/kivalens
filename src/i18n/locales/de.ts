@@ -1055,7 +1055,7 @@ const catalog: Record<string, string> = {
   'paste_saved_search_json_below': 'Fügen Sie unten das JSON einer gespeicherten Suche ein. Nutzen Sie „JSON kopieren“, um sie zu teilen.',
   'patchwork': 'Patchwork',
   'paused': 'Angehalten',
-  'pays_back_fast_ex_short': 'Schnelle Rückzahlung (z. B. kurze Laufzeit, vorab ausgezahlt, länger eingestellt)',
+  'pays_back_fast_ex_short': 'Schnelle Rückzahlung',
   'percent_female': 'Prozent weiblich',
   'percent_funded': '% finanziert',
   'percent_my': '% meines',

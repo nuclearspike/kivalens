@@ -189,6 +189,12 @@ describe('localization catalog coverage', () => {
     expect(violations, violations.join('\n')).toEqual([])
   })
 
+  it('keeps examples out of the Pays Back Fast preset name in every language', () => {
+    for (const [locale, catalog] of Object.entries(catalogs)) {
+      expect(catalog.pays_back_fast_ex_short, locale).not.toMatch(/[(（]/)
+    }
+  })
+
   it('covers AI startup copy and canonical default saved-search display names', () => {
     // Checked by KEY, not by English text — keys are the stable identifier now;
     // see src/i18n/locales/en.ts for the current English text, or the commit

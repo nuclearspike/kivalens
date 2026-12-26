@@ -1055,7 +1055,7 @@ const catalog: Record<string, string> = {
   'paste_saved_search_json_below': 'Pega abajo el JSON de una búsqueda guardada. Obténlo con «Copiar JSON» para compartirlo.',
   'patchwork': 'retazos',
   'paused': 'En pausa',
-  'pays_back_fast_ex_short': 'Reembolso rápido (p. ej., plazo corto, predesembolsado, publicado hace tiempo)',
+  'pays_back_fast_ex_short': 'Reembolso rápido',
   'percent_female': 'Porcentaje femenino',
   'percent_funded': '% financiado',
   'percent_my': '% de mi',

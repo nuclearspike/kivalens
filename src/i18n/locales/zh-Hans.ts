@@ -1055,7 +1055,7 @@ const catalog: Record<string, string> = {
   'paste_saved_search_json_below': '在下方粘贴已保存搜索的 JSON。可从任何已保存搜索的“复制 JSON”获取，以与队友分享。',
   'patchwork': '拼布',
   'paused': '已暂停',
-  'pays_back_fast_ex_short': '快速还款（例如：短期、已预先放款、发布已有一段时间）',
+  'pays_back_fast_ex_short': '快速还款',
   'percent_female': '女性百分比',
   'percent_funded': '% 已资助',
   'percent_my': '占我的 %',

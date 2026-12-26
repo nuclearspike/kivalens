@@ -1058,7 +1058,7 @@ const catalog: Record<string, string> = {
   'paste_saved_search_json_below': 'Paste a saved search JSON below. Get this from “Copy JSON” on any saved search to share with teammates.',
   'patchwork': 'Patchwork',
   'paused': 'Paused',
-  'pays_back_fast_ex_short': 'Pays Back Fast (ex: Short term, pre-disbursed, posted awhile ago)',
+  'pays_back_fast_ex_short': 'Pays Back Fast',
   'percent_female': 'Percent Female',
   'percent_funded': '% Funded',
   'percent_my': '% of my',

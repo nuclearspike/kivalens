@@ -1055,7 +1055,7 @@ const catalog: Record<string, string> = {
   'paste_saved_search_json_below': 'Plak hieronder de JSON van een opgeslagen zoekopdracht. Gebruik ‘JSON kopiëren’ om die te delen.',
   'patchwork': 'Lappendeken',
   'paused': 'Gepauzeerd',
-  'pays_back_fast_ex_short': 'Snel terugbetaald (bijv. korte looptijd, vooraf uitbetaald, al langer geplaatst)',
+  'pays_back_fast_ex_short': 'Snel terugbetaald',
   'percent_female': 'Percentage vrouw',
   'percent_funded': '% gefinancierd',
   'percent_my': '% van mijn',
