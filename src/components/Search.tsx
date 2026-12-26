@@ -11,9 +11,8 @@ import { resultCapsText } from '../lib/describeCriteria'
 import { Criteria } from './Criteria'
 import { LayoutContext, RequestedCriterion, useSearchLayout } from '../lib/criteriaLayout'
 import { LoanComparison } from './LoanComparison'
-import LoanListItem from './LoanListItem'
+import LoanResults from './LoanResults'
 import Loan from './Loan'
-import InfiniteList from './InfiniteList'
 import LoadingLoansPanel from './LoadingLoansPanel'
 import FilteringProgress from './FilteringProgress'
 import ResultsHeader from './ResultsHeader'
@@ -307,13 +306,7 @@ export function Search() {
             <LoadingLoansPanel />
             {/* No fixed height: the list flex-fills the column, which is capped to
                 the viewport like its neighbours (see .results-col). */}
-            <InfiniteList
-              key={subset?.group ?? "all"}
-              className="loan_list_container"
-              items={filteredLoans}
-              itemHeight={82}
-              renderItem={(loan) => <LoanListItem key={loan.id} loan={loan} compare={compare} />}
-            />
+            <LoanResults key={subset?.group ?? 'all'} loans={filteredLoans} compare={compare} />
           </>}
         </Col>
 

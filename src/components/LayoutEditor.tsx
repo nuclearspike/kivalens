@@ -37,7 +37,7 @@ function overList(list: HTMLOListElement, x: number, y: number) {
 }
 
 export default function LayoutEditor({ group, title, hint, fields, layout, onChange }: {
-  group: CriteriaGroup
+  group: CriteriaGroup | 'results'
   title: string
   hint: string
   fields: LayoutField[]
@@ -103,7 +103,7 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
         setDrop(old => old?.to === -1 ? old : { from, to: -1 })
         return
       }
-      const scroller = [source, source.closest('.kl-layout-columns'), source.closest('.kl-layout-workspace')]
+      const scroller = [source, source.closest('.kl-layout-columns'), source.closest('.kl-layout-workspace, .kl-design-body')]
         .find(el => el && el.scrollHeight > el.clientHeight)
       if (scroller) {
         const box = scroller.getBoundingClientRect()
@@ -134,7 +134,7 @@ export default function LayoutEditor({ group, title, hint, fields, layout, onCha
     <div className="kl-layout-heading">
       <div>
         <h3 id={titleId}>{title}</h3>
-        <span id={countId}>{t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
+        <span id={countId}>{group !== 'results' && t('layout_always')} <strong>{number(checked)} / {number(fields.length)}</strong></span>
       </div>
       <label>
         <input type="checkbox" aria-describedby={`${titleId} ${countId}`} checked={allChecked}
