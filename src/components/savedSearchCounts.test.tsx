@@ -17,16 +17,19 @@ import { getKivaLoans } from '../api/kiva'
  */
 
 const kl = getKivaLoans()
+const initialLoans = useLoanStore.getState()
 const saved = { isReady: kl.isReady, filter: kl.filter, balancerPending: kl.balancerPending }
 let pending = true
 beforeEach(() => {
   pending = true
+  useLoanStore.setState({ downloading: false })
   kl.isReady = () => true
   kl.filter = (() => [1, 2, 3]) as never
   kl.balancerPending = () => pending
 })
 afterEach(() => {
   cleanup()
+  useLoanStore.setState(initialLoans, true)
   Object.assign(kl, saved)
 })
 

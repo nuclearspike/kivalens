@@ -98,6 +98,23 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
 const readyMadeCounts = () => Array.from(document.querySelectorAll('.kl-search-idle .kl-home-row-count'), el => el.textContent)
 const finishRecount = () => act(() => { vi.advanceTimersByTime(60) })
 
+it('waits for the catalog even if the engine has loans before the description request starts', () => {
+  vi.useFakeTimers()
+  useCriteriaStore.setState({ savedSearches: {
+    expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
+    popular: { ...freshCriteria(), loan: { use: 'Seeds' } },
+  } })
+  // The engine is ready while the catalog still awaits changes since the batch.
+  useLoanStore.setState({ downloading: true, loans: [] })
+  vi.mocked(kl.filter).mockImplementation(c => c.loan?.use ? [] : loans.slice(0, 2))
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['… loans', '… loans'])
+  act(() => useLoanStore.setState({ loans, downloading: false, pendingFilterDependencies: ['loan-descriptions'] }))
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['2 loans', '… loans'])
+})
+
 it('keeps the last ready-made counts through repeated updates and replaces each one when ready', () => {
   vi.useFakeTimers()
   useCriteriaStore.setState({ savedSearches: {

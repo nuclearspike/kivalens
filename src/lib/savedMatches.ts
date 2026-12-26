@@ -135,7 +135,9 @@ export function useSavedMatches() {
   }, [done, lender, saved, showAll])
 
   useEffect(() => {
-    if (done?.job === job) return
+    // The engine can have loans before the catalog and its pending filters
+    // reach the store. A zero in that interval would hide the search.
+    if (job.loading || done?.job === job) return
     const timer = setTimeout(() => {
       if (!getKivaLoans()?.isReady()) return
       const counts = countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll)
