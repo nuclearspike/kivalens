@@ -83,6 +83,17 @@ const GRAPHIC_PAIRS: [string, string][] = [
   ['green-text', 'bg'], ['green-text', 'green-light'], ['green-text', 'green-border'],
 ]
 
+it('keeps active filters closer to the light page background than a warning tint', () => {
+  const light = tokensOf('kl-light-tokens')
+  const [r, g, b] = parse(light.bg)
+  const distance = (token: string) => {
+    const [red, green, blue] = parse(light[token])
+    return Math.hypot(r - red, g - green, b - blue)
+  }
+  expect(distance('criterion-active')).toBeGreaterThan(0)
+  expect(distance('criterion-active')).toBeLessThan(distance('pill-warn-bg'))
+})
+
 describe.each([
   ['light', 'kl-light-tokens'],
   ['dark', 'kl-dark-tokens'],
