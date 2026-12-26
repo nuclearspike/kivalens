@@ -1,10 +1,21 @@
 import { expect, it } from 'vitest'
 import { chromium, type Page } from 'playwright-core'
 import { loadApp } from './loadSearchBuild'
+import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
+
+async function checkDesignerActions(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  const rows = await page.locator('.kl-card-designer footer button').evaluateAll(measureControlSpacing)
+  expect(rows).toHaveLength(3)
+  expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+}
 
 async function checkToolbar(page: Page) {
   await page.evaluate(() => document.fonts.ready)
-  const metrics = await page.locator('.kl-result-modes button').evaluateAll(buttons => buttons.map(button => {
+  const buttons = page.locator('.kl-result-modes button')
+  const rows = await buttons.evaluateAll(measureControlSpacing)
+  expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+  const metrics = await buttons.evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect()
     const css = getComputedStyle(button)
     const row = button.parentElement!
@@ -37,6 +48,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('switches result cards, edits a temp
     const button = (name: string) => modes.getByRole('button', { name, exact: true })
     const loans = page.locator('.loan_list_item')
     await loans.first().waitFor()
+    // The initial criteria reach the address after the cards. Compare settled links.
+    await page.waitForURL(url => url.search.length > 0)
     const url = page.url()
     const links = () => loans.evaluateAll(items => items.map(el => el.getAttribute('href')))
     const initial = await links()
@@ -64,6 +77,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('switches result cards, edits a temp
     const dialog = page.locator('.kl-card-designer')
     await button('Custom').click()
     await dialog.waitFor()
+    await checkDesignerActions(page)
     const handle = (key: string) => dialog.locator('[data-field="' + key + '"] .kl-layout-grip')
     const preview = dialog.locator('.kl-card-preview').first()
     const order = () => preview.locator('[data-detail]').evaluateAll(els => els.map(el => el.getAttribute('data-detail')))
@@ -194,6 +208,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('edits a card by touch and keeps Com
     await modes.last().tap()
     await modes.last().tap()
     await dialog.waitFor()
+    await checkDesignerActions(page)
     const fit = await dialog.evaluate(el => {
       const buttons = [...el.querySelectorAll('footer button')].map(b => b.getBoundingClientRect())
       const selects = [...el.querySelectorAll('select')].map(b => b.getBoundingClientRect())

@@ -35,7 +35,8 @@
   }
 
   @container (width < 24em) {
-    button { flex-direction: column; gap: 4px; }
+    // A translated label can wrap beside a one-line label. Keep the shared row compact.
+    button { flex-direction: column; gap: 4px; line-height: 1.1; }
   }
   @container (width < 18em) {
     button span { display: none; }
@@ -302,7 +303,7 @@ body:has(.kl-card-designer[open]) { overflow: hidden; }
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 6px;
       padding: 8px 10px max(8px, env(safe-area-inset-bottom));
-      button { padding: 6px; hyphens: auto; }
+      button { padding: 6px; line-height: 1.1; hyphens: auto; }
       .kl-link-button { justify-self: stretch; }
     }
   }
