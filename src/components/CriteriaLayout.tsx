@@ -288,11 +288,13 @@ function SearchRows({ group, rows, renderRows = items => items.map(item => item.
   const additional = extra?.layout === layout ? ordered.filter(f => extra.keys.includes(f.key)) : []
   const expanded = additional.length > 0
   const main = ordered.filter(f => !(expanded ? additional : hidden).includes(f))
+  // Count what the lender sees, including active filters and expanded rows.
+  const shortList = main.length + additional.length <= 12
   const focusedKey = (target: EventTarget | null) => target instanceof Element
     ? target.closest('[data-aikl^="crit-"]')?.getAttribute('data-aikl')?.slice(5) : undefined
 
   return (
-    <Fields className="kl-criterion-rows" data-filter-size={controller?.textSize}
+    <Fields className="kl-criterion-rows" data-filter-size={controller?.textSize} data-short-list={shortList || undefined}
       onFocusCapture={e => setFocus(focusedKey(e.target))}
       onBlurCapture={e => setFocus(focusedKey(e.relatedTarget))}>
       {renderRows(main, false)}

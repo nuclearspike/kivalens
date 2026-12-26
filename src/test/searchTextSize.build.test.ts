@@ -36,14 +36,37 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
       expect(metrics.gap).toBeGreaterThanOrEqual(6)
       expect(metrics.spare).toBeGreaterThanOrEqual(-1)
       expect(metrics.overflow).toBeLessThanOrEqual(1)
+      const field = await country.evaluate(el => {
+        const label = el.querySelector('.kl-field-label')!.getBoundingClientRect()
+        const input = el.querySelector('.kl-field-control')!.getBoundingClientRect()
+        const value = el.querySelector('.Select__value-container')!
+        return { gap: Math.max(input.top - label.bottom, input.left - label.right),
+          inset: parseFloat(getComputedStyle(value).paddingLeft) }
+      })
+      expect(field.gap).toBeGreaterThanOrEqual(3)
+      expect(field.inset).toBeGreaterThanOrEqual(4)
     }
 
     expect(await size.inputValue()).toBe('auto')
     const original = await unaffected()
+    expect(await font(label)).toBe(16)
     await checkFit()
+    await country.getByRole('combobox').click()
+    expect(await font('.Select__option')).toBe(16)
+    await page.keyboard.press('Escape')
+    const more = page.locator('.kl-layout-more')
+    await more.click()
+    expect(await font(label)).toBe(13)
+    await more.click()
+    expect(await font(label)).toBe(16)
+    expect(await size.inputValue()).toBe('auto')
+    expect(await unaffected()).toEqual(original)
     const browserSettings = await page.context().newCDPSession(page)
     await browserSettings.send('Page.setFontSizes', { fontSizes: { standard: 24 } })
     expect(await font(label)).toBe(19.5)
+    await more.click()
+    expect(await font(label)).toBe(19.5)
+    await more.click()
     // Desktop Chrome can report 1 even when OS scaling is emulated. Supply the
     // system factor separately and check that the two preferences do not multiply.
     const scale = await page.addStyleTag({ content: 'body { --kl-filter-scale: 2 !important }' })
@@ -77,10 +100,51 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
     await page.setViewportSize({ width: 320, height: 760 })
     await page.addStyleTag({ content: '.kl-filter-size, .kl-filter-size select { font-size: 20px }' })
     await checkFit()
+    await page.locator('.kl-filter-size select').selectOption('auto')
+    expect(await font(label)).toBe(16)
+    await checkFit()
     await page.locator('.kl-layout-options input[value="all"]').check()
     await checkFit()
-    await page.locator('.kl-filter-size select').selectOption('auto')
     expect(await font(label)).toBe(13)
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('sizes Auto by the visible criteria in the current tab, including custom layouts', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+    await loadApp(page)
+    const rows = page.locator('.kl-criterion-rows')
+    const font = () => rows.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+    const layout = (choice: string) => page.locator('.kl-layout-options input[value="' + choice + '"]').check()
+    for (const preset of ['repayment', 'purpose']) {
+      await layout(preset)
+      expect(await font()).toBe(16)
+    }
+    await layout('all')
+    expect(await font()).toBe(13)
+    const keys = await rows.locator('[data-aikl^="crit-"]').evaluateAll(fields =>
+      fields.map(el => el.getAttribute('data-aikl')!.slice(5)))
+    await page.getByRole('tab', { name: 'Your Portfolio' }).click()
+    expect(await font()).toBe(16)
+    await page.getByRole('tab', { name: 'Partner', exact: true }).click()
+    expect(await font()).toBe(13)
+
+    for (const count of [12, 13]) {
+      await page.evaluate(hidden => {
+        localStorage.setItem('kl_criteria_layout_v1', JSON.stringify({ choice: 'custom', loan: { hidden, order: [] } }))
+      }, keys.slice(count))
+      await page.reload()
+      await page.locator('.kl-layout-options input[value="custom"]:checked').waitFor()
+      expect(await rows.locator('[data-aikl^="crit-"]').count()).toBe(count)
+      expect(await font()).toBe(count === 12 ? 16 : 13)
+    }
+    await page.locator('.kl-filter-size select').selectOption('large')
+    expect(await font()).toBe(16)
+    await layout('simple')
+    expect(await font()).toBe(16)
   } finally {
     await browser.close()
   }

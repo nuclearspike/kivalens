@@ -32,10 +32,11 @@
 
 // Filter menus and exact-value dialogs render under body, outside the fields.
 // Share only the variable. Other Search text keeps its own size.
+body:has([data-filter-size="auto"][data-short-list]) { --kl-filter-min: 16px; }
 body:has([data-filter-size="auto"]) {
-  // 13px at the usual 16px browser default. Use the larger preference once.
+  // Honor larger browser and system preferences on either list without multiplying the two scales.
   --kl-filter-scale: env(preferred-text-scale, 1);
-  --kl-filter-font: max(13px, 0.8125rem, 13px * var(--kl-filter-scale));
+  --kl-filter-font: max(var(--kl-filter-min, 13px), 0.8125rem, 13px * var(--kl-filter-scale));
 }
 body:has([data-filter-size="large"]) { --kl-filter-font: 16px; }
 body:has([data-filter-size="extra-large"]) { --kl-filter-font: 20px; }
