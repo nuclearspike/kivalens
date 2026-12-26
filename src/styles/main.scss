@@ -561,10 +561,8 @@ body {
   font-size: $kl-font-size-base;
 }
 
-// Loan detail tabs: the Partner tab carries the partner's name. The strip stays on
-// one line and only that tab gives way, its name ending in an ellipsis (the full
-// name is the tab's tooltip). Doubled class so it outranks the small-screen rule
-// below that stops tab items shrinking.
+// Loan detail tabs: only the partner's name can shrink to an ellipsis.
+.Loan { container-type: inline-size; }
 .nav-tabs.kl-loan-tabs {
   flex-wrap: nowrap;
 
@@ -578,11 +576,10 @@ body {
 
     .nav-link {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       gap: 0.4em;
-      // A button sizes to its content even as a flex box, so it is held to the
-      // tab's width (less the 2px gap every tab keeps on its right).
-      max-width: calc(100% - 2px);
+      // Keep the name inside the tab when the strip has little room.
+      max-width: 100%;
 
       > span:first-child {
         flex: none;
@@ -610,9 +607,20 @@ body {
   }
 }
 
+// Reserve a separate line above the tabs for the status on narrow loan panels.
+// A long status or partner name must never push a tab label out of its button.
+@container (max-width: 25rem) {
+  .nav-tabs.kl-loan-tabs {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    overflow: visible;
+    .nav-link { padding-inline: 6px; }
+    .kl-loan-checking { grid-area: 1 / 1 / 2 / -1; }
+  }
+}
+
 #about-tabs.about-tabs {
-  // About has three destinations. Keep them all in view even where the
-  // longer criteria tab lists use horizontal scrolling.
+  // About has three destinations. Keep them all in view.
   flex-wrap: wrap;
   overflow: visible;
   margin-bottom: 0 !important;
@@ -1263,19 +1271,6 @@ ul.spacedList li {
 
   h1 {
     font-size: 24px;
-  }
-
-  // Criteria tabs scroll horizontally
-  .nav-tabs {
-    white-space: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    flex-wrap: nowrap;
-    display: flex;
-
-    .nav-item {
-      flex-shrink: 0;
-    }
   }
 }
 

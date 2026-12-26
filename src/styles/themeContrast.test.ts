@@ -63,6 +63,8 @@ const PAIRS: [string, string, string?][] = [
   ['text', 'row-selected'], ['text', 'row-funded'], ['text', 'row-portfolio'],
   ['text', 'status-inactive'], ['text', 'status-paused'], ['text', 'status-closed'],
   ['text', 'green-light'], ['text-muted', 'green-light'], ['green-text', 'green-light'],
+  // Tab labels on idle and hover fills.
+  ['green-text-hover', 'green-light'], ['green-text-hover', 'green-border'],
   // fills that carry their own "on" colour
   ['on-accent', 'green'], ['on-accent', 'green-hover'], ['on-accent', 'green-dark'], ['on-accent', 'primary'],
   ['on-accent', 'success'], ['on-accent', 'info'], ['on-accent', 'danger'],
@@ -76,7 +78,10 @@ const PAIRS: [string, string, string?][] = [
 ]
 
 // Graphics that must be told apart by tone alone (WCAG 1.4.11, 3:1): [a, b].
-const GRAPHIC_PAIRS: [string, string][] = [['chart-bar', 'chart-area']]
+const GRAPHIC_PAIRS: [string, string][] = [
+  ['chart-bar', 'chart-area'],
+  ['green-text', 'bg'], ['green-text', 'green-light'], ['green-text', 'green-border'],
+]
 
 describe.each([
   ['light', 'kl-light-tokens'],

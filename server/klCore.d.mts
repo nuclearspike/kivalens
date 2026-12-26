@@ -61,5 +61,8 @@ export function processListed(
   details: Array<Record<string, unknown>>,
 ): { kept: Array<{ loan: Record<string, unknown>; keywords: unknown }>; processed: number }
 
+/** A listed loan in the compact form served to the browser. */
+export function compressLoan(loan: Record<string, unknown>): Record<string, unknown>
+
 /** The published batch as the snapshot store keeps it, or null before anything is published. */
 export function snapshotOf(state: KLState): unknown | null

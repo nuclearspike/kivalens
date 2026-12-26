@@ -212,10 +212,11 @@ export function CriteriaLayout({ tab, panels, children }: { tab: string; panels:
   const layout = useSearchLayout()
   return <LayoutContext.Provider value={layout}>
     <div className="kl-layout-shell">
-      {tab !== 'rss' && <button type="button" className="kl-customize kl-link-button"
+      {/* Keep the tab strip in place when RSS has no fields to customize. */}
+      <button type="button" className="kl-customize kl-link-button" style={{ visibility: tab === 'rss' ? 'hidden' : undefined }}
         aria-haspopup="dialog" onClick={e => layout.open(e.currentTarget)}>
         <Sliders />{t('layout_customize')}
-      </button>}
+      </button>
       {children}
     </div>
     {layout.editing && <LayoutDialog panels={panels} layout={layout} />}

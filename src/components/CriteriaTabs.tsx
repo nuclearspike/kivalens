@@ -2024,7 +2024,6 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
             setActiveTab(k ?? 'borrower')
             setHelperTarget(null)
           }}
-          className="mb-2"
         >
           {panels.map(panel => (
             <Tab key={panel.key} eventKey={panel.key} title={panel.title}>

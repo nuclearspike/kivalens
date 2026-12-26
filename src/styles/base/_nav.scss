@@ -33,33 +33,47 @@
   }
 }
 
-// --- tabs (Flatly) ---
+// Draw the baseline behind the tabs so the selected one opens into its panel.
 .nav-tabs {
-  border-bottom: 1px solid $flatly-line;
+  align-items: stretch;
+  gap: 6px;
+  box-shadow: inset 0 -2px var(--kl-green-text);
 
-  .nav-item {
-    margin-bottom: -1px;
-  }
+  .nav-item { display: flex; }
 
   .nav-link {
-    margin-right: 2px;
+    min-height: 44px;
+    min-width: 44px;
+    font-weight: 600;
     line-height: $line-height-base;
-    border: 1px solid transparent;
-    border-radius: $radius-base $radius-base 0 0;
-    color: var(--kl-green-text);
+    border: 1px solid var(--kl-green-text);
+    border-bottom-width: 2px;
+    border-radius: 7px 7px 0 0;
+    color: var(--kl-green-text-hover);
+    background-color: var(--kl-green-light);
 
-    &:hover,
-    &:focus {
-      background-color: var(--kl-fill);
-      border-color: transparent;
+    &:hover:not(.active) {
+      background-color: var(--kl-green-border);
+      text-decoration: underline;
+      text-underline-offset: .16em;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--kl-text-strong);
+      outline-offset: -3px;
     }
 
     &.active {
       color: var(--kl-text-strong);
       background-color: var(--kl-bg);
-      border: 1px solid $flatly-line;
-      border-bottom-color: transparent;
+      border-bottom-color: var(--kl-bg);
+      box-shadow: inset 0 4px var(--kl-green-text);
       cursor: default;
+
+      @media (forced-colors: active) {
+        border-top: 4px solid Highlight;
+        border-bottom-color: Canvas;
+      }
     }
   }
 }
