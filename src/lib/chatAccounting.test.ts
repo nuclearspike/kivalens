@@ -162,6 +162,25 @@ const inputEstimate = (i: number) => {
   return estimateInputTokens(request, lenderPromptShare(createState(), request.instructions, JSON.parse(body).locale ?? 'en'))
 }
 
+it('offers the Options tools and opens RSS for help in a single turn', async () => {
+  const rss = { ...toolCall, name: 'switch_criteria_tab', arguments: '{"tab":"rss"}' }
+  const reply = 'Paste the link into your RSS reader.'
+  script = [
+    { events: [created, completed([rss])] },
+    { events: [created, delta(reply), completed([message(reply)])] },
+  ]
+  const { events } = await turn(undefined, undefined, JSON.stringify({
+    messages: [{ role: 'user', content: 'What is RSS?' }], options: { showRssTab: false },
+  }))
+  const request = JSON.parse(sent[0])
+  expect(request.tools.map((tool: { name: string }) => tool.name)).toEqual(expect.arrayContaining(['get_options', 'set_options']))
+  expect(request.instructions).toMatch(/RSS WALKTHROUGH.*switch_criteria_tab.*Copy URL/)
+  expect(events.filter(e => e.type === 'set_options' || e.type === 'switch_tab')).toEqual([
+    { type: 'set_options', options: { showRssTab: true } },
+    { type: 'switch_tab', tab: 'rss' },
+  ])
+})
+
 describe('Kiva policy questions in Ask KivaLens', () => {
   const questions = [
     "If I lend to someone who didn't reach their goal will I get the money back?",

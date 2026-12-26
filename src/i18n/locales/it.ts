@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Totale del carrello',
   'basket_current': 'Già nel carrello ({amount})',
   'basket_limit_reached': 'Limite del carrello raggiunto',
+  'assistant_rss_copy': 'Copia questo link nel tuo lettore RSS.',
+  'assistant_options_failed': 'Non ho potuto salvare tutte le modifiche. Controlla le impostazioni in Opzioni.',
   'basket_plan_stale': 'I prestiti o il carrello sono cambiati. Non ho aggiunto questi prestiti. Verifica i risultati e riprova.',
 
   'conflict_zones': 'Zone di conflitto',

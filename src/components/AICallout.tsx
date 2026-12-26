@@ -24,7 +24,8 @@ export default function AICallout() {
     }
     const compute = () => {
       const r = el.getBoundingClientRect()
-      const below = r.bottom + 96 < window.innerHeight
+      // The RSS button sits just above the chat on phones. Keep its hint above it.
+      const below = r.bottom + 96 < window.innerHeight && !(callout.target === 'rss-copy' && r.top > 120)
       setPos({
         top: below ? r.bottom + 8 : r.top - 8,
         left: Math.min(Math.max(r.left + r.width / 2, 130), window.innerWidth - 130),
@@ -49,6 +50,7 @@ export default function AICallout() {
     <div
       className="ai-callout"
       data-place={pos.place}
+      data-target={callout.target}
       style={{ top: pos.top, left: pos.left }}
       onClick={clear}
       role="button"

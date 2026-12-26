@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Gesamtbetrag im Korb',
   'basket_current': 'Bereits im Korb ({amount})',
   'basket_limit_reached': 'Limit im Korb erreicht',
+  'assistant_rss_copy': 'Kopieren Sie diesen Link in Ihren RSS-Reader.',
+  'assistant_options_failed': 'Ich konnte nicht alle Änderungen speichern. Prüfen Sie die Einstellungen unter Optionen.',
   'basket_plan_stale': 'Die Kredite oder der Korb haben sich geändert. Ich habe diese Kredite nicht hinzugefügt. Prüfen Sie die Ergebnisse und versuchen Sie es erneut.',
 
   'conflict_zones': 'Konfliktzonen',

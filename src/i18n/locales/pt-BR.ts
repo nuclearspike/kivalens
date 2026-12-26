@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Total da cesta',
   'basket_current': 'Já na cesta ({amount})',
   'basket_limit_reached': 'Limite da cesta atingido',
+  'assistant_rss_copy': 'Copie este link para o seu leitor de RSS.',
+  'assistant_options_failed': 'Não consegui salvar todas as alterações. Confira as configurações em Opções.',
   'basket_plan_stale': 'Os empréstimos ou a cesta mudaram. Não adicionei esses empréstimos. Confira os resultados e tente de novo.',
 
   'conflict_zones': 'Zonas de conflito',

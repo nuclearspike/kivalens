@@ -2078,6 +2078,25 @@ textarea {
   color-scheme: inherit;
 }
 
+// On narrow screens the floating chat would cover Copy URL, even after the
+// guide scrolls to it. Keep both scroll regions usable while both are open.
+@media (width < 820px) {
+  body:has(.ask-kl-panel) .kl-search-criteria-col:has([data-aikl="rss-copy"]) {
+    max-height: calc(50dvh - 72px);
+  }
+
+  body:has([data-aikl="rss-copy"]) .ask-kl .ask-kl-panel {
+    max-height: 48dvh;
+  }
+}
+
+// Keep the RSS copy target separate from the feed address and the guide.
+button[data-aikl="rss-copy"] {
+  display: block;
+  min-height: 44px;
+  margin: 0 0 .5rem auto;
+}
+
 // The glyph inside a CopyButton sits on the text baseline with a small gap.
 .kl-copy-icon {
   margin-right: 5px;

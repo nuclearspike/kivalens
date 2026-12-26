@@ -11,7 +11,7 @@ import { showLenderIDModal } from '../lib/showLenderIdModal'
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig, type KivaLoan, type Partner, type PortfolioBalancerKey } from '../types'
 import type { BalancerResult } from '../stores/criteriaStore'
 import { getKivaLoans } from '../api/kiva'
-import { lsj } from '../lib/localStorage'
+import { useBrowserOptions } from '../lib/browserOptions'
 import { PORTFOLIO_BALANCER_FILTER_DEPENDENCY_PREFIX } from '../lib/filterReadiness'
 import { useI18n } from '../i18n'
 import { localizeSliceName } from '../lib/localizeSliceName'
@@ -1459,8 +1459,21 @@ function NewTabLink({ href, children }: { href: string; children: React.ReactNod
   )
 }
 
+function clearRssGuide() {
+  const utils = useUtilsStore.getState()
+  if (utils.aiCallout?.target === 'rss-copy') utils.clearCallout()
+}
+
 export function RSSPanel({ criteria }: { criteria: Criteria }) {
   const { t, tx, data, number } = useI18n()
+  const guideRss = useUtilsStore(s => s.aiCriteriaTab?.guideRss)
+  // Wait for the real copy button, even after navigation or a hidden criteria panel.
+  useEffect(() => {
+    if (!guideRss) return
+    useUtilsStore.setState({ aiCriteriaTab: null })
+    useUtilsStore.getState().showCallout('rss-copy', t('assistant_rss_copy'))
+  }, [guideRss, t])
+  useEffect(() => clearRssGuide, [])
   const prepForRSS = useCriteriaStore((s) => s.prepForRSS)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const [rssName, setRssName] = useState('')
@@ -1602,9 +1615,10 @@ export function RSSPanel({ criteria }: { criteria: Criteria }) {
             <p>
               {tx('rss_url_copy_or_ifttt', { ifttt: <NewTabLink href="http://www.ifttt.com">IFTTT</NewTabLink> })}
             </p>
-            <div className="d-flex justify-content-end mb-1">
-              <CopyButton text={rssUrl} label={t('copy_url')} onCopied={() => noteEvent('rss_copy')} />
-            </div>
+            <CopyButton data-aikl="rss-copy" text={rssUrl} label={t('copy_url')} onCopied={() => {
+              clearRssGuide()
+              noteEvent('rss_copy')
+            }} />
             <textarea
               style={{ width: '100%', height: 150 }}
               readOnly
@@ -1655,7 +1669,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   const activeTab = selectedTab === 'rss' && !showRssTab ? 'borrower' : selectedTab
   const [helperTarget, setHelperTarget] = useState<HelperChartTarget | null>(null)
 
-  const hideGraphs = !!lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs
+  const hideGraphs = !useBrowserOptions().showCriteriaGraphs
 
   // What each option of the open dropdown would give, keyed by option value,
   // through the search's result caps (src/lib/optionCounts.ts). Computed at render

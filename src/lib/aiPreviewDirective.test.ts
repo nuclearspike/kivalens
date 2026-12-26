@@ -381,7 +381,51 @@ describe('analyze_loans preview directive', () => {
   })
 })
 
-it('directs the lender to Options when the RSS tab is off and switches tabs only when enabled', async () => {
+describe('Ask KivaLens Options', () => {
+  function session() {
+    const events: unknown[] = []
+    const sctx = { state, criteria: emptyCriteria(), options: { showRssTab: false, theme: 'system', compareLoans: false } }
+    const run = (name: string, args = {}) => execTool(name, args, sctx, (e: unknown) => events.push(e))
+    return { events, run, sctx }
+  }
+
+  it('enables RSS once, opens the tab for help and keeps the existing filters', async () => {
+    const { events, run, sctx } = session()
+    const before = structuredClone(sctx.criteria)
+    const show = () => run('switch_criteria_tab', { tab: 'rss' })
+    expect(await show()).toMatchObject({ ok: true, note: expect.stringContaining('Copy URL') })
+    expect(await run('get_options')).toMatchObject({ showRssTab: true, compareLoans: false })
+    await show()
+    expect(events).toEqual([
+      { type: 'set_options', options: { showRssTab: true } },
+      { type: 'switch_tab', tab: 'rss' },
+      { type: 'switch_tab', tab: 'rss' },
+    ])
+    expect(sctx.criteria).toEqual(before)
+  })
+
+  it('applies only explicit options and remembers updates across tool calls', async () => {
+    const { events, run } = session()
+    const patch = { theme: 'dark', basketCountryLimit: 9, compareLoans: true }
+    await run('set_options', patch)
+    await run('set_options', { compareLoans: false })
+    expect(await run('get_options')).toEqual({ ...patch, compareLoans: false, showRssTab: false })
+    expect(events).toEqual([{ type: 'set_options', options: patch }, { type: 'set_options', options: { compareLoans: false } }])
+  })
+
+  it('rejects the entire request for unknown keys, private choices and invalid values', async () => {
+    const { events, run } = session()
+    for (const bad of [{}, { theme: 'blue' }, { showRssTab: 'false' }, { showAllLoans: 1 }, { basketPartnerLimit: -1 },
+      { basketCountryLimit: 0.5 }, { lenderId: 'x' }, { usageStats: true, compareLoans: true },
+      { applicationStorage: 'x' }, { constructor: true }, JSON.parse('{"__proto__":true}')]) {
+      expect(await run('set_options', bad)).toHaveProperty('error')
+    }
+    expect(events).toEqual([])
+    expect(await run('get_options')).toMatchObject({ compareLoans: false })
+  })
+})
+
+it('keeps earlier clients on the manual RSS switch when they lack the Options tool', async () => {
   const events: unknown[] = []
   const requestTab = (showRssTab: boolean) => execTool('switch_criteria_tab', { tab: 'rss' },
     { state, criteria: emptyCriteria(), showRssTab }, (e: unknown) => events.push(e))

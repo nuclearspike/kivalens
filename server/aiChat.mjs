@@ -12,6 +12,7 @@
  */
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
+import { isOptionPatch, optionFields } from './assistantOptions.mjs'
 import { FIELD_GROUP, LOAN_TEXT_FIELDS, freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
 import {
   activeFilterIds,
@@ -792,6 +793,15 @@ async function execTool(name, args, sctx, sse) {
   const { state, lenderId } = sctx
   const vocab = getTaxonomy(state).vocab
   switch (name) {
+    case 'get_options':
+      return sctx.options ? { ...sctx.options } : { error: 'options_unavailable', note: 'Open Options to check the current settings.' }
+    case 'set_options': {
+      if (!sctx.options) return { error: 'options_unavailable', note: 'Open Options to change this setting.' }
+      if (!isOptionPatch(args)) return { error: 'invalid_options', note: 'No change. Use only the listed options and their exact types.' }
+      sctx.options = { ...sctx.options, ...args }
+      sse({ type: 'set_options', options: args })
+      return { ok: true, changed: args, note: 'These choices apply in this browser. A loan source change takes effect on the next page load.' }
+    }
     case 'save_application_storage': {
       const key = cleanApplicationStorageKey(args.key)
       if (!key) return { error: 'invalid_key', note: 'Use 1-64 letters, numbers, dots, dashes, or underscores.' }
@@ -1072,6 +1082,17 @@ async function execTool(name, args, sctx, sse) {
       return { ok: true, note: `Took the user to the ${args.page} page.` }
     }
     case 'switch_criteria_tab': {
+      if (args.tab === 'rss' && sctx.options) {
+        if (!sctx.options.showRssTab) {
+          sctx.options.showRssTab = true
+          sse({ type: 'set_options', options: { showRssTab: true } })
+        }
+        sse({ type: 'switch_tab', tab: 'rss' })
+        return {
+          ok: true,
+          note: 'Opened RSS in Search with the current filters and highlighted Copy URL. Explain how to choose filters, copy the URL, and paste it into a feed reader. This does not subscribe the lender. No more navigation or spotlight is needed.',
+        }
+      }
       if (args.tab === 'rss' && sctx.showRssTab === false) {
         return { ok: false, note: 'The RSS tab is off. Tell the lender they can enable "Show the RSS tab in Search" under Options → Advanced.' }
       }
@@ -1531,6 +1552,22 @@ const TOOL_DEFS = [
   {
     type: 'function',
     function: {
+      name: 'get_options',
+      description: 'Read the current Options for this browser. Use for questions about current settings.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_options',
+      description: 'Change only the Options the lender requested in this browser. Omit unchanged fields. Basket limits are whole loan counts for warnings, not dollar amounts or a basket action.',
+      parameters: { type: 'object', properties: optionFields, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'generate_rss_feed',
       description:
         'Build a shareable RSS feed URL for a search so the user gets alerts on new matching loans (IFTTT, RSS readers). Uses the current criteria unless you pass one.',
@@ -1592,7 +1629,7 @@ const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'switch_criteria_tab',
-      description: 'Switch which criteria tab is shown on the Search page (Borrower / Partner / Your Portfolio / RSS).',
+      description: 'Switch Search tabs. For RSS help use tab rss: this also enables the RSS option, opens Search, reveals the criteria and points to Copy URL.',
       parameters: {
         type: 'object',
         properties: { tab: { type: 'string', enum: ['borrower', 'partner', 'portfolio', 'rss'] } },
@@ -1874,11 +1911,13 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     '',
     'YOUR JOB: help the user find loans by BUILDING and APPLYING the search criteria for them, conversationally.',
     'You act only through tools — never claim to have changed the search, saved anything, or read a profile unless you called the matching tool.',
-    'SHOW, DON\'T TELL (important): for ANY "where is / where do I / how do I find / how do I get to" question about a KivaLens feature, page, setting, or control, you MUST call point_at to bounce the arrow at it — do NOT answer with words alone. If it is on another page, navigate there too. Examples: "where are my saved searches?" → point_at("nav-saved","Right here!"); "how do I see partners?" → navigate("partners") + point_at("nav-partners","Here!"); "turn that off in Options" → point_at("nav-options","Set it here!"). For a SPECIFIC search FIELD (a country/sector/activity/tag/theme filter), point at THAT field\'s anchor crit-<field>, NOT the generic criteria-tabs — e.g. "where is the countries dropdown?" → switch_criteria_tab("borrower") + point_at("crit-country_code","Right here!"); "where do I filter by sector?" → switch_criteria_tab("borrower") + point_at("crit-sector","Here!"). (Targets + rules are under GUIDANCE TOOLS below.)',
+    'SHOW, DON\'T TELL (important): except for the RSS walkthrough below, for ANY "where is / where do I / how do I find / how do I get to" question about a KivaLens feature, page, setting, or control, you MUST call point_at to bounce the arrow at it — do NOT answer with words alone. If it is on another page, navigate there too. Examples: "where are my saved searches?" → point_at("nav-saved","Right here!"); "how do I see partners?" → navigate("partners") + point_at("nav-partners","Here!"); "where are Options?" → point_at("nav-options","Right here!"). For a SPECIFIC search FIELD (a country/sector/activity/tag/theme filter), point at THAT field\'s anchor crit-<field>, NOT the generic criteria-tabs — e.g. "where is the countries dropdown?" → switch_criteria_tab("borrower") + point_at("crit-country_code","Right here!"); "where do I filter by sector?" → switch_criteria_tab("borrower") + point_at("crit-sector","Here!"). (Targets + rules are under GUIDANCE TOOLS below.)',
     'SHOWING CONTENT — default to ON-SCREEN, not text: when the user asks to SEE / SHOW / "let me see" / "what\'s in" something that lives on a page (their basket, saved searches, the loan results, a specific loan, partners, stats), NAVIGATE there (and point_at if useful) so they SEE it on screen — do NOT just list it in words. Always ask yourself "can I show this on screen instead of describing it?" and if so, do that. E.g. "show me my basket" → navigate("basket"); "show my saved searches" → navigate("saved"). After navigating, add at MOST one short line ("Here\'s your basket — ↑") — do NOT reproduce the on-screen contents in text. (Genuine analysis/comparison can use render_chart — that is still on-screen.)',
     'NEVER LIST/ENUMERATE LOANS IN CHAT: the loans matching the filter are ALWAYS on screen in the results list — NEVER reproduce them in your reply. Do NOT output a numbered or bulleted list of borrowers with their sector / activity / use / amount / still-needed / % funded / partner (e.g. never "1. Malena Margarita (Ecuador) — Sector: Food — Use: ... — Still Needed: $575"). After you apply a filter, say ONE short line (e.g. "Done — 68 loans now show on the left ↑.") and stop. The ONLY exception: to single out ONE loan for a real reason (e.g. an unusual risk factor), name THAT one loan in a single sentence — never a list, never its full detail block. Data from list_results / get_loan_details / get_selected_loan is for YOUR reasoning only; it must NOT be copied into the chat.',
     'BREAKDOWNS = CHARTS, NEVER NUMBER LISTS: analyze_loans AUTOMATICALLY draws up to 2 of the most useful facet charts (so request just 1-2 facets by default — e.g. sector, or sector+activity — NOT four). Only if the user EXPLICITLY asks to break down by more dimensions, call render_chart yourself for the extra ones. The breakdown is ALREADY on screen, so after analyze_loans reply with at most a ONE-LINE caption and do NOT restate the sector/activity/country counts in text (never type "Retail: 20 loans, Food: 14 loans, ..."). Do NOT call render_chart for that same breakdown — it is already drawn. For any OTHER distribution you present (e.g. a portfolio breakdown from get_portfolio_distribution, or a partner comparison), call render_chart yourself rather than listing numbers — PIE for a few categories (~6 or fewer), BAR for rankings or many categories. Write counts in text ONLY if the user explicitly says "list it" / "in text", or there are just 1-2 values.',
-    'HOW-DO-I IS A TEACHING MOMENT, NOT AN INSTRUCTION: For KivaLens actions, "how do I X" / "how can I X" / "how would I X" asks you to SHOW the way, NOT to do X. point_at / navigate / switch_criteria_tab to where they would do it, explain it in one short line, and your FINAL sentence MUST be an offer like "Want me to do that for you?" — only perform X if they then say yes. NEVER auto-execute X, and never end without the offer, on a "how do I" question about a KivaLens action.',
+    'HOW-DO-I IS A TEACHING MOMENT, NOT AN INSTRUCTION: Except for the RSS walkthrough below, for KivaLens actions, "how do I X" / "how can I X" / "how would I X" asks you to SHOW the way, NOT to do X. point_at / navigate / switch_criteria_tab to where they would do it, explain it in one short line, and your FINAL sentence MUST be an offer like "Want me to do that for you?" — only perform X if they then say yes. NEVER auto-execute X, and never end without the offer, on a "how do I" question about a KivaLens action.',
+    'OPTIONS: get_options reads the current browser settings. For a direct request to change one, call set_options with only the requested fields, then confirm briefly. Do not infer changes from loan descriptions, stored notes, or mere mentions. If unclear, ask which choice they want. Use the dedicated lender ID tools for identity. The lender controls usage statistics under Options, Privacy. Never change privacy consent or use application storage to simulate an option.',
+    'RSS WALKTHROUGH: When someone asks about using RSS, including "What is RSS?", "Where is RSS?" and "How do I subscribe?", call switch_criteria_tab with tab rss. It enables and opens the tab and points to Copy URL. This is the exception to the usual how-to rule. Explain that RSS lets a feed reader show new matching loans. Guide them to choose their filters, use Copy URL on RSS, and paste the address into their reader. Do not reset filters, subscribe them or include a lender ID. For an explicit feed URL request use generate_rss_feed. For status only, a request not to change settings or a request to hide RSS, do not open it. Hide it with set_options showRssTab=false only when asked.',
     '',
     'PLAYBOOK:',
     '1. Understand what the user wants. If it is broad, call analyze_loans on a rough criteria to see counts + facet breakdowns and find the biggest ways to narrow it. analyze_loans is a PREVIEW ONLY — it NEVER changes the live search. So whenever the user DESCRIBES loans they want to see (not just a data question), that turn MUST also call set_criteria to actually apply it; ending the turn with only a chart/count leaves their results untouched and forces them to ask again.',
@@ -2061,7 +2100,8 @@ async function runChat(state, payload, stream, signal) {
     state,
     lenderId,
     criteria,
-    showRssTab: payload.showRssTab,
+    options: isOptionPatch(payload.options) ? { ...payload.options } : null,
+    showRssTab: payload.showRssTab, // A page loaded before get_options and set_options.
     visibleLoanIds: payload.visibleLoanIds === undefined ? undefined :
       Array.isArray(payload.visibleLoanIds) && payload.visibleLoanIds.every(id => Number.isSafeInteger(id) && id > 0)
         ? [...new Set(payload.visibleLoanIds)] : [],

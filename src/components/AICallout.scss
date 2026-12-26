@@ -10,6 +10,10 @@
   pointer-events: auto;
   max-width: 260px;
 
+  &[data-target='rss-copy'] {
+    width: max-content;
+  }
+
   &[data-place='above'] {
     transform: translate(-50%, -100%);
     flex-direction: column-reverse;

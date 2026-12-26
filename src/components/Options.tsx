@@ -1,31 +1,16 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Container, Card, Form, Button, Col, Row } from '../ui'
-import { lsj } from '../lib/localStorage'
+import { setBrowserOptions as setOpts, useBrowserOptions } from '../lib/browserOptions'
 import { useUtilsStore } from '../stores'
 import KivaImage from './KivaImage'
 import CompanionCard from './CompanionCard'
 import { companionEnabled } from '../api/companion'
 import { Link, useLocation } from 'react-router-dom'
 import { useI18n } from '../i18n'
-import { applyThemeChoice, readThemeChoice, saveThemeChoice, type ThemeChoice } from '../lib/theme'
-import { DEFAULT_LIMITS, sanitizeLimits } from '../lib/basketMix'
+import type { ThemeChoice } from '../lib/theme'
+import { DEFAULT_LIMITS } from '../lib/basketMix'
 import UsageStatsSwitch from './UsageStatsSwitch'
 
-interface OptionsState {
-  hide_criteria_graphs: boolean
-  mergeAtheistList: boolean
-  debugging: boolean
-  loansFromKiva: boolean
-  maxRepaymentTerms: number
-  maxRepaymentTerms_on: boolean
-  basket_partner_limit: number
-  basket_country_limit: number
-}
-
-function basketLimitsOf(saved: Partial<OptionsState>) {
-  const limits = sanitizeLimits(saved)
-  return { basket_partner_limit: limits.partner, basket_country_limit: limits.country }
-}
 
 /**
  * A whole number of at least 1. The field keeps what the lender typed while it is
@@ -72,39 +57,9 @@ function LimitField({
   )
 }
 
-function usePersistedOptions(): [OptionsState, (patch: Partial<OptionsState>) => void] {
-  const [state, setState] = useState<OptionsState>(() => {
-    const saved = lsj.get<Partial<OptionsState>>('Options')
-    return {
-      hide_criteria_graphs: saved.hide_criteria_graphs ?? false,
-      mergeAtheistList: saved.mergeAtheistList ?? true,
-      debugging: saved.debugging ?? false,
-      loansFromKiva: saved.loansFromKiva ?? false,
-      maxRepaymentTerms: saved.maxRepaymentTerms ?? 8,
-      maxRepaymentTerms_on: saved.maxRepaymentTerms_on ?? false,
-      ...basketLimitsOf(saved),
-    }
-  })
-
-  const update = useCallback((patch: Partial<OptionsState>) => {
-    setState((prev) => ({ ...prev, ...patch }))
-    // Merge only the changed fields so unmanaged legacy keys (the lender id, now
-    // owned by utilsStore) are preserved in the Options blob.
-    lsj.setMerge('Options', patch)
-  }, [])
-
-  return [state, update]
-}
-
 export default function Options() {
   const { t, tx, relativeTime } = useI18n()
-  const [opts, setOpts] = usePersistedOptions()
-  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(readThemeChoice)
-  const chooseTheme = (choice: ThemeChoice) => {
-    setThemeChoice(choice)
-    saveThemeChoice(choice)
-    applyThemeChoice(choice)
-  }
+  const opts = useBrowserOptions()
   const lenderObj = useUtilsStore((s) => s.lenderObj)
   const lenderId = useUtilsStore((s) => s.lenderId)
   const fetchLenderObj = useUtilsStore((s) => s.fetchLenderObj)
@@ -250,8 +205,8 @@ export default function Options() {
                 <div>
                   <select
                     id="kl-appearance"
-                    value={themeChoice}
-                    onChange={(e) => chooseTheme(e.target.value as ThemeChoice)}
+                    value={opts.theme}
+                    onChange={(e) => setOpts({ theme: e.target.value as ThemeChoice })}
                     style={{ padding: '4px 8px', fontSize: 14, borderRadius: 4, border: '1px solid var(--kl-border-strong)', background: 'var(--kl-input-bg)', color: 'var(--kl-text)' }}
                   >
                     <option value="system">{t('appearance_match_device')}</option>
@@ -264,8 +219,8 @@ export default function Options() {
               <Form.Check
                 type="checkbox"
                 label={t('show_distribution_graphs_when_selecting')}
-                checked={!opts.hide_criteria_graphs}
-                onChange={(e) => setOpts({ hide_criteria_graphs: !e.target.checked })}
+                checked={opts.showCriteriaGraphs}
+                onChange={(e) => setOpts({ showCriteriaGraphs: e.target.checked })}
               />
             </Card.Body>
           </Card>
@@ -311,16 +266,16 @@ export default function Options() {
               <LimitField
                 id="kl-basket-partner-limit"
                 label={t('basket_partner_limit_label')}
-                value={opts.basket_partner_limit}
+                value={opts.basketPartnerLimit}
                 fallback={DEFAULT_LIMITS.partner}
-                onSave={(n) => setOpts({ basket_partner_limit: n })}
+                onSave={(n) => setOpts({ basketPartnerLimit: n })}
               />
               <LimitField
                 id="kl-basket-country-limit"
                 label={t('basket_country_limit_label')}
-                value={opts.basket_country_limit}
+                value={opts.basketCountryLimit}
                 fallback={DEFAULT_LIMITS.country}
-                onSave={(n) => setOpts({ basket_country_limit: n })}
+                onSave={(n) => setOpts({ basketCountryLimit: n })}
               />
               <Form.Text className="text-muted">{t('basket_warnings_help')}</Form.Text>
             </Card.Body>

@@ -12,7 +12,7 @@ import RangeHistogram from './RangeHistogram'
 import { useRangeReadout } from './useRangeReadout'
 import { DATA_MAX_KEYS, PARTNER_SLIDERS as SHARED_PARTNER_SLIDERS, binSpecFor, dataMaxFor } from '../lib/sliderConfig'
 import { PARTNER_RANGE_HINTS, type RangeHint } from '../lib/rangeHints'
-import { lsj } from '../lib/localStorage'
+import { useBrowserOptions } from '../lib/browserOptions'
 import { useRangeTotals } from '../lib/useRangeTotals'
 import { DEFAULT_PARTNER_FILTERS, partnerFiltersArePristine } from '../lib/partnerFilterDefaults'
 import { partnerOptionCounts, partnerRangeDistributions, partnerRangeValues, rangeCounter, type RangeTotal } from '../../server/loanFilter.mjs'
@@ -414,10 +414,11 @@ export function Component() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loans, downloading, partnerTick])
 
+  const hideGraphs = !useBrowserOptions().showCriteriaGraphs
   const sliderBins = useMemo(() => {
     const kl = getKivaLoans()
     if (!kl?.partnersFromKiva?.length) return null
-    if (lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs) return null
+    if (hideGraphs) return null
     const terms = nameSearch.toUpperCase().match(/(\w+)/g)
     const specs = Object.fromEntries(
       Object.entries(PARTNER_SLIDERS).map(([key, config]) => [key, binSpecFor({ ...config, max: sliderMaxima[key] ?? config.max })]),
@@ -430,7 +431,7 @@ export function Component() {
     )
     // Same hidden inputs as `filtered` above: the partner data behind getKivaLoans().
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, nameSearch, loans, downloading, partnerTick, sliderMaxima])
+  }, [hideGraphs, filters, nameSearch, loans, downloading, partnerTick, sliderMaxima])
 
   // What every dropdown option would mean for this list: beside each option, the
   // number of partners choosing it would give, counted over the partners that
@@ -441,7 +442,7 @@ export function Component() {
   const optionCounts = useMemo(() => {
     const kl = getKivaLoans()
     if (!kl?.partnersFromKiva?.length) return null
-    if (lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs) return null
+    if (hideGraphs) return null
     const terms = nameSearch.toUpperCase().match(/(\w+)/g)
     return partnerOptionCounts(
       { partner: filters },
@@ -450,7 +451,7 @@ export function Component() {
       terms ? (p: Partner) => terms.every((term) => (p.kl_name_arr || []).some((w) => w.startsWith(term))) : undefined,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, nameSearch, loans, downloading, partnerTick])
+  }, [hideGraphs, filters, nameSearch, loans, downloading, partnerTick])
   // Already keyed by option value, which is how KLSelect reads its graph.
   const graphFor = (key: string) => optionCounts?.[key]
 
@@ -466,7 +467,7 @@ export function Component() {
   const countAanModes = (key: string, canAll = false): AanCounts | null => {
     const kl = getKivaLoans()
     if (!kl?.partnersFromKiva?.length || !filters[key]) return null
-    if (lsj.get<{ hide_criteria_graphs?: boolean }>('Options').hide_criteria_graphs) return null
+    if (hideGraphs) return null
     const modes: AanMode[] = canAll ? ['all', 'any', 'none'] : ['any', 'none']
     const counts: AanCounts = {}
     for (const mode of modes) {

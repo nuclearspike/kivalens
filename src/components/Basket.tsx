@@ -22,7 +22,7 @@ import { getKivaLoans } from '../api/kiva'
 import { createPointerStore, usePointerValue, type PointerStore } from '../lib/pointerStore'
 import { markOpenIntent, useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { useI18n } from '../i18n'
-import { lsj } from '../lib/localStorage'
+import { useBasketLimits } from '../lib/browserOptions'
 import BasketMix, { BasketSpreadLine } from './BasketMix'
 import { groupName } from '../lib/basketMixNames'
 import {
@@ -31,7 +31,6 @@ import {
   findGroup,
   formatMixFilter,
   parseMixFilter,
-  sanitizeLimits,
   type MixFilter,
 } from '../lib/basketMix'
 import { useActiveExposure } from '../lib/useActiveExposure'
@@ -603,7 +602,7 @@ export default function Basket() {
     [lendable],
   )
   // Read when the page opens; Options is another page, so a change there is seen on return.
-  const [limits] = useState(() => sanitizeLimits(lsj.get('Options')))
+  const limits = useBasketLimits()
   const exposure = useActiveExposure(mix.count > 0)
   const warnings = useMemo(
     () => concentrationWarnings(mix, exposure.status === 'ready' ? exposure.exposure : null, limits),

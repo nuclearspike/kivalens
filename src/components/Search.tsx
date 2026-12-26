@@ -179,7 +179,8 @@ export function Search() {
     setSelectedId(selectedId)
   }, [selectedId, setSelectedId])
 
-  const [showCriteria, toggleShowCriteria] = useShowCriteria()
+  const guideRss = useUtilsStore(s => s.aiCriteriaTab?.guideRss)
+  const [showCriteria, toggleShowCriteria] = useShowCriteria(guideRss)
   const layout = useSearchLayout(showCriteria ? undefined : toggleShowCriteria)
   const [hasHadLoans, setHasHadLoans] = useState(false)
   const [showBulkAdd, setShowBulkAdd] = useState(false)

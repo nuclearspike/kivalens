@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Totaal van het mandje',
   'basket_current': 'Al in het mandje ({amount})',
   'basket_limit_reached': 'Limiet van het mandje bereikt',
+  'assistant_rss_copy': 'Kopieer deze link naar uw RSS-lezer.',
+  'assistant_options_failed': 'Ik kon niet alle wijzigingen opslaan. Controleer uw instellingen bij Opties.',
   'basket_plan_stale': 'De leningen of het mandje zijn gewijzigd. Ik heb deze leningen niet toegevoegd. Controleer uw resultaten en probeer het opnieuw.',
 
   'conflict_zones': 'Conflictzones',

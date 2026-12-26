@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Total du panier',
   'basket_current': 'Déjà dans le panier ({amount})',
   'basket_limit_reached': 'Limite du panier atteinte',
+  'assistant_rss_copy': 'Copiez ce lien dans votre lecteur RSS.',
+  'assistant_options_failed': 'Je n’ai pas pu enregistrer toutes les modifications. Vérifiez vos réglages dans Options.',
   'basket_plan_stale': 'Les prêts ou le panier ont changé. Je n’ai pas ajouté ces prêts. Vérifiez les résultats et réessayez.',
 
   'conflict_zones': 'Zones de conflit',

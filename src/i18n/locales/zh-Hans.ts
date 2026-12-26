@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': '购物篮总额',
   'basket_current': '购物篮已有（{amount}）',
   'basket_limit_reached': '已达购物篮上限',
+  'assistant_rss_copy': '请将此链接复制到你的 RSS 阅读器中。',
+  'assistant_options_failed': '未能保存所有更改。请在“选项”中检查你的设置。',
   'basket_plan_stale': '贷款或购物篮有变化。我未添加这些贷款。请核对结果后重试。',
 
   'conflict_zones': '冲突地区',

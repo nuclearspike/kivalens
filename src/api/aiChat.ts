@@ -2,6 +2,7 @@
 // streams `data: {json}\n\n` frames; we parse them across chunk boundaries and
 // hand each event to onEvent. All AI calls happen server-side; this just relays.
 
+import type { AssistantOptions } from '../../server/assistantOptions.mjs'
 import type { Locale } from '../i18n'
 import { mark } from '../lib/rum/marks'
 
@@ -22,6 +23,7 @@ export type ChatEvent =
   | { type: 'toggle_notify'; name: string }
   | { type: 'point_at'; target: string; message: string }
   | { type: 'navigate'; page: string }
+  | { type: 'set_options'; options: Partial<AssistantOptions> }
   | { type: 'switch_tab'; tab: string }
   | { type: 'remove_from_basket'; loanId: number }
   | { type: 'clear_basket' }
@@ -51,6 +53,7 @@ export interface StreamChatBody {
   shownCount?: number
   visibleLoanIds?: number[]
   showRssTab?: boolean
+  options?: AssistantOptions
   totalCount?: number
   /** The loan the user currently has open, if any. */
   selectedLoanId?: number | null

@@ -6,9 +6,9 @@ import { KIVA_LEND_AMOUNT } from '../lib/kivaCheckout'
 import { getKivaLoans } from '../api/kiva'
 import { Modal, Button } from '../ui'
 import { amountNeeded, basketPlan, BASKET_MAX, type Spread } from '../lib/basketPlan'
-import { buildBasketMix, concentrationWarnings, sanitizeLimits, spreadCounts } from '../lib/basketMix'
+import { buildBasketMix, concentrationWarnings, spreadCounts } from '../lib/basketMix'
 import { useActiveExposure } from '../lib/useActiveExposure'
-import { lsj } from '../lib/localStorage'
+import { useBasketLimits } from '../lib/browserOptions'
 import { reasonOf, reportProblem } from '../lib/reportProblem'
 
 function usePastCountries() {
@@ -41,7 +41,7 @@ export default function BulkAddModal({ onHide, candidates }: { onHide: () => voi
   const lender = useUtilsStore(s => s.lenderId)
   const exposure = useActiveExposure()
   const past = usePastCountries()
-  const [limits] = useState(() => sanitizeLimits(lsj.get('Options')))
+  const limits = useBasketLimits()
   const [mode, setMode] = useState<Spread>('sort')
   const currentTotal = basket.reduce((sum, b) => sum + b.amount, 0)
   const space = Math.max(0, BASKET_MAX - currentTotal)

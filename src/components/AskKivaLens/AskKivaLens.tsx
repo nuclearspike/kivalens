@@ -11,7 +11,8 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pi
 import { sameSearch } from '../../lib/arrival'
 import { currentSubset, visibleLoans } from '../../lib/savedMatches'
 import { basketPlan, BASKET_MAX } from '../../lib/basketPlan'
-import { reportProblem } from '../../lib/reportProblem'
+import { reasonOf, reportProblem } from '../../lib/reportProblem'
+import { applyAssistantOptions, readAssistantOptions } from '../../lib/browserOptions'
 import { lsj } from '../../lib/localStorage'
 import { streamChat, type ChatEvent, type ChatMessage, type ChartSpec } from '../../api/aiChat'
 import { WELCOME_PROMPT, WELCOME_REPLY } from '../../lib/askKivaLensWelcome'
@@ -374,9 +375,24 @@ export default function AskKivaLens() {
             if (route) navigate(route.path)
             break
           }
-          case 'switch_tab':
-            useUtilsStore.getState().setAiCriteriaTab(e.tab)
+          case 'set_options':
+            try {
+              applyAssistantOptions(e.options)
+            } catch (error) {
+              reportProblem('Change assistant options: ' + reasonOf(error))
+              ac.abort()
+              streamRef.current = t('assistant_options_failed')
+              commitStreaming()
+              setLoading(false)
+              abortRef.current = null
+            }
             break
+          case 'switch_tab': {
+            const guideRss = e.tab === 'rss'
+            useUtilsStore.getState().setAiCriteriaTab(e.tab, guideRss)
+            if (guideRss && matchRoute(window.location.pathname)?.id !== 'search') navigate('/search')
+            break
+          }
           case 'remove_from_basket':
             useLoanStore.getState().removeFromBasket(e.loanId)
             expectedBasket = useLoanStore.getState().basket
@@ -447,6 +463,7 @@ export default function AskKivaLens() {
           criteria,
           shownCount: visible.length,
           showRssTab: useUtilsStore.getState().showRssTab,
+          options: readAssistantOptions(),
           // Public catalog IDs stay between the browser and our tools. Even an
           // empty selection must not widen back to the unfiltered server catalog.
           ...(group || (onSearch && !loanState.downloading) ? { visibleLoanIds: visible.map(l => l.id) } : {}),

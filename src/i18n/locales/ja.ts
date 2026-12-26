@@ -559,6 +559,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'バスケットの合計',
   'basket_current': '現在のバスケット（{amount}）',
   'basket_limit_reached': 'バスケットの上限です',
+  'assistant_rss_copy': 'このリンクを RSS リーダーに貼り付けてください。',
+  'assistant_options_failed': '一部の変更を保存できませんでした。「オプション」で設定を確認してください。',
   'basket_plan_stale': 'ローンまたはバスケットが変更されたため、これらのローンを追加しませんでした。結果を確認して再試行してください。',
 
   'conflict_zones': '紛争地域',

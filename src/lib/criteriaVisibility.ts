@@ -14,8 +14,13 @@ export function readShowCriteria(): boolean {
   }
 }
 
-export function useShowCriteria(): [shown: boolean, toggle: () => void] {
+export function useShowCriteria(reveal = false): [shown: boolean, toggle: () => void] {
   const [shown, setShown] = useState(readShowCriteria)
+  const [wasRevealed, setWasRevealed] = useState(false)
+  if (reveal !== wasRevealed) {
+    setWasRevealed(reveal)
+    if (reveal) setShown(true)
+  }
   useEffect(() => {
     try {
       localStorage.setItem(SHOW_CRITERIA_KEY, String(shown))

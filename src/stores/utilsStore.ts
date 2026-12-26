@@ -56,7 +56,7 @@ export interface UtilsState {
   /** AI spotlight: point a bouncing arrow + callout at a UI element (by data-aikl). */
   aiCallout: { target: string; message: string; nonce: number } | null
   /** AI request to switch the Search criteria tab (borrower/partner/portfolio/rss). */
-  aiCriteriaTab: { tab: string; nonce: number } | null
+  aiCriteriaTab: { tab: string; nonce: number; guideRss?: boolean } | null
   /** Shared variables (legacy compat for var.get / var.set pattern) */
   sharedVars: Record<string, unknown>
 }
@@ -79,7 +79,7 @@ export interface UtilsActions {
   setAiServerEnabled: (enabled: boolean) => void
   showCallout: (target: string, message: string) => void
   clearCallout: () => void
-  setAiCriteriaTab: (tab: string) => void
+  setAiCriteriaTab: (tab: string, guideRss?: boolean) => void
   getVar: (name: string) => unknown
   setVar: (name: string, value: unknown) => void
 }
@@ -261,11 +261,11 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
         })
       },
 
-      setAiCriteriaTab: (tab: string) => {
+      setAiCriteriaTab: (tab: string, guideRss = false) => {
         if (tab === 'rss' && !get().showRssTab) return
         const nonce = (get().aiCriteriaTab?.nonce ?? 0) + 1
         set((state) => {
-          state.aiCriteriaTab = { tab, nonce }
+          state.aiCriteriaTab = { tab, nonce, guideRss }
         })
       },
 

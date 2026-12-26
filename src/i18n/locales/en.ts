@@ -562,6 +562,8 @@ const catalog: Record<string, string> = {
   'budget_total': 'Basket total',
   'basket_current': 'Already in the basket ({amount})',
   'basket_limit_reached': 'Basket limit reached',
+  'assistant_rss_copy': 'Copy this link into your RSS reader.',
+  'assistant_options_failed': 'I could not save all changes. Check your settings in Options.',
   'basket_plan_stale': 'The loans or the basket changed. I did not add these loans. Check your results and try again.',
 
   'conflict_zones': 'Conflict Zones',
