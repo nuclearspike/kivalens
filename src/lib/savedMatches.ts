@@ -113,26 +113,44 @@ export function useSavedMatches() {
   const balance = useLoanStore(s => s.balancerDataVersion)
   const job = useMemo(() => ({ saved, catalog, lender, loading, pending, version, balance, showAll }),
     [saved, catalog, lender, loading, pending, version, balance, showAll])
-  const [done, setDone] = useState<{ job: typeof job; counts: Map<string, SavedMatches> }>()
+  const [done, setDone] = useState<{
+    job: typeof job
+    counts: Map<string, SavedMatches>
+    totals: Map<string, number | null>
+  }>()
+
+  // Keep the last confirmed labels (including hidden zeroes) through a refresh.
+  // Only the current count can supply loan IDs for "new since" actions.
+  const totals = useMemo(() => {
+    const kept = new Map<string, number | null>()
+    if (!done || done.job.lender !== lender) return kept
+    if (done.job.saved === saved && done.job.showAll === showAll) return done.totals
+    for (const [name, total] of done.totals) {
+      if (done.job.saved[name] !== saved[name]) continue
+      // Show all changes the meaning of a search with no active filters.
+      if (done.job.showAll !== showAll && !shouldRunSearch(asLoaded(saved[name]), false)) continue
+      kept.set(name, total)
+    }
+    return kept
+  }, [done, lender, saved, showAll])
+
   useEffect(() => {
+    if (done?.job === job) return
     const timer = setTimeout(() => {
       if (!getKivaLoans()?.isReady()) return
-      setDone({ job, counts: countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll) })
+      const counts = countVisitMatches(job.saved, job.catalog, job.lender, currentVisit(), job.pending, job.showAll)
+      // A filter can still await descriptions or portfolio data after this pass.
+      let changed: Map<string, number | null> | undefined
+      for (const [name, { total }] of counts) {
+        if (totals.get(name) === total) continue
+        changed ??= new Map(totals)
+        changed.set(name, total)
+      }
+      setDone({ job, counts, totals: changed ?? totals })
     }, 50)
     return () => clearTimeout(timer)
-  }, [job])
-  // A refresh must not briefly put known zeroes back in the list. Retain only
-  // visibility for unchanged searches by the same lender, never stale numbers.
-  const empty = useMemo(() => {
-    const names = new Set<string>()
-    if (done?.job.lender === lender) {
-      for (const [name, match] of done.counts) {
-        if (match.total === 0 && done.job.saved[name] === saved[name]) names.add(name)
-      }
-    }
-    return names
-  }, [done, lender, saved])
-  return { counts: done?.job === job ? done.counts : undefined, empty }
+  }, [job, done, totals])
+  return { counts: done?.job === job ? done.counts : undefined, totals }
 }
 
 export type SavedSearchResults = ReturnType<typeof useSavedMatches>

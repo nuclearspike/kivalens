@@ -95,6 +95,60 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
   expect(useLoanStore.getState().basket).toHaveLength(0)
 })
 
+const readyMadeCounts = () => Array.from(document.querySelectorAll('.kl-search-idle .kl-home-row-count'), el => el.textContent)
+const finishRecount = () => act(() => { vi.advanceTimersByTime(60) })
+
+it('keeps the last ready-made counts through repeated updates and replaces each one when ready', () => {
+  vi.useFakeTimers()
+  useCriteriaStore.setState({ savedSearches: {
+    expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
+    popular: { ...freshCriteria(), loan: { repaid_in_max: 6 } },
+    pays_back_fast_ex_short: { ...freshCriteria(), loan: { use: 'Seeds' } },
+  } })
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  expect(readyMadeCounts()).toEqual(['… loans', '… loans', '… loans'])
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+
+  act(() => useLoanStore.setState({ downloading: true }))
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+  act(() => useLoanStore.setState(s => ({ catalogVersion: s.catalogVersion + 1 })))
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+
+  // Only the keyword search must wait for descriptions, even after a recount.
+  loans = loans.slice(0, 1)
+  act(() => useLoanStore.setState({ loans, downloading: false, pendingFilterDependencies: ['loan-descriptions'] }))
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['1 loan', '3 loans'])
+  act(() => useLoanStore.setState({ pendingFilterDependencies: [] }))
+  expect(readyMadeCounts()).toEqual(['1 loan', '3 loans'])
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['1 loan', '1 loan'])
+})
+
+it('drops only the changed search count and never borrows counts from a different lender', () => {
+  vi.useFakeTimers()
+  const saved = {
+    expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
+    popular: { ...freshCriteria(), loan: { repaid_in_max: 10 } },
+  }
+  useCriteriaStore.setState({ savedSearches: saved })
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['2 loans', '3 loans'])
+  act(() => useCriteriaStore.setState({ savedSearches: {
+    ...saved, popular: { ...freshCriteria(), loan: { repaid_in_max: 7 } },
+  } }))
+  expect(readyMadeCounts()).toEqual(['2 loans', '… loans'])
+  finishRecount()
+  expect(readyMadeCounts()).toEqual(['2 loans', '1 loan'])
+  act(() => useUtilsStore.setState({ lenderId: 'another' }))
+  expect(readyMadeCounts()).toEqual(['… loans', '… loans'])
+})
+
 it('moves the ready-made searches from above Show all loans to the right and back on Reset', async () => {
   useCriteriaStore.setState({ savedSearches: {
     expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },

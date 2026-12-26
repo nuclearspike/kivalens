@@ -141,6 +141,24 @@ describe('saved-search counts wait for the portfolio', () => {
     }
   })
 
+  it('keeps the same total in the list and table until a portfolio update is ready', async () => {
+    pending = false
+    render(<I18nProvider><MemoryRouter><SavedSearches /></MemoryRouter></I18nProvider>)
+    const name = "Countries I Don't Have"
+    const total = () => screen.getByText(name, { selector: 'th button' }).closest('tr')?.querySelector('td')?.textContent
+    await waitFor(() => expect(total()).toBe('3'))
+    kl.filter = (() => [1]) as never
+    pending = true
+    act(() => useLoanStore.setState(s => ({ balancerDataVersion: s.balancerDataVersion + 1 })))
+    expect(total()).toBe('3')
+    await waitFor(() => expect(countOf('Expiring Soon')).toBe('1'))
+    expect(countOf(name)).toBe('3')
+    expect(total()).toBe('3')
+    arrive()
+    await waitFor(() => expect(total()).toBe('1'))
+    expect(countOf(name)).toBe('1')
+  })
+
   it('on the Saved tab, in the list and for the search chosen', async () => {
     render(
       <I18nProvider>

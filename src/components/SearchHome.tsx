@@ -95,7 +95,7 @@ function SearchRows({ names, matches, stage, extra, onOpen }: {
   const subset = useMatchView(s => s.subset)
   // Open and the current-search mark share a cell so counts stay aligned.
   return <ul className="kl-home-list">{names.map(name => {
-    const count = matches.counts?.get(name)?.total
+    const count = matches.totals.get(name)
     const countText = count === null ? t('no_filters_set') : count === undefined
       ? t('home_loans', { count: '…' })
       : t(pluralCategory(locale, count) === 'one' ? 'home_loans_one' : 'home_loans', { count: number(count) })
@@ -138,7 +138,7 @@ export function ReadyMadeSearches({ matches, onOpen, fallback }: {
 }) {
   const { t } = useI18n()
   const saved = useCriteriaStore(s => s.savedSearches)
-  const points = STARTING_POINTS.filter(name => saved[name] && !matches.empty.has(name))
+  const points = STARTING_POINTS.filter(name => saved[name] && matches.totals.get(name) !== 0)
   if (!points.length) return fallback ?? null
   return (
     <Card title={t('home_start_title')}>
@@ -474,7 +474,7 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
         </Card>,
       )
     } else if (stage === 'saved') {
-      const visible = ownSaved.filter(name => !matches.empty.has(name)).slice(0, SAVED_SHOWN)
+      const visible = ownSaved.filter(name => matches.totals.get(name) !== 0).slice(0, SAVED_SHOWN)
       if (visible.length) cards.push(
         <Card key={stage} title={t('home_saved_title')}>
           <SearchRows names={visible} matches={matches} stage={stage} extra={name => <>
@@ -489,7 +489,7 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
     } else if (stage === 'lender') {
       const since = lenderObj?.member_since ? new Date(lenderObj.member_since).getUTCFullYear() : null
       const loanCount = lenderObj?.loan_count
-      const points = PORTFOLIO_POINTS.filter(name => savedSearches[name] && !matches.empty.has(name))
+      const points = PORTFOLIO_POINTS.filter(name => savedSearches[name] && matches.totals.get(name) !== 0)
       cards.push(
         <Card key={stage} title={t('home_lender_title')}>
           <p>

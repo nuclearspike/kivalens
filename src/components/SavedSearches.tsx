@@ -150,7 +150,8 @@ export function SavedSearches() {
   const getSavedSearch = useCriteriaStore((s) => s.getSavedSearch)
   const renameSearch = useCriteriaStore((s) => s.renameSearch)
   const deleteSearch = useCriteriaStore((s) => s.deleteSearch)
-  const { counts: matches, empty } = useSavedMatches()
+  const matches = useSavedMatches()
+  const { totals } = matches
   const importSearches = useCriteriaStore((s) => s.importSearches)
   const savedSearches = useCriteriaStore((s) => s.savedSearches)
 
@@ -158,8 +159,8 @@ export function SavedSearches() {
   const allSearches = useMemo(() => Object.keys(savedSearches), [savedSearches])
   // Select, share and export checked searches only from the visible rows.
   // Export All remains a complete backup, including searches with no loans.
-  const searches = useMemo(() => includeEmpty ? allSearches : allSearches.filter(name => !empty.has(name)),
-    [allSearches, empty, includeEmpty])
+  const searches = useMemo(() => includeEmpty ? allSearches : allSearches.filter(name => totals.get(name) !== 0),
+    [allSearches, totals, includeEmpty])
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameTo, setRenameTo] = useState('')
@@ -209,7 +210,7 @@ export function SavedSearches() {
   const summaryLines = selectedCrit ? describeCriteria(selectedCrit as Criteria, kivaDescribeDeps(t, data, number)) : []
   const checkedNames = useMemo(() => searches.filter((n) => checked[n]), [searches, checked])
 
-  const matchingCount = selected ? matches?.get(selected)?.total : undefined
+  const matchingCount = selected ? totals.get(selected) : undefined
   const countLabel = (count: number | null | undefined) => count === null ? '—' : count ?? '…'
 
   // A shared link (?import=) carries other lenders' searches. It asks first,
@@ -535,7 +536,7 @@ export function SavedSearches() {
                     onClick={(e) => handleToggleCheck(name, e)}
                     style={{ marginRight: 6 }}
                   />
-                  <span className="saved-search-count">{countLabel(matches?.get(name)?.total)}</span>
+                  <span className="saved-search-count">{countLabel(totals.get(name))}</span>
                   {/* The whole name, wrapping: a cut-off name hides which search it is (Paul, 2026-09-28). */}
                   <span className="kl-saved-search-name" style={{ flex: 1, minWidth: 0 }}>
                      {t(name)}

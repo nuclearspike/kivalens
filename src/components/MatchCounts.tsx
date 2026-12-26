@@ -1,25 +1,24 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useI18n } from '../i18n'
-import { showMatches, type MatchGroup, type SavedMatches } from '../lib/savedMatches'
+import { showMatches, type MatchGroup, type SavedMatches, type SavedSearchResults } from '../lib/savedMatches'
 
 export function MatchCounts({ names, matches, onSelect }: {
   names: string[]
-  matches?: Map<string, SavedMatches>
+  matches: SavedSearchResults
   onSelect: (name: string) => void
 }) {
   const { t, number, locale } = useI18n()
   const navigate = useNavigate()
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<keyof SavedMatches | 'name'>('newly_qualified')
-  const value = (name: string, group: keyof SavedMatches) => {
-    const found = matches?.get(name)
-    return group === 'total' ? found?.total : found?.[group]?.length
-  }
+  const { totals, counts } = matches
+  const value = (name: string, group: keyof SavedMatches) =>
+    group === 'total' ? totals.get(name) : counts?.get(name)?.[group]?.length
   const visible = names.filter(n => t(n).toLocaleLowerCase(locale).includes(filter.toLocaleLowerCase(locale)))
     .sort((a, b) => sort === 'name' ? t(a).localeCompare(t(b), locale) : (value(b, sort) ?? -1) - (value(a, sort) ?? -1))
   function open(name: string, group?: MatchGroup) {
-    showMatches(name, group, group ? matches?.get(name)?.[group] ?? [] : undefined)
+    showMatches(name, group, group ? counts?.get(name)?.[group] ?? [] : undefined)
     navigate('/search')
   }
   const groups = ['total', 'new_posts', 'newly_qualified'] as const
@@ -52,14 +51,14 @@ export function MatchCounts({ names, matches, onSelect }: {
                   {count ? <button type="button" className="kl-link-button"
                     aria-label={[t(name), t(group), number(count)].join(' · ')}
                     onClick={() => open(name, group === 'total' ? undefined : group)}>{number(count)}</button>
-                    : count === 0 ? number(0) : matches?.has(name) ? '—' : '…'}
+                    : count === 0 ? number(0) : count === null || counts?.has(name) ? '—' : '…'}
                 </td>
               })}
             </tr>
           ))}</tbody>
         </table>
       </div>
-      {matches && names.some(n => !matches.get(n)?.newly_qualified) && <p>{t('match_baseline')}</p>}
+      {counts && names.some(n => !counts.get(n)?.newly_qualified) && <p>{t('match_baseline')}</p>}
     </section>
   )
 }

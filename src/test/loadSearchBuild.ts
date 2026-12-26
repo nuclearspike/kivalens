@@ -3,9 +3,13 @@ import type { Page } from 'playwright-core'
 import { compressLoan, processListed } from '../../server/klCore.mjs'
 import { recorded } from './upstream'
 
-export async function loadApp(page: Page, { loanDetails = false } = {}) {
+export async function loadApp(page: Page, { loanDetails = false, keywordsReady }: {
+  loanDetails?: boolean
+  keywordsReady?: Promise<void>
+} = {}) {
   const batch = processListed(recorded('kiva-search-page.json').loans!, recorded('kiva-loan-details.json').loans!)
   const loans = batch.kept.map(({ loan }) => compressLoan(loan))
+  const keywords = batch.kept.map(entry => entry.keywords)
   page.setDefaultTimeout(4000)
   await page.route('**/*', route => {
     const { origin, pathname } = new URL(route.request().url())
@@ -13,9 +17,12 @@ export async function loadApp(page: Page, { loanDetails = false } = {}) {
     if (pathname === '/search' || pathname === '/options') return route.fulfill({ path: 'dist/index.html' })
     if (pathname.startsWith('/assets/')) return route.fulfill({ path: 'dist' + pathname })
     if (pathname === '/api/start') return route.fulfill({ json: {
-      batch: 1, pages: 1, loanLengths: [JSON.stringify(loans).length], descrLengths: [], builtAt: Date.now(),
+      batch: 1, pages: 1, loanLengths: [JSON.stringify(loans).length], descrLengths: keywordsReady ? [JSON.stringify(keywords).length] : [], builtAt: Date.now(),
     } })
     if (pathname === '/api/loans/1/1') return route.fulfill({ json: loans })
+    if (keywordsReady && pathname === '/api/loans/1/keywords/1') {
+      return keywordsReady.then(() => route.fulfill({ json: keywords }))
+    }
     // The detail query includes the repayment months which the list omits.
     if (loanDetails && pathname === '/graphql') {
       const details = batch.kept.map(({ loan }) => ({
