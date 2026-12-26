@@ -5,6 +5,7 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { useCriteriaStore } from './criteriaStore'
@@ -616,6 +617,7 @@ describe('an imported search the store cannot hold (Codex round 4)', () => {
   }
 
   it('is left out and named, and the others are added', () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     // The import stored every search in one step, and a search nested 4,000 levels deep threw
     // in structuredClone, so none was added and the page said nothing.
     const { added, refused } = store().importSearches({
@@ -648,6 +650,10 @@ describe('an import the browser will not store (Codex round 5)', () => {
   const stored = () => JSON.parse(localStorage.getItem('kivalens-criteria') ?? '{}').state?.savedSearches ?? {}
 
   it('names a search the browser refuses as not stored, and keeps the ones it can', () => {
+    expectProblemReports(
+      'Storing imported searches together failed:',
+      'saved searches: an imported search could not be kept:',
+    )
     // The import called both searches too deep, and both were gone at the next reload: the
     // page's copy kept the refused search, so every later write carried it and failed with it.
     store().importSearches({ 'test-baseline': crit({ loan: { sector: 'Retail' } }) } as never)
@@ -668,6 +674,10 @@ describe('an import the browser will not store (Codex round 5)', () => {
   })
 
   it('names a search too deep to write as too deep, and keeps the rest', () => {
+    expectProblemReports(
+      'Storing imported searches together failed:',
+      'saved searches: an imported search could not be kept:',
+    )
     // JSON.stringify, which writes the browser's copy, overflows on a value nested deeply enough.
     const writes = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
       if (value.includes('Too deep to write')) throw new RangeError('Maximum call stack size exceeded')
@@ -686,6 +696,11 @@ describe('an import the browser will not store (Codex round 5)', () => {
   })
 
   it('names every search not stored, and never throws, when the browser stores nothing', () => {
+    expectProblemReports(
+      'Storing imported searches together failed:',
+      'Restoring saved searches in storage failed:',
+      'saved searches: an imported search could not be kept:',
+    )
     // Putting the searches back is a write too, which such a browser refuses as well.
     store().importSearches({ 'test-kept-before': crit({ loan: { sector: 'Retail' } }) } as never)
     const was = store().savedSearches
@@ -720,6 +735,7 @@ describe('an import the browser will not store (Codex round 5)', () => {
 
 describe('the browser partner search with a value nested too deeply to write (Codex round 5)', () => {
   it('filters without its cache rather than throw making the cache key', () => {
+    expectProblemReports('Building the partner search cache key failed:')
     let partners: unknown = 12
     for (let i = 0; i < 12_000; i++) partners = [partners]
     const kl = getKivaLoans()

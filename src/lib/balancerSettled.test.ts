@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { Loans } from '../api/kiva'
 
 /**
@@ -40,6 +41,7 @@ describe('a balancer list the MFI Only dialog may count with', () => {
   })
 
   it('is settled when Kiva would not return the slice', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: HTTP 500')
     const kl = new Loans()
     made.push(kl)
     kl.lenderId = 'a'

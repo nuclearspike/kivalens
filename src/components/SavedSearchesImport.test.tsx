@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SavedSearches } from './SavedSearches'
@@ -57,6 +58,7 @@ describe('importing a file of saved searches', () => {
   })
 
   it('adds the searches it can keep and names the one it cannot', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     made.push('File kept', 'File too deep')
     open()
     importFile('mine.json', [{ name: 'File kept', loan: { sector: 'Food' } }, { name: 'File too deep', loan: { sector: deep } }])
@@ -66,6 +68,7 @@ describe('importing a file of saved searches', () => {
   })
 
   it('lets a report of searches all kept go after a moment, and keeps one that names a search not kept', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     made.push('File kept', 'File too deep')
     vi.useFakeTimers({ shouldAdvanceTime: true })
     open()
@@ -91,6 +94,7 @@ describe('importing a file of saved searches', () => {
 
 describe('importing pasted saved searches', () => {
   it('adds the searches it can keep and names the one it cannot', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     made.push('Pasted kept', 'Pasted too deep')
     open()
     fireEvent.click(screen.getByRole('button', { name: en.import_json_ellipsis }))
@@ -191,6 +195,10 @@ describe('naming imported searches (Codex round 5)', () => {
 
 describe('an import the browser will not store (Codex round 5)', () => {
   it('says which searches the browser would not store, keeps the rest, and keeps the pasted text', async () => {
+    expectProblemReports(
+      'Storing imported searches together failed:',
+      'saved searches: an imported search could not be kept:',
+    )
     made.push('Room needed', 'Small')
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const realSetItem = Storage.prototype.setItem
@@ -224,6 +232,7 @@ describe('an import the browser will not store (Codex round 5)', () => {
   })
 
   it('offers no Try again for a search too deep to keep, which would fail again', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     made.push('File too deep')
     open()
     importFile('mine.json', [{ name: 'File too deep', loan: { sector: deep } }])
@@ -232,6 +241,10 @@ describe('an import the browser will not store (Codex round 5)', () => {
   })
 
   it('names several searches not stored in the plural, each as the page shows its name', async () => {
+    expectProblemReports(
+      'Storing imported searches together failed:',
+      'saved searches: an imported search could not be kept:',
+    )
     // One search read "This browser would not store them." (browser check, 2026-12-18).
     made.push('loan', 'Room too')
     const realSetItem = Storage.prototype.setItem
@@ -253,6 +266,7 @@ describe('an import the browser will not store (Codex round 5)', () => {
 
 describe('in French', () => {
   it('agrees each report line with the number of searches it names', async () => {
+    expectProblemReports('saved searches: an imported search could not be copied:')
     made.push('Trop profond', 'Profond aussi', 'Encore')
     window.localStorage.setItem('KivaLensLocale', 'fr')
     try {
