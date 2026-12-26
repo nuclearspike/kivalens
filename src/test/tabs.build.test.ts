@@ -4,7 +4,13 @@ import { loadApp } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
 async function checkTabs(strip: Locator, count: number) {
-  await strip.page().evaluate(() => document.fonts.ready)
+  await strip.evaluate(async el => {
+    await document.fonts.ready
+    // The tab and strip measurements below span several frames. Both need
+    // the final coordinates of the drawer, including on a narrow screen.
+    const drawer = el.closest('.kl-loan-drawer')
+    if (drawer) await Promise.all(drawer.getAnimations().map(a => a.finished))
+  })
   const tabs = strip.locator('.nav-link')
   const styles = await tabs.evaluateAll(buttons => buttons.map(button => {
     const css = getComputedStyle(button)
