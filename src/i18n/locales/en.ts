@@ -1453,7 +1453,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Review and check out',
   'home_few_title': 'Only {count} loans match',
   'home_few_title_one': 'Only {count} loan matches',
-  'home_finds_none_now': 'Finds no loans right now.',
+  'saved_include_empty': 'Include searches with no matches',
   'home_few_body': 'Removing one of these filters would find more:',
   'home_few_nothing': 'Removing any one filter would not find more.',
   'home_few_remove': 'Remove',

@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Revisar e finalizar',
   'home_few_title': 'Só {count} empréstimos correspondem',
   'home_few_title_one': 'Só {count} empréstimo corresponde',
-  'home_finds_none_now': 'Não encontra nenhum empréstimo agora.',
+  'saved_include_empty': 'Incluir pesquisas sem resultados',
   'home_few_body': 'Removendo um destes filtros, você encontraria mais:',
   'home_few_nothing': 'Remover um único filtro não encontraria mais.',
   'home_few_remove': 'Remover',

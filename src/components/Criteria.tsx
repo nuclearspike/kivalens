@@ -64,14 +64,17 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
         }
       }
       setSearchCounts(counts)
+    } else {
+      setSearchCounts({})
     }
   }, [getSavedSearchNames])
 
-  // While the menu is open, counts that waited for part of the lender's portfolio count again when it arrives.
+  // Recheck hidden searches as well when loans or portfolio data arrive.
   useEffect(() => {
     if (!menuOpen) return
     return useLoanStore.subscribe((s, prev) => {
-      if (s.balancerDataVersion !== prev.balancerDataVersion) refreshNames()
+      if (s.balancerDataVersion !== prev.balancerDataVersion || s.catalogVersion !== prev.catalogVersion ||
+          s.downloading !== prev.downloading) refreshNames()
     })
   }, [menuOpen, refreshNames])
 
@@ -119,6 +122,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
     [deleteSearch, refreshNames, t],
   )
 
+  const visibleNames = searchNames.filter(name => searchCounts[name] !== 0)
   return (
     <div className="kl-search-switcher">
         <Button size="sm" onClick={handleClear} style={{ whiteSpace: 'nowrap' }} data-aikl="reset">
@@ -137,7 +141,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
             {lastSwitch ? `‘${t(lastSwitch)}’` : t('saved_searches')}
           </Dropdown.Toggle>
           <Dropdown.Menu className="kl-saved-switcher-menu" style={{ maxHeight: 400, overflowY: 'auto', fontSize: 12 }}>
-            {searchNames.map((name) => {
+            {visibleNames.map((name) => {
               // Judged only while the menu is open: the search changes with every
               // keystroke of a Name search, and a closed menu should not compare every
               // saved search on each one.
@@ -159,7 +163,7 @@ export function SearchSwitcher({ readDraft }: { readDraft?: () => CriteriaValues
                 </Dropdown.Item>
               )
             })}
-            {searchNames.length > 0 ? <Dropdown.Divider /> : null}
+            {visibleNames.length > 0 ? <Dropdown.Divider /> : null}
             {lastSwitch ? (
               <>
                 <Dropdown.Item onClick={() => saveCurrentSearch(lastSwitch)}>{t('re_save_name', { name: t(lastSwitch) })}</Dropdown.Item>

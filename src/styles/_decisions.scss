@@ -16,17 +16,57 @@
   .form-text { margin-top: 6px; font-size: inherit; }
 }
 
+.kl-search-idle {
+  min-height: 0;
+  padding-block: 12px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+
+  > p { margin: 0; text-align: center; }
+  .kl-home-list { gap: 10px; }
+  .kl-home-row-action .btn { min-width: 44px; min-height: 44px; padding: 6px 10px; }
+}
+
+// Group the loan count with the name beside Open on smaller cards.
+.kl-home-list:has(.kl-home-row-action) { container-type: inline-size; }
+@container (max-width: 370px) {
+  .kl-home-row:has(.kl-home-row-action) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+    .kl-home-row-count { grid-column: 1; white-space: normal; overflow-wrap: anywhere; }
+    .kl-home-row-action { grid-column: 2; grid-row: 1 / 3; }
+  }
+}
+@container (max-width: 230px) {
+  .kl-home-row:has(.kl-home-row-action) {
+    row-gap: 6px;
+    .kl-home-row-name { grid-column: 1 / -1; }
+    .kl-home-row-action { grid-row: 2; }
+    .kl-home-row-in-force { white-space: normal; overflow-wrap: anywhere; }
+  }
+}
+
+.kl-saved-include-empty {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 44px;
+  margin: 6px 0 0;
+  padding: 8px;
+  overflow-wrap: anywhere;
+  input { flex: none; margin: 0; }
+}
+
 .kl-search-start {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 1.5rem 0.75rem;
+  padding: 1rem 0.75rem;
   text-align: center;
   text-wrap: balance;
 
-  p { margin: 0; }
-  .btn { min-height: 44px; padding: 0.5em 0.75em; }
+  .btn { min-height: 44px; padding: 0.5em 0.75em; max-width: 100%; }
   small { color: var(--kl-text-muted); }
 }
 

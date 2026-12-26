@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import SearchHome from './SearchHome'
+import { useSavedMatches } from '../lib/savedMatches'
 import { NoResultsHelp } from './NoResultsHelp'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { useCriteriaHistory, resetCriteriaHistoryForTests } from '../stores/criteriaHistoryStore'
@@ -41,12 +42,17 @@ const loan = (id: number, over: Record<string, unknown> = {}): KivaLoan =>
 const LOANS = [1, 2, 3, 4].map((id) => loan(id))
 const withSector = (sector: string): Criteria => ({ ...freshCriteria(), loan: { ...freshCriteria().loan, sector } }) as Criteria
 
+function HomeWithMatches() {
+  const matches = useSavedMatches()
+  return <SearchHome matches={matches} />
+}
+
 function renderHome() {
   return render(
     <I18nProvider>
       <MemoryRouter initialEntries={['/search']}>
         <Routes>
-          <Route path="/search" element={<SearchHome />} />
+          <Route path="/search" element={<HomeWithMatches />} />
           <Route path="/basket" element={<div data-testid="basket-page" />} />
         </Routes>
       </MemoryRouter>
@@ -84,6 +90,7 @@ afterEach(() => {
 
 describe('first visit', () => {
   it('welcomes a newcomer with ready-made searches, each with what it finds now', async () => {
+    useUtilsStore.setState({ showAllLoans: true })
     loansReady()
     renderHome()
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Welcome to KivaLens')
@@ -95,15 +102,33 @@ describe('first visit', () => {
     expect(card('Quick Start')).toBeInTheDocument()
   })
 
-  it('keeps a starting point that finds nothing right now in its place, with Open disabled and the reason', async () => {
+  it('omits an empty ready-made panel and restores it when loans match again', async () => {
+    useUtilsStore.setState({ showAllLoans: true })
     kl.filter = vi.fn(() => []) as never
     loansReady()
     renderHome()
-    const start = card('Start with a ready-made search')
-    await waitFor(() => expect(within(start).getAllByText('0 loans').length).toBeGreaterThan(0))
-    const open = within(start).getAllByRole('button', { name: /^Open / })[0]
-    expect(open).toBeDisabled()
-    expect(open).toHaveAttribute('title', 'Finds no loans right now.')
+    await waitFor(() => expect(kl.filter).toHaveBeenCalled())
+    expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
+    kl.filter = vi.fn(() => LOANS) as never
+    act(() => useLoanStore.setState(s => ({ catalogVersion: s.catalogVersion + 1 })))
+    expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
+    await screen.findAllByText('4 loans')
+    expect(card('Start with a ready-made search')).toHaveTextContent('Expiring Soon')
+  })
+
+  it('filters before the six-row limit and hides portfolio suggestions with no loans', async () => {
+    useUtilsStore.setState({ lenderId: 'jane' })
+    const searches = Object.fromEntries(Array.from({ length: 7 }, (_, i) => ['Saved ' + i, withSector(i ? 'Retail' : 'Food')]))
+    useCriteriaStore.setState({ savedSearches: { ...savedSearchesBefore, ...searches } })
+    kl.filter = vi.fn((c: Criteria) => c.loan.sector === 'Retail' ? LOANS : []) as never
+    loansReady()
+    renderHome()
+    const saved = card('Your saved searches')
+    await waitFor(() => expect(within(saved).getAllByText('4 loans')).toHaveLength(6))
+    expect(saved).not.toHaveTextContent('Saved 0')
+    expect(saved).toHaveTextContent('Saved 6')
+    expect(saved).toHaveTextContent('All saved searches (7)')
+    expect(card('Your Kiva lending').querySelector('ul')).toBeNull()
   })
 })
 
@@ -132,7 +157,7 @@ describe('the basket', () => {
     rerender(
       <I18nProvider>
         <MemoryRouter initialEntries={['/search']}>
-          <SearchHome />
+          <HomeWithMatches />
         </MemoryRouter>
       </I18nProvider>,
     )

@@ -12,7 +12,7 @@ import { useCriteriaHistory } from '../stores/criteriaHistoryStore'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import type { Criteria, KivaLoan } from '../types'
 import { clearLinkArrival, sameSearch, useLinkArrival } from '../lib/arrival'
-import { postedAt, showMatches, useSavedMatches, useMatchView } from '../lib/savedMatches'
+import { postedAt, showMatches, type SavedSearchResults, useMatchView } from '../lib/savedMatches'
 import { currentVisit } from '../lib/visits'
 import { greeting, searchStages, type StageId } from '../lib/searchStages'
 import { criteriaDetails, describeCriteria, partnerLinesNotApplied, removalTitle, type DescribeDeps } from '../lib/describeCriteria'
@@ -40,9 +40,8 @@ import KivaImage from './KivaImage'
  * there's no summary anywhere of what the criteria is." It follows every change.
  *
  * Everything that decides a card is already in the browser when the page opens,
- * so the cards do not come and go as data arrives. Numbers that need the loan set
- * (how many loans a search finds, what is new) are counted once the page is idle
- * and fill in where a placeholder already stands.
+ * except saved-search lists. Keep pending counts distinct from confirmed zeroes,
+ * so a portfolio search remains available while its data arrives.
  */
 
 /** Built-in searches that need no lender ID: a newcomer's starting points. */
@@ -83,7 +82,73 @@ function Card({ title, tone, children }: { title: ReactNode; tone?: 'attention';
   )
 }
 
-export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void } = {}) {
+function SearchRows({ names, matches, stage, extra, onOpen }: {
+  names: string[]
+  matches: SavedSearchResults
+  stage: StageId
+  extra?: (name: string) => ReactNode
+  onOpen?: () => void
+}) {
+  const { t, number, locale } = useI18n()
+  const savedSearches = useCriteriaStore(s => s.savedSearches)
+  const lastKnown = useCriteriaStore(s => s.lastKnown)
+  const subset = useMatchView(s => s.subset)
+  // Open and the current-search mark share a cell so counts stay aligned.
+  return <ul className="kl-home-list">{names.map(name => {
+    const count = matches.counts?.get(name)?.total
+    const countText = count === null ? t('no_filters_set') : count === undefined
+      ? t('home_loans', { count: '…' })
+      : t(pluralCategory(locale, count) === 'one' ? 'home_loans_one' : 'home_loans', { count: number(count) })
+    const inForce = !subset && isSearchInForce(savedSearches[name], lastKnown)
+    return (
+      <li key={name} className="kl-home-row" aria-current={inForce ? 'true' : undefined}>
+        <span className="kl-home-row-name" title={t(name)}>
+          {t(name)}
+          {extra?.(name)}
+        </span>
+        <span className="kl-home-row-count">{countText}</span>
+        <span className="kl-home-row-action">
+          <span style={inForce ? KEEP_ROOM : undefined}>
+            <Button
+              size="sm"
+              variant="outline-secondary"
+              onClick={() => {
+                if (stage !== 'first_visit' || currentVisit().previousEnd === null) noteEvent(`home:${stage}`)
+                showMatches(name)
+                onOpen?.()
+              }}
+              aria-label={t('home_open_name', { name: t(name) })}
+            >
+              {t('home_open')}
+            </Button>
+          </span>
+          <span style={inForce ? undefined : KEEP_ROOM}>
+            <SearchInForceTag className="kl-home-row-in-force" />
+          </span>
+        </span>
+      </li>
+    )
+  })}</ul>
+}
+
+export function ReadyMadeSearches({ matches, onOpen, fallback }: {
+  matches: SavedSearchResults
+  onOpen?: () => void
+  fallback?: ReactNode
+}) {
+  const { t } = useI18n()
+  const saved = useCriteriaStore(s => s.savedSearches)
+  const points = STARTING_POINTS.filter(name => saved[name] && !matches.empty.has(name))
+  if (!points.length) return fallback ?? null
+  return (
+    <Card title={t('home_start_title')}>
+      <p className="kl-home-note">{t('home_start_body')}</p>
+      <SearchRows names={points} matches={matches} stage="first_visit" onOpen={onOpen} />
+    </Card>
+  )
+}
+
+export default function SearchHome({ matches, onEdit }: { matches: SavedSearchResults; onEdit?: (id: string) => void }) {
   const i18n = useI18n()
   const { t, tx, number, currency, relativeTime, locale, data } = i18n
   const navigate = useNavigate()
@@ -102,8 +167,6 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   const aiWidgetDisabled = useUtilsStore((s) => s.aiWidgetDisabled)
   const history = useCriteriaHistory((s) => s.history)
   const link = useLinkArrival()
-  const matches = useSavedMatches()
-  const subset = useMatchView(s => s.subset)
   const visit = useMemo(() => currentVisit(), [])
   const [now] = useState(() => Date.now())
 
@@ -176,51 +239,11 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
   }, [loansReady, allLoans, search, savedSearches, visit.previousEnd, stagesKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const one = (v: number) => pluralCategory(locale, v) === 'one'
-  const loansText = (count: number | undefined) =>
-    count === undefined ? t('home_loans', { count: '…' }) : t(one(count) ? 'home_loans_one' : 'home_loans', { count: number(count) })
+  const loansText = (count: number) => t(one(count) ? 'home_loans_one' : 'home_loans', { count: number(count) })
   const act = (stage: StageId) => noteEvent(`home:${stage}`)
-  const openSearch = (stage: StageId, name: string) => {
-    act(stage)
-    showMatches(name)
-  }
-  // A built-in starting point that finds nothing right now stays where it is (rows
-  // never jump as counts arrive), its Open disabled with the reason on hover. A
-  // lender's own search opens whatever it finds: they may want to change it. The
-  // search already in force says so in Open's place, since opening it would change
-  // nothing. Open and that mark share one cell, the one not in use hidden but keeping
-  // its room, so choosing a search moves no count, and every row's count lines up.
-  const searchRow = (stage: StageId, name: string, count: number | null | undefined, opts: { extra?: ReactNode; builtIn?: boolean } = {}) => {
-    const empty = !!opts.builtIn && count === 0
-    const inForce = !subset && isSearchInForce(savedSearches[name], lastKnown)
-    return (
-      <li key={name} className="kl-home-row" aria-current={inForce ? 'true' : undefined}>
-        <span className="kl-home-row-name" title={t(name)}>
-          {t(name)}
-          {opts.extra}
-        </span>
-        <span className="kl-home-row-count">{count === null ? t('no_filters_set') : loansText(count)}</span>
-        <span className="kl-home-row-action">
-          <span style={inForce ? KEEP_ROOM : undefined}>
-            <Button
-              size="sm"
-              variant="outline-secondary"
-              disabled={empty}
-              title={empty ? t('home_finds_none_now') : undefined}
-              onClick={() => openSearch(stage, name)}
-              aria-label={t('home_open_name', { name: t(name) })}
-            >
-              {t('home_open')}
-            </Button>
-          </span>
-          <span style={inForce ? undefined : KEEP_ROOM}>
-            <SearchInForceTag className="kl-home-row-in-force" />
-          </span>
-        </span>
-      </li>
-    )
-  }
+
   const newTag = (name: string) => {
-    const groups = matches?.get(name)
+    const groups = matches.counts?.get(name)
     if (!groups?.new_posts) return null
     const k = groups.new_posts.length
     const qualified = groups.newly_qualified
@@ -277,6 +300,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
     ? t(one(filteredLoans.length) ? 'home_search_finds_one' : 'home_search_finds', { count: number(filteredLoans.length) })
     : t('home_search_finds', { count: '…' })
 
+  let quickStart: ReactNode = null
   const cards: ReactNode[] = [
     <Card key="search" title={t('home_search_title')}>
       <p>
@@ -450,19 +474,22 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         </Card>,
       )
     } else if (stage === 'saved') {
-      cards.push(
+      const visible = ownSaved.filter(name => !matches.empty.has(name)).slice(0, SAVED_SHOWN)
+      if (visible.length) cards.push(
         <Card key={stage} title={t('home_saved_title')}>
-          <ul className="kl-home-list">{ownSaved.slice(0, SAVED_SHOWN).map((name) => searchRow(stage, name, matches?.get(name)?.total, { extra: <>{newTag(name)}{!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}</> }))}</ul>
-          {ownSaved.length > 0 ? (
-            <p className="kl-home-note">
-              <Link to="/saved" onClick={() => act(stage)}>{t('home_saved_all', { count: number(ownSaved.length) })}</Link>
-            </p>
-          ) : null}
+          <SearchRows names={visible} matches={matches} stage={stage} extra={name => <>
+            {newTag(name)}
+            {!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}
+          </>} />
+          <p className="kl-home-note">
+            <Link to="/saved" onClick={() => act(stage)}>{t('home_saved_all', { count: number(ownSaved.length) })}</Link>
+          </p>
         </Card>,
       )
     } else if (stage === 'lender') {
       const since = lenderObj?.member_since ? new Date(lenderObj.member_since).getUTCFullYear() : null
       const loanCount = lenderObj?.loan_count
+      const points = PORTFOLIO_POINTS.filter(name => savedSearches[name] && !matches.empty.has(name))
       cards.push(
         <Card key={stage} title={t('home_lender_title')}>
           <p>
@@ -472,10 +499,10 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
                 ? t(one(loanCount) ? 'home_lender_stats_one' : 'home_lender_stats', { count: number(loanCount), year: String(since) })
                 : t(one(loanCount) ? 'home_lender_stats_noyear_one' : 'home_lender_stats_noyear', { count: number(loanCount) })}
           </p>
-          <p className="kl-home-note">{t('home_lender_suggest')}</p>
-          <ul className="kl-home-list">
-            {PORTFOLIO_POINTS.filter((name) => savedSearches[name]).map((name) => searchRow(stage, name, matches?.get(name)?.total, { builtIn: true }))}
-          </ul>
+          {points.length > 0 && <>
+            <p className="kl-home-note">{t('home_lender_suggest')}</p>
+            <SearchRows names={points} matches={matches} stage={stage} />
+          </>}
           <p className="kl-home-note">
             <Link to="/stats" onClick={() => act(stage)}>{t('home_lender_stats_link')}</Link>
           </p>
@@ -494,17 +521,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
         </Card>,
       )
     } else if (stage === 'first_visit') {
-      const points = STARTING_POINTS.filter((name) => savedSearches[name])
-      if (points.length) {
-        cards.push(
-          <Card key={`${stage}-points`} title={t('home_start_title')}>
-            <p className="kl-home-note">{t('home_start_body')}</p>
-            <ul className="kl-home-list">{points.map((name) => searchRow(stage, name, matches?.get(name)?.total, { builtIn: true }))}</ul>
-          </Card>,
-        )
-      }
-      cards.push(
-        <Card key={stage} title={t('quick_start')}>
+      quickStart = (
+        <Card title={t('quick_start')}>
           <ol className="kl-home-steps">
             <li>{t('use_criteria_left_filter_loans')}</li>
             <li>{t('click_loan_review_details_repayment')}</li>
@@ -530,7 +548,7 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
             ) : null}
             <Link className="kl-home-link" to="/about">{t('learn_more')}</Link>
           </div>
-        </Card>,
+        </Card>
       )
     }
   }
@@ -539,6 +557,8 @@ export default function SearchHome({ onEdit }: { onEdit?: (id: string) => void }
     <div className="kl-home" data-aikl="welcome">
       <h2 className="kl-home-heading">{heading}</h2>
       {cards}
+      {hasQuery && <ReadyMadeSearches matches={matches} />}
+      {quickStart}
     </div>
   )
 }

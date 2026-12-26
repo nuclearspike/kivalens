@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Rivedi e paga',
   'home_few_title': 'Solo {count} prestiti corrispondono',
   'home_few_title_one': 'Solo {count} prestito corrisponde',
-  'home_finds_none_now': 'Al momento non trova nessun prestito.',
+  'saved_include_empty': 'Includi le ricerche senza risultati',
   'home_few_body': 'Rimuovendo uno di questi filtri ne troveresti di più:',
   'home_few_nothing': 'Rimuovere un solo filtro non ne troverebbe di più.',
   'home_few_remove': 'Rimuovi',

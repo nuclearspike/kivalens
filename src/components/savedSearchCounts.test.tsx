@@ -68,6 +68,34 @@ describe('the Saved tab says the whole search', () => {
   })
 })
 
+describe('saved searches with zero matches', () => {
+  it('keeps unknown counts in the menu and restores a hidden search after a catalog update', async () => {
+    kl.filter = (() => []) as never
+    render(<I18nProvider><MemoryRouter><SearchSwitcher /></MemoryRouter></I18nProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Saved Searches' }))
+    await waitFor(() => expect(countOf("Countries I Don't Have")).toBe('…'))
+    expect(countOf('Expiring Soon')).toBeUndefined()
+    kl.filter = (() => [1]) as never
+    act(() => useLoanStore.setState(s => ({ catalogVersion: s.catalogVersion + 1 })))
+    await waitFor(() => expect(countOf('Expiring Soon')).toBe('1'))
+  })
+
+  it('lets the lender manage searches with no matches and selects only visible rows', async () => {
+    pending = false
+    kl.filter = ((c: { loan: { sort?: string } }) => c.loan.sort === 'expiring' ? [1] : []) as never
+    render(<I18nProvider><MemoryRouter><SavedSearches /></MemoryRouter></I18nProvider>)
+    await waitFor(() => expect(countOf('Expiring Soon')).toBe('1'))
+    expect(countOf('Popular')).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: /select all/i }))
+    expect(document.querySelectorAll('.list-group input:checked')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include searches with no matches' }))
+    expect(countOf('Popular')).toBe('0')
+    expect(document.querySelectorAll('.list-group input:checked')).toHaveLength(1)
+    fireEvent.click(screen.getByText('Popular', { selector: 'span' }))
+    expect(screen.getByText('0 matching loans')).toBeInTheDocument()
+  })
+})
+
 describe('saved-search counts wait for the portfolio', () => {
   it('in the Saved Searches menu, counting again while it is open', async () => {
     render(

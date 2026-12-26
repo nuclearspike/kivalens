@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Vérifier et passer en caisse',
   'home_few_title': 'Seulement {count} prêts correspondent',
   'home_few_title_one': 'Seulement {count} prêt correspond',
-  'home_finds_none_now': 'Ne trouve aucun prêt pour le moment.',
+  'saved_include_empty': 'Inclure les recherches sans résultat',
   'home_few_body': 'Retirer l’un de ces filtres en trouverait plus :',
   'home_few_nothing': 'Retirer un seul filtre n’en trouverait pas plus.',
   'home_few_remove': 'Retirer',

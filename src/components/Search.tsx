@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useMatchView, useResultSubset, visibleLoans } from '../lib/savedMatches'
+import { useMatchView, useResultSubset, useSavedMatches, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
 import { Container, Col, Row, Alert, Button } from '../ui'
@@ -24,7 +24,7 @@ import { pluralCategory } from '../lib/pluralCategory'
 import { useShowCriteria } from '../lib/criteriaVisibility'
 import BalancingNote from './BalancingNote'
 import LenderIdNotice, { ExcludeNeedsLenderIdLine } from './LenderIdNotice'
-import SearchHome from './SearchHome'
+import SearchHome, { ReadyMadeSearches } from './SearchHome'
 
 // ---------------------------------------------------------------------------
 // Search page — criteria panel + loan list + detail area
@@ -40,6 +40,8 @@ export function Search() {
   const compare = useUtilsStore(s => s.compareLoans)
   const hasQuery = shouldRunSearch(criteria, showAll)
   const subset = useResultSubset(criteria)
+  const matches = useSavedMatches()
+  const focusResults = () => resultsRef.current?.focus({ preventScroll: true })
   const filteredLoans = useMemo(() => visibleLoans(allMatches, subset), [allMatches, subset])
   const downloading = useLoanStore((s) => s.downloading)
   const secondaryStatus = useLoanStore((s) => s.secondaryStatus)
@@ -179,16 +181,18 @@ export function Search() {
           <LenderIdNotice className="d-none d-md-block" />
 
           {!hasQuery ? (
-            <div className="kl-search-start">
-              <p>{t('search_start_hint')}</p>
-              <Button variant="primary" className="btn-wrap" aria-describedby="kl-show-all-note"
-                onClick={() => {
-                  setShowAllLoans(true)
-                  resultsRef.current?.focus({ preventScroll: true })
-                }}>
-                {t('search_show_all_action')}
-              </Button>
-              <small id="kl-show-all-note">{t('search_show_all_note')}</small>
+            <div className="kl-search-idle">
+              <ReadyMadeSearches matches={matches} onOpen={focusResults} fallback={<p>{t('search_start_hint')}</p>} />
+              <div className="kl-search-start">
+                <Button variant="primary" className="btn-wrap" aria-describedby="kl-show-all-note"
+                  onClick={() => {
+                    setShowAllLoans(true)
+                    focusResults()
+                  }}>
+                  {t('search_show_all_action')}
+                </Button>
+                <small id="kl-show-all-note">{t('search_show_all_note')}</small>
+              </div>
             </div>
           ) : <>
             {secondaryStatus ? (
@@ -239,7 +243,7 @@ export function Search() {
           {selectedId ? (
             <Loan loanId={selectedId} />
           ) : (
-            <SearchHome onEdit={editCriterion} />
+            <SearchHome matches={matches} onEdit={editCriterion} />
           )}
         </Col>
       </Row>

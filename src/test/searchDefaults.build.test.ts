@@ -95,6 +95,108 @@ async function measureStart(page: Page) {
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
 }
 
+async function measureReadyMade(page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  const idle = page.locator('.kl-search-idle')
+  const gaps = await idle.evaluate(el => {
+    const list = el.querySelector('.kl-home-list')!
+    const last = list.getBoundingClientRect()
+    const showAll = el.querySelector('.kl-search-start button')!.getBoundingClientRect()
+    const rows = Array.from(list.children, row => {
+      const name = row.querySelector('.kl-home-row-name')!.getBoundingClientRect()
+      const count = row.querySelector('.kl-home-row-count')!.getBoundingClientRect()
+      const button = row.querySelector('button')!
+      const box = button.getBoundingClientRect()
+      const css = getComputedStyle(button)
+      return {
+        gap: Math.min(...[name, count].map(text => Math.max(box.left - text.right, box.top - text.bottom))),
+        target: Math.min(box.width, box.height),
+        padding: [css.paddingTop, css.paddingRight, css.paddingBottom, css.paddingLeft].map(parseFloat),
+        overflow: row.scrollWidth - row.clientWidth,
+      }
+    })
+    return { rows, after: showAll.top - last.bottom, overflow: el.scrollWidth - el.clientWidth }
+  })
+  expect(gaps.overflow).toBe(0)
+  expect(gaps.after).toBeGreaterThanOrEqual(10)
+  expect(gaps.rows).toHaveLength(2)
+  for (const row of gaps.rows) {
+    expect(row.target).toBeGreaterThanOrEqual(44)
+    expect(row.gap, JSON.stringify(gaps)).toBeGreaterThanOrEqual(6)
+    expect(Math.min(...row.padding)).toBeGreaterThanOrEqual(6)
+    expect(Math.max(...row.padding)).toBeLessThanOrEqual(14)
+    expect(row.overflow).toBe(0)
+  }
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('offers matching searches above Show all, then beside the loans, and keeps zero rows accessible in Saved', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+    // Stable matches against the recorded catalog regardless of the current date.
+    await page.addInitScript(() => {
+      localStorage.setItem('all_criteria', JSON.stringify({
+        expiring_soon: { loan: { sector: 'Agriculture' }, partner: {}, portfolio: {} },
+        popular: { loan: { still_needed_min: 99999999 }, partner: {}, portfolio: {} },
+        pays_back_fast_ex_short: { loan: { still_needed_min: 1 }, partner: {}, portfolio: {} },
+      }))
+    })
+    await loadApp(page)
+    const idle = page.locator('.kl-search-idle')
+    const right = page.locator('.kl-home')
+    const heading = page.getByRole('heading', { name: 'Start with a ready-made search' })
+    await idle.getByText('1 loan', { exact: true }).waitFor()
+    expect(await heading.count()).toBe(1)
+    expect(await idle.getByText('Popular').count()).toBe(0)
+    await measureReadyMade(page)
+    await idle.getByRole('button', { name: 'Open Expiring Soon' }).press('Enter')
+    await page.locator('.loan_list_item').first().waitFor()
+    expect(await page.locator('.results-col').evaluate(el => el === document.activeElement)).toBe(true)
+    expect(await heading.count()).toBe(1)
+    expect(await right.locator('[aria-current=true]').filter({ hasText: 'Expiring Soon' }).count()).toBe(1)
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
+    await idle.getByText('1 loan', { exact: true }).waitFor()
+    await page.locator('[data-aikl="saved-searches"]').click()
+    expect(await page.locator('.kl-saved-switcher-menu').getByText('Popular').count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await page.locator('.kl-language-menu button').first().click()
+    await page.locator('.kl-language-menu-list [lang="de"]').click()
+    await page.locator('html[lang="de"]').waitFor()
+    await idle.locator('.kl-home-row').nth(1).waitFor()
+    await page.addStyleTag({ content: '.kl-search-idle *, .kl-saved-include-empty { font-size: 20px !important }' })
+    for (const width of [800, 360]) {
+      await page.setViewportSize({ width, height: 620 })
+      await measureReadyMade(page)
+      await measureStart(page)
+    }
+    await idle.locator('.kl-search-start button').click()
+    await page.locator('.loan_list_item').first().waitFor()
+    expect(await right.locator('.kl-home-row-action').count()).toBe(2)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.locator('[data-aikl="nav-saved"]').click()
+    const include = page.locator('.kl-saved-include-empty')
+    await include.waitFor()
+    expect(await page.locator('.saved-search-count').count()).toBe(2)
+    for (const width of [1440, 360]) {
+      await page.setViewportSize({ width, height: 740 })
+      const size = await include.evaluate(label => {
+        const input = label.querySelector('input')!.getBoundingClientRect()
+        const text = label.querySelector('span')!.getBoundingClientRect()
+        const css = getComputedStyle(label)
+        return [text.left - input.right, parseFloat(css.paddingLeft), label.clientHeight, label.scrollWidth - label.clientWidth]
+      })
+      expect(size[0]).toBeGreaterThanOrEqual(6)
+      expect(size[1]).toBe(8)
+      expect(size[2]).toBeGreaterThanOrEqual(44)
+      expect(size[3]).toBe(0)
+    }
+    await include.click()
+    expect(await page.locator('.saved-search-count').allTextContents()).toContain('0')
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 async function measureOptions(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const rows = await page.locator('.kl-search-options .form-check').evaluateAll(checks => checks.map(row => {

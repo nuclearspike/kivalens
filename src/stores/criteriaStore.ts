@@ -111,8 +111,9 @@ export function countSavedSearch(
     const found = kl.filter(running, false).length
     if (balancersInUse(running).some(([slice, include]) => kl.balancerPending?.(slice, include))) return undefined
     return found
-  } catch {
-    return 0
+  } catch (error) {
+    reportProblem('Count saved search matches: ' + reasonOf(error))
+    return undefined
   }
 }
 

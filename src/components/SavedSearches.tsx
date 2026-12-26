@@ -150,11 +150,16 @@ export function SavedSearches() {
   const getSavedSearch = useCriteriaStore((s) => s.getSavedSearch)
   const renameSearch = useCriteriaStore((s) => s.renameSearch)
   const deleteSearch = useCriteriaStore((s) => s.deleteSearch)
-  const matches = useSavedMatches()
+  const { counts: matches, empty } = useSavedMatches()
   const importSearches = useCriteriaStore((s) => s.importSearches)
   const savedSearches = useCriteriaStore((s) => s.savedSearches)
 
-  const searches = useMemo(() => Object.keys(savedSearches), [savedSearches])
+  const [includeEmpty, setIncludeEmpty] = useState(false)
+  const allSearches = useMemo(() => Object.keys(savedSearches), [savedSearches])
+  // Select, share and export checked searches only from the visible rows.
+  // Export All remains a complete backup, including searches with no loans.
+  const searches = useMemo(() => includeEmpty ? allSearches : allSearches.filter(name => !empty.has(name)),
+    [allSearches, empty, includeEmpty])
   const [selected, setSelected] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameTo, setRenameTo] = useState('')
@@ -332,7 +337,7 @@ export function SavedSearches() {
 
   const handleExportAll = useCallback(() => {
     const data: Record<string, SavedSearch | undefined> = {}
-    searches.forEach((name) => { data[name] = getSavedSearch(name) })
+    allSearches.forEach((name) => { data[name] = getSavedSearch(name) })
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -340,7 +345,7 @@ export function SavedSearches() {
     a.download = 'kivalens-saved-searches.json'
     a.click()
     URL.revokeObjectURL(url)
-  }, [searches, getSavedSearch])
+  }, [allSearches, getSavedSearch])
 
   const handleExportSelected = useCallback(() => {
     if (checkedNames.length === 0) {
@@ -539,7 +544,13 @@ export function SavedSearches() {
                 </ListGroup.Item>
               ))}
             </ListGroup>
-            {searches.length === 0 ? (
+            {(includeEmpty || searches.length < allSearches.length) && (
+              <label className="kl-saved-include-empty">
+                <input type="checkbox" checked={includeEmpty} onChange={e => setIncludeEmpty(e.target.checked)} />
+                <span>{t('saved_include_empty')}</span>
+              </label>
+            )}
+            {allSearches.length === 0 ? (
               <p style={{ color: 'var(--kl-text-muted)', padding: 12 }}>{t('no_saved_searches_yet')}</p>
             ) : null}
           </div>

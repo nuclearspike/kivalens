@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': '查看并结账',
   'home_few_title': '只有 {count} 笔贷款符合条件',
   'home_few_title_one': '只有 {count} 笔贷款符合条件',
-  'home_finds_none_now': '目前找不到任何贷款。',
+  'saved_include_empty': '显示没有匹配结果的搜索',
   'home_few_body': '移除其中一个筛选条件就能找到更多：',
   'home_few_nothing': '移除任何一个筛选条件都找不到更多。',
   'home_few_remove': '移除',

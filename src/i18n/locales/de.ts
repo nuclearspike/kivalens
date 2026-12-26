@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Prüfen und zur Kasse gehen',
   'home_few_title': 'Nur {count} Kredite passen',
   'home_few_title_one': 'Nur {count} Kredit passt',
-  'home_finds_none_now': 'Findet gerade keine Kredite.',
+  'saved_include_empty': 'Suchen ohne Treffer anzeigen',
   'home_few_body': 'Wenn Sie einen dieser Filter entfernen, finden Sie mehr:',
   'home_few_nothing': 'Auch wenn Sie einen einzelnen Filter entfernen, finden Sie nicht mehr.',
   'home_few_remove': 'Entfernen',

@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': '確認してチェックアウト',
   'home_few_title': '一致する融資は{count}件だけです',
   'home_few_title_one': '一致する融資は{count}件だけです',
-  'home_finds_none_now': '現在、該当する融資はありません。',
+  'saved_include_empty': '該当する融資がない検索も表示',
   'home_few_body': 'どれか1つの条件を解除すると、もっと見つかります：',
   'home_few_nothing': '条件を1つ解除しても、これ以上は見つかりません。',
   'home_few_remove': '解除',

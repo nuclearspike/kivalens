@@ -1450,7 +1450,7 @@ const catalog: Record<string, string> = {
   'home_basket_action': 'Bekijken en afrekenen',
   'home_few_title': 'Maar {count} leningen passen',
   'home_few_title_one': 'Maar {count} lening past',
-  'home_finds_none_now': 'Vindt op dit moment geen leningen.',
+  'saved_include_empty': 'Zoekopdrachten zonder resultaten tonen',
   'home_few_body': 'Als u een van deze filters verwijdert, vindt u er meer:',
   'home_few_nothing': 'Eén filter verwijderen levert er niet meer op.',
   'home_few_remove': 'Verwijderen',

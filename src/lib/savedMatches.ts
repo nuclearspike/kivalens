@@ -121,8 +121,21 @@ export function useSavedMatches() {
     }, 50)
     return () => clearTimeout(timer)
   }, [job])
-  return done?.job === job ? done.counts : undefined
+  // A refresh must not briefly put known zeroes back in the list. Retain only
+  // visibility for unchanged searches by the same lender, never stale numbers.
+  const empty = useMemo(() => {
+    const names = new Set<string>()
+    if (done?.job.lender === lender) {
+      for (const [name, match] of done.counts) {
+        if (match.total === 0 && done.job.saved[name] === saved[name]) names.add(name)
+      }
+    }
+    return names
+  }, [done, lender, saved])
+  return { counts: done?.job === job ? done.counts : undefined, empty }
 }
+
+export type SavedSearchResults = ReturnType<typeof useSavedMatches>
 
 // A local subset is never a change to the saved search, its URL or RSS feed.
 // The results still pass through the live search, including its sort and caps.

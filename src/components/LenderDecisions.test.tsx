@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { getKivaLoans } from '../api/kiva'
 import { useLoanStore, useCriteriaStore, useUtilsStore } from '../stores'
 import { useCompareStore } from '../stores/compareStore'
-import { countVisitMatches, useMatchView } from '../lib/savedMatches'
+import { countVisitMatches, useMatchView, useSavedMatches } from '../lib/savedMatches'
 import { searchChanges } from '../lib/searchChanges'
 import { initializeSearchDefaults } from '../stores/searchDefaults'
 import * as problems from '../lib/reportProblem'
@@ -93,6 +93,45 @@ it('waits for a filter on first load, refresh and Reset, without treating a sort
   expect(useUtilsStore.getState().showAllLoans).toBe(true)
   expect(results.getAllByRole('link')).toHaveLength(3)
   expect(useLoanStore.getState().basket).toHaveLength(0)
+})
+
+it('moves the ready-made searches from above Show all loans to the right and back on Reset', async () => {
+  useCriteriaStore.setState({ savedSearches: {
+    expiring_soon: { ...freshCriteria(), loan: { repaid_in_max: 8 } },
+    popular: { ...freshCriteria(), loan: { repaid_in_max: 6 } },
+  } })
+  useLoanStore.getState().filterLoans()
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  const results = document.querySelector<HTMLElement>('.results-col')!
+  const ready = () => screen.getByRole('region', { name: 'Start with a ready-made search' })
+  const showAll = () => within(results).getByRole('button', { name: 'Show all loans' })
+  expect(results).toContainElement(ready())
+  expect(ready().compareDocumentPosition(showAll()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.queryByText('Choose a filter to see loans here.')).toBeNull()
+  await within(ready()).findByText('2 loans')
+  expect(ready()).not.toHaveTextContent('Popular')
+  fireEvent.click(within(ready()).getByRole('button', { name: 'Open Expiring Soon' }))
+  expect(await screen.findByText('Borrower 1')).toBeVisible()
+  expect(results).toHaveFocus()
+  expect(document.querySelector('.kl-home')).toContainElement(ready())
+  expect(ready().querySelector('[aria-current=true]')).toHaveTextContent('Expiring Soon')
+  expect(useUtilsStore.getState().showAllLoans).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+  expect(results).toContainElement(ready())
+  fireEvent.click(showAll())
+  expect(document.querySelector('.kl-home')).toContainElement(ready())
+  expect(useUtilsStore.getState().showAllLoans).toBe(true)
+})
+
+it('keeps Show all and a filter hint available when all ready-made searches find zero loans', async () => {
+  useCriteriaStore.setState({ savedSearches: { popular: { ...freshCriteria(), loan: { repaid_in_max: 1 } } } })
+  useLoanStore.getState().filterLoans()
+  render(<MemoryRouter><Search /></MemoryRouter>)
+  expect(await screen.findByText('Choose a filter to see loans here.')).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show all loans' }))
+  expect(await screen.findByText('Borrower 1')).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Start with a ready-made search' })).toBeNull()
 })
 
 it('recognizes a saved search without a prior visit even if the Options write fails', () => {
@@ -198,11 +237,16 @@ it('previews and commits exactly the country spread the lender selects', () => {
   expect(useLoanStore.getState().basket.map(b => b.loan_id)).toEqual([1, 3])
 })
 
+function HomeWithMatches() {
+  const matches = useSavedMatches()
+  return <SearchHome matches={matches} />
+}
+
 it('offers the nearest useful bound on an empty search and restores the whole search', async () => {
   const c = { ...freshCriteria(), loan: { repaid_in_max: 6, sector: 'Agriculture' } }
   useCriteriaStore.setState({ lastKnown: c })
   useLoanStore.setState({ filteredLoans: [] })
-  render(<MemoryRouter><SearchHome /></MemoryRouter>)
+  render(<MemoryRouter><HomeWithMatches /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: /Repaid in.*up to 7/ }))
   expect(useCriteriaStore.getState().lastKnown.loan).toEqual({ repaid_in_max: 7, sector: 'Agriculture' })
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
@@ -212,7 +256,7 @@ it('offers the nearest useful bound on an empty search and restores the whole se
 it('removes only the selected summary line and previews the actual difference', async () => {
   useCriteriaStore.setState({ lastKnown: { ...freshCriteria(), loan: { repaid_in_max: 7, sector: 'Agriculture' } } })
   useLoanStore.setState({ filteredLoans: [loans[0]] })
-  render(<MemoryRouter><SearchHome /></MemoryRouter>)
+  render(<MemoryRouter><HomeWithMatches /></MemoryRouter>)
   const summary = within(screen.getByRole('region', { name: 'Your search' }))
   expect(await summary.findByText('+2')).toBeInTheDocument()
   fireEvent.click(summary.getByRole('button', { name: /Remove.*Repaid in/ }))

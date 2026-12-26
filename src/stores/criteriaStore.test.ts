@@ -274,13 +274,14 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
     expect(store().savedSearches['test-both-with-a-partner'].partner).toMatchObject({ direct: 'both' })
   })
 
-  it('counts a saved search in the mode it runs in, and counts one that cannot run as none', async () => {
+  it('counts a saved search in the mode it runs in and never hides a failed count as zero', async () => {
     const { countSavedSearch } = await import('./criteriaStore')
     const seen: unknown[] = []
     const kl = { filter: (c: unknown) => (seen.push(c), [1, 2, 3]) }
     expect(countSavedSearch(kl, crit({ partner: { direct: 'both', partners: '246' } }))).toBe(3)
     expect(seen[0]).toMatchObject({ partner: { direct: 'mfi', partners: '246' } })
-    expect(countSavedSearch({ filter: () => { throw new Error('not loaded') } }, crit(), true)).toBe(0)
+    expect(countSavedSearch({ filter: () => [] }, crit(), true)).toBe(0)
+    expect(countSavedSearch({ filter: () => { throw new Error('not loaded') } }, crit(), true)).toBeUndefined()
   })
 
   it("waits to count a search while a balancer it applies is still being read from the lender's portfolio", async () => {
