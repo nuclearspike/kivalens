@@ -30,6 +30,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the partner photo and scroll 
     await loan(first.id).click()
     await checked()
     await drawer.locator('.kl-partner-tab button').click()
+    await drawer.getByRole('button', { name: 'Detailed', exact: true }).click()
     const photo = drawer.locator('.PartnerDetail .KivaImage.loaded img')
     await photo.waitFor()
     await photo.evaluate(async el => {

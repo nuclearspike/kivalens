@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { drawerKey, readDrawer } from '../lib/drawerLayout'
 import * as problems from '../lib/reportProblem'
+import { useUtilsStore } from '../stores/utilsStore'
 import type { Partner } from '../types'
 import PartnerDetail from './PartnerDetail'
 
@@ -69,9 +70,12 @@ it('keeps a conditional layout available even on a partner with no matching valu
   expect(screen.getByText('Secular note')).toBeVisible()
 })
 
-it('reports damaged layout data and falls back to Detailed', () => {
+it.each(['basic', 'detailed'] as const)('uses the %s visit default for absent or damaged layouts', mode => {
+  vi.spyOn(useUtilsStore, 'getState').mockReturnValue({ ...useUtilsStore.getState(), defaultResultMode: mode })
+  expect(readDrawer('details')).toEqual({ mode })
+  expect(readDrawer('partner')).toEqual({ mode })
   const report = vi.spyOn(problems, 'reportProblem').mockImplementation(() => {})
   localStorage.setItem(key, JSON.stringify({ mode: 'custom', custom: { sections: { hidden: 1 } } }))
-  expect(readDrawer('partner')).toEqual({ mode: 'detailed' })
+  expect(readDrawer('partner')).toEqual({ mode })
   expect(report).toHaveBeenCalledWith('Read loan drawer layout: Invalid drawer field list')
 })

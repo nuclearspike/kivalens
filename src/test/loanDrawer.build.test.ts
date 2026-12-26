@@ -43,6 +43,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('closes the loan beside Lend and ret
     expect(await drawer.evaluate(el => getComputedStyle(el).transitionDuration)).not.toBe('0s')
     await checkHeader(page, 'Lend', 'Close')
     expect(await layout.evaluate(el => !!el.closest('[inert]'))).toBe(true)
+    // Use the longer view so the drawer scrolls even when Basic fits.
+    await drawer.getByRole('button', { name: 'Detailed', exact: true }).click()
     const top = (await close.boundingBox())!.y
     await drawer.evaluate(el => { el.scrollTop = el.scrollHeight })
     expect(await drawer.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
@@ -136,6 +138,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the loan in view through a ph
     }
     await fitsPhone()
     await checkHeader(page, 'Lend', 'Close')
+    await drawer.getByRole('button', { name: 'Detailed', exact: true }).tap()
     const facts = (await drawer.locator('.kl-facts').boundingBox())!
     const chart = (await drawer.locator('.recharts-wrapper').boundingBox())!
     expect(chart.y).toBeGreaterThan(facts.y + facts.height)
@@ -190,6 +193,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('a right swipe closes the phone draw
     await drawer.locator('.kl-facts').waitFor()
     const settle = () => drawer.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
     await settle()
+    await drawer.getByRole('button', { name: 'Detailed', exact: true }).tap()
     const address = page.url()
     const session = await page.context().newCDPSession(page)
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', x?: number, y = 300) =>

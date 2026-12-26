@@ -1,3 +1,4 @@
+import { useUtilsStore } from '../stores/utilsStore'
 import type { LayoutPreference } from './layoutFields'
 import { orderedFields } from './criteriaLayout'
 import { reasonOf, reportProblem } from './reportProblem'
@@ -51,16 +52,19 @@ function parseDesign(value: unknown): DrawerDesign {
   }))
 }
 
+// Match the cards' visit default, never the lender's separate card choice.
+export const defaultDrawerMode = () => useUtilsStore.getState().defaultResultMode
+
 export function readDrawer(tab: DrawerTab): DrawerSettings {
   try {
     const raw = localStorage.getItem(drawerKey(tab))
-    if (!raw) return { mode: 'detailed' }
+    if (!raw) return { mode: defaultDrawerMode() }
     const { mode, custom } = JSON.parse(raw)
     if (mode !== 'basic' && mode !== 'detailed' && mode !== 'custom') throw new Error('Invalid drawer mode')
     return { mode, custom: custom === undefined && mode !== 'custom' ? undefined : parseDesign(custom) }
   } catch (error) {
     reportProblem('Read loan drawer layout: ' + reasonOf(error))
-    return { mode: 'detailed' }
+    return { mode: defaultDrawerMode() }
   }
 }
 

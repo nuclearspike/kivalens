@@ -2,9 +2,10 @@
 import '@testing-library/jest-dom/vitest'
 import { cloneElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
+import { drawerKey } from '../lib/drawerLayout'
 import { getKivaLoans, Loans } from '../api/kiva'
 import { ResultProcessors } from '../api/kivajs/ResultProcessors'
 import { req } from '../api/kivajs/req'
@@ -74,6 +75,8 @@ function showLoan(loan: KivaLoan) {
       </MemoryRouter>
     </I18nProvider>,
   )
+  // The repayment chart and percentage milestones are in Detailed.
+  fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
 }
 
 function showBasket(loan: KivaLoan) {
@@ -132,6 +135,7 @@ afterEach(() => {
   kl.fetchDescrAndRepayments = saved.fetchRepay
   useLoanStore.setState({ loans: [], filteredLoans: [], basket: [] })
   localStorage.removeItem('loan_active_tab')
+  localStorage.removeItem(drawerKey('details'))
   Element.prototype.scrollIntoView = savedScroll
 })
 

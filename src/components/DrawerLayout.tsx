@@ -4,7 +4,7 @@ import { useI18n } from '../i18n'
 import { Button } from '../ui'
 import { orderedFields, type LayoutPreference } from '../lib/criteriaLayout'
 import {
-  allVisible, basicDesign, drawerKey, hasSelection, readDrawer, saveDrawer, visible,
+  allVisible, basicDesign, defaultDrawerMode, drawerKey, hasSelection, readDrawer, saveDrawer, visible,
   type DrawerDesign, type DrawerSettings, type DrawerTab,
 } from '../lib/drawerLayout'
 import LayoutEditor, { type LayoutField } from './LayoutEditor'
@@ -76,7 +76,9 @@ function DrawerDialog({ title, sections, initial, onSave, onClose }: {
       </div>
       <div className="kl-layout-actions">
         {(empty || failed) && <p role="alert">{t(empty ? 'result_empty' : 'layout_save_failed')}</p>}
-        <button type="button" className="kl-link-button" onClick={() => setDraft({})}>{t('layout_defaults')}</button>
+        <button type="button" className="kl-link-button" onClick={() => setDraft(defaultDrawerMode() === 'basic' ? basicDesign(sections) : {})}>
+          {t('layout_defaults')}
+        </button>
         <Button variant="outline-secondary" onClick={onClose}>{t('cancel')}</Button>
         <Button variant="primary" disabled={empty} onClick={() => {
           if (onSave(draft)) onClose()
@@ -141,7 +143,10 @@ function ConfigurableTab({ tab, sections }: { tab: DrawerTab; sections: DrawerSe
           ref={mode === 'custom' ? customButton : undefined} title={edit ? title : labels[mode]}
           aria-haspopup={edit ? 'dialog' : undefined} onClick={() => {
             if (edit) { setFailed(false); setEditing(true) }
-            else if (!selected) setFailed(!apply({ ...settings, mode }))
+            else {
+              // Selecting the visit default also saves it for future visits.
+              setFailed(!apply({ ...settings, mode }))
+            }
           }}>
           <ViewIcon mode={mode} editing={selected && edit} />
           <span>{labels[mode]}</span>

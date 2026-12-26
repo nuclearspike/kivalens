@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
+import { drawerKey } from '../lib/drawerLayout'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import type { Criteria, KivaLoan } from '../types'
@@ -23,6 +24,7 @@ const initialCriteria = useCriteriaStore.getState()
 
 afterEach(() => {
   cleanup()
+  localStorage.removeItem(drawerKey('details'))
   vi.restoreAllMocks()
   Object.assign(kl, original)
   useLoanStore.setState({ loans: [], filteredLoans: [], basket: [] })
@@ -63,6 +65,7 @@ describe('the saved searches a loan matches', () => {
         </MemoryRouter>
       </I18nProvider>,
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
     const matches = () => screen.getByText('Matches Saved Searches').nextElementSibling?.textContent ?? ''
     expect(matches()).toMatch(/everything/)
     expect(matches()).not.toMatch(/new_countries/)

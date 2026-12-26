@@ -17,9 +17,66 @@ async function openLoan(page: Page) {
   const loan = (id: number) => page.locator('.loan_list_item[href^="/loans/' + id + '"]')
   await loan(first.id).click()
   const drawer = page.locator('.kl-loan-drawer')
-  await drawer.locator('.recharts-wrapper').waitFor()
+  await drawer.locator('.kl-facts').waitFor()
   return { drawer, next: loan(second.id) }
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('starts new lenders in Basic and remembers explicit choices on each tab', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+    const { drawer, next } = await openLoan(page)
+    const mode = (name: string) => drawer.locator('.kl-drawer-modes').getByRole('button', { name, exact: true })
+    const details = drawer.locator('.kl-loan-tabs button').nth(1)
+    const partner = drawer.locator('.kl-partner-tab button')
+    const graph = drawer.locator('.recharts-wrapper')
+    expect(await page.locator('.kl-layout-options input:checked').inputValue()).toBe('simple')
+    expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Basic')
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    expect(await graph.count()).toBe(0)
+    await mode('Custom').click()
+    const dialog = page.locator('.kl-drawer-dialog[open]')
+    const graphChoice = dialog.locator('[data-field="graph"] input')
+    expect(await graphChoice.isChecked()).toBe(false)
+    await graphChoice.check()
+    await dialog.getByRole('button', { name: 'Restore defaults' }).click()
+    expect(await graphChoice.isChecked()).toBe(false)
+    await page.keyboard.press('Escape')
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    await mode('Detailed').click()
+    await graph.waitFor()
+    await partner.click()
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    expect(await drawer.locator('.PartnerDetail').innerText()).not.toContain('Profitability')
+    // Selecting the current default is also a choice for the next visit.
+    await mode('Basic').click()
+    await next.click()
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    await details.click()
+    await graph.waitFor()
+    await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+    await page.reload()
+    await graph.waitFor()
+    expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
+
+    // In a later visit the unsaved card default changes, but both tab choices stay.
+    await page.addInitScript(() => {
+      const then = Date.now() - 2 * 60 * 60_000
+      localStorage.setItem('kl_visits', JSON.stringify({ start: then, seen: then, previousEnd: null }))
+    })
+    await page.reload()
+    await graph.waitFor()
+    expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Detailed')
+    await partner.click()
+    expect(await mode('Basic').getAttribute('aria-pressed')).toBe('true')
+    await mode('Detailed').click()
+    await page.reload()
+    expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
+    expect(await drawer.locator('.PartnerDetail').innerText()).toContain('Profitability')
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout across modes, loans and visits', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -32,6 +89,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout ac
     const group = (name: string) => dialog.locator('[data-group="drawer-' + name + '"]')
     const box = (key: string, section = 'sections') => group(section).locator('[data-field="' + key + '"] input')
     const save = dialog.getByRole('button', { name: 'Save layout' })
+    await mode('Detailed').click()
+    await drawer.locator('.recharts-wrapper').waitFor()
     // Check the actual facts and spacing, including the amount fields, now
     // that one renderer owns all labels instead of separate blocks of JSX.
     const facts = await drawer.locator('.kl-facts > div').evaluateAll(rows => rows.map((el, i) => ({
@@ -63,6 +122,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout ac
     expect(await drawer.locator('[data-section]').first().getAttribute('data-section')).toBe('repayments')
     expect(await drawer.locator('[data-section="repayments"]').innerText()).toMatch(/^Final/)
     await drawer.locator('.kl-partner-tab button').click()
+    await mode('Detailed').click()
     expect(await mode('Detailed').getAttribute('aria-pressed')).toBe('true')
     const profile = drawer.locator('.PartnerDetail .kl-drawer-content')
     expect(await profile.innerText()).toContain('Profitability')
@@ -185,6 +245,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('fits both editors on desktop and a 
         await drawer.locator('.kl-loan-tabs button').nth(tab).click()
         await page.evaluate(() => document.fonts.ready)
         await measureModes(drawer, labels)
+        expect(await drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe(labels[0])
+        await drawer.getByRole('button', { name: labels[1], exact: true }).click()
         await custom.click()
         await measureEditor(dialog)
         const sectionRows = dialog.locator('[data-group="drawer-sections"] li')
