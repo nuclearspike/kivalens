@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Wählen Sie Suchkriterien nach Thema oder spaltenweise aus. Sie können mehrere Themen kombinieren.',
   'news_criteria_keys': 'Klicken Sie zuerst auf den Griff oder wählen Sie ihn mit der Tabulatortaste aus. Verschieben Sie dann das Kriterium mit den Pfeiltasten.',
   'news_filter_count': 'Zeigen Sie mit der Maus auf das Kreuz neben einem Filter, um zu sehen, wie sich die Anzahl der Ergebnisse ohne diesen Filter ändern würde.',
+  'news_drawer_layouts': 'Wählen Sie auf den Tabs „Details“ und „Partner“ die Ansicht „Eigene“, um Abschnitte und Felder auszublenden oder neu anzuordnen.',
+  'news_hide_ask': 'Mit „Ausblenden“ verbergen Sie „KivaLens fragen“. Unter „Einstellungen → KI-Assistent“ können Sie die Schaltfläche wieder anzeigen.',
   'news_named_cards': 'Speichern Sie mehrere eigene Layouts für die Kreditansicht und wechseln Sie zwischen ihnen.',
   'news_first_cards': 'Neue Kreditgeber starten mit dem Layout „Einfach“. Ihr bisheriges Layout bleibt erhalten.',
   'news_borrower_region': 'Filtern Sie Kredite nach der Region der Kreditnehmer. Im Layout „Einfach“ finden Sie „Länder“ unter „Weitere Kriterien“.',

@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
+  'news_drawer_layouts': 'Kies Aangepast op de tabbladen Details en Partner om secties en velden te verbergen of de volgorde te wijzigen.',
+  'news_hide_ask': 'Kies Verbergen naast Vraag KivaLens. Via Opties → AI-assistent kun je de knop weer tonen.',
   'news_named_cards': 'Bewaar meerdere eigen indelingen voor leningkaarten en wissel ertussen.',
   'news_first_cards': 'Nieuwe uitleners beginnen met de weergave Basis. Je huidige indeling blijft behouden.',
   'news_borrower_region': 'Filter leningen op de regio van de lener. In Eenvoudig vind je Landen onder Meer criteria.',
