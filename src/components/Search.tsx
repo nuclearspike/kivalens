@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMatchView, useResultSubset, useSavedMatches, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
@@ -25,6 +25,65 @@ import { useShowCriteria } from '../lib/criteriaVisibility'
 import BalancingNote from './BalancingNote'
 import LenderIdNotice, { ExcludeNeedsLenderIdLine } from './LenderIdNotice'
 import SearchHome, { ReadyMadeSearches } from './SearchHome'
+
+// The Search cards and the loan have separate scroll areas. Keep the cards
+// mounted under the loan, out of the tab order until the lender returns.
+function LoanDrawer({ loanId, children }: { loanId: number | null; children: ReactNode }) {
+  const { t } = useI18n()
+  const navigate = useNavigate()
+  const { search } = useLocation()
+  const home = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const [shown, setShown] = useState(loanId)
+  if (loanId && loanId !== shown) setShown(loanId)
+
+  function closeLoan() {
+    // A shared loan link need not have a Search entry behind it.
+    navigate({ pathname: '/search', search }, { replace: true })
+  }
+
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!el) return
+    if (loanId) {
+      opener.current = document.activeElement?.closest<HTMLElement>('.loan_list_item') ?? null
+      el.scrollTop = 0
+      el.focus({ preventScroll: true })
+      return
+    }
+
+    // The list may have changed or scrolled off screen above the cards on a phone.
+    const link = opener.current
+    const rect = link?.getBoundingClientRect()
+    const target = rect && rect.bottom > 0 && rect.top < window.innerHeight ? link : home.current
+    target?.focus({ preventScroll: true })
+
+    // The route changes immediately. Retain the inert loan only for the slide
+    // out, unless a new loan opens first. Reduced motion has nothing to await.
+    let current = true
+    Promise.allSettled(el.getAnimations().map(a => a.finished)).then(() => {
+      if (current) setShown(null)
+    })
+    return () => { current = false }
+  }, [loanId])
+
+  return (
+    <>
+      <div ref={home} className="kl-search-home" tabIndex={-1} inert={!!loanId}>{children}</div>
+      {shown ? (
+        <section ref={panel} className="kl-loan-drawer" aria-label={t('loan')} tabIndex={-1} inert={!loanId}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return
+            event.preventDefault()
+            closeLoan()
+          }}>
+          <Loan loanId={shown} onClose={closeLoan} />
+        </section>
+      ) : null}
+    </>
+  )
+}
 
 // ---------------------------------------------------------------------------
 // Search page — criteria panel + loan list + detail area
@@ -61,11 +120,11 @@ export function Search() {
     countGaps.alreadyLentHidden > 0 && t(pluralCategory(locale, countGaps.alreadyLentHidden) === 'one' ? 'already_lent_hidden_one' : 'already_lent_hidden', { count: number(countGaps.alreadyLentHidden) }),
     countGaps.heldByCaps > 0 && capsText && t(pluralCategory(locale, countGaps.heldByCaps) === 'one' ? 'held_by_caps_one' : 'held_by_caps', { count: number(countGaps.heldByCaps), caps: capsText }),
   ].filter(Boolean) as string[]
-  const selectedId = useLoanStore((s) => s.selectedId)
   // A loan opened from the list opens below it on a phone; see useRevealOnOpen.
   const detailRef = useRevealOnOpen<HTMLDivElement>()
   const setSelectedId = useLoanStore((s) => s.setSelectedId)
   const { id: routeLoanId } = useParams<{ id: string }>()
+  const selectedId = routeLoanId ? parseInt(routeLoanId, 10) : null
   const [searchParams, setSearchParams] = useSearchParams()
   const presetHandled = useRef(false)
 
@@ -97,11 +156,10 @@ export function Search() {
   // then takes itself out of the address, so this turns on by that same render.
   useCriteriaInUrl(!searchParams.has('preset') && !searchParams.has('tab'))
 
-  // /loans/:id pre-selects the loan; plain /search shows the start panel (SearchHome).
-  // The URL is the source of truth for the right-hand panel.
+  // The route owns the drawer. Keep the results highlight and Ask in sync.
   useEffect(() => {
-    setSelectedId(routeLoanId ? parseInt(routeLoanId, 10) : null)
-  }, [routeLoanId, setSelectedId])
+    setSelectedId(selectedId)
+  }, [selectedId, setSelectedId])
 
   const [showCriteria, toggleShowCriteria] = useShowCriteria()
   const layout = useSearchLayout(showCriteria ? undefined : toggleShowCriteria)
@@ -238,13 +296,10 @@ export function Search() {
           </>}
         </Col>
 
-        {/* Loan detail panel, or the start panel when no loan is open */}
-        <Col ref={detailRef} md={detailCol} style={{ overflowY: 'auto', maxHeight: 'calc(100vh - 60px)', borderLeft: '1px solid var(--kl-border)' }}>
-          {selectedId ? (
-            <Loan loanId={selectedId} />
-          ) : (
+        <Col ref={detailRef} md={detailCol} className="kl-search-detail">
+          <LoanDrawer loanId={selectedId}>
             <SearchHome matches={matches} onEdit={editCriterion} />
-          )}
+          </LoanDrawer>
         </Col>
       </Row>
     </Container>

@@ -563,6 +563,87 @@ body {
   font-size: $kl-font-size-base;
 }
 
+// A press is visible before the router paints the new selection.
+.results-col .loan_list_item:active,
+.kl-loan-actions .btn:active {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+// Search and the loan each own their scroll position. Clip the slide at the
+// column edges so the other two columns stay visible and usable.
+.kl-search-detail {
+  position: relative;
+  overflow: clip;
+  border-left: 1px solid $kl-border;
+  height: calc(100vh - 60px);
+}
+
+.kl-search-home {
+  height: 100%;
+  overflow: auto;
+}
+
+.kl-loan-drawer {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding-inline: $kl-spacing-lg;
+  background: var(--kl-bg);
+  box-shadow: -4px 0 12px var(--kl-shadow);
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 180ms ease-out;
+    &[inert] { transform: translateX(100%); }
+    @starting-style { transform: translateX(100%); }
+  }
+
+  .kl-loan-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--kl-bg);
+  }
+}
+
+.kl-loan-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px 8px;
+
+  h1, h3 {
+    flex: 1 1 7rem;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  h1 { font-size: clamp(1.5rem, 6cqi, 39px); }
+}
+
+.kl-loan-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  max-width: 100%;
+
+  .btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0.3em 0.65em;
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  .kl-loan-close {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    padding: 0;
+  }
+}
+
 // Loan detail tabs: only the partner's name can shrink to an ellipsis.
 .Loan { container-type: inline-size; }
 .nav-tabs.kl-loan-tabs {

@@ -142,7 +142,7 @@ const IMAGE_TAB = 1
 const DETAILS_TAB = 2
 const PARTNER_TAB = 3
 
-export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
+export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number; onClose?: () => void } = {}) {
   const { t, data, sector, date, relativeTime, locale, number, currency } = useI18n()
   const { id } = useParams<{ id: string }>()
   const loanId = loanIdProp ?? parseInt(id ?? '0', 10)
@@ -211,11 +211,20 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
     return stored ? parseInt(stored, 10) : DETAILS_TAB
   })
 
+  const closeButton = onClose && (
+    <button type="button" className="btn btn-light kl-loan-close" aria-label={t('close')} title={t('close')} onClick={onClose}>
+      <svg viewBox="0 0 16 16" width="1.1em" height="1.1em" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <path d="M2 2l12 12M14 2L2 14" />
+      </svg>
+    </button>
+  )
+
   if (!loan) {
     return (
-      <div className="p-3">
+      <header className="kl-loan-header">
         <h3>{t('loading_ellipsis')}</h3>
-      </div>
+        <div className="kl-loan-actions">{closeButton}</div>
+      </header>
     )
   }
 
@@ -300,55 +309,56 @@ export default function Loan({ loanId: loanIdProp }: { loanId?: number } = {}) {
 
   return (
     <div className="Loan">
-      {/* Header — h1 with the lend control floated right, as the original */}
-      <h1 style={{ marginTop: 0 }}>
-        {/* floated first so it always occupies the upper right, even when
-            the borrower name wraps */}
-        {inBasket ? (
-          <button className="btn btn-danger float_right" onClick={handleRemove}>
-             {t('remove_basket')}
-          </button>
-        ) : exceedsLimit ? (
-          <button className="btn btn-success float_right" disabled>
-            {t('lend')} · {t('basket_limit_reached')}
-          </button>
-        ) : (
-          // One button and no amount to pick beside it: a choice here would be one
-          // Kiva never sees. Its hint names the amount the loan is added at.
-          <button
-            className="btn btn-success float_right"
-            disabled={loan.status !== 'fundraising' || detailLoading || detailError}
-            title={t('lend_adds_at_amount', { amount: lendAmount })}
-            onClick={handleLend}
-          >
-            {t('lend')}
-          </button>
-        )}
-
-        <a href={loanUrl} target="_blank" rel="noopener noreferrer" title={t('view_kiva')}>
-          <span
-            style={{
-              display: 'inline-block',
-              width: 18,
-              height: 18,
-              lineHeight: '18px',
-              borderRadius: '50%',
-              background: 'var(--kl-green)',
-              color: '#fff',
-              textAlign: 'center',
-              fontSize: 11,
-              fontWeight: 700,
-              verticalAlign: 'middle',
-              marginRight: 6,
-              position: 'relative',
-              top: -2,
-            }}
-          >
-            K
-          </span>
-        </a>
-        {loan.name}
-      </h1>
+      <header className="kl-loan-header">
+        <h1>
+          <a href={loanUrl} target="_blank" rel="noopener noreferrer" title={t('view_kiva')}>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 18,
+                height: 18,
+                lineHeight: '18px',
+                borderRadius: '50%',
+                background: 'var(--kl-green)',
+                color: '#fff',
+                textAlign: 'center',
+                fontSize: 11,
+                fontWeight: 700,
+                verticalAlign: 'middle',
+                marginRight: 6,
+                position: 'relative',
+                top: -2,
+              }}
+            >
+              K
+            </span>
+          </a>
+          {loan.name}
+        </h1>
+        <div className="kl-loan-actions">
+          {inBasket ? (
+            <button className="btn btn-danger" onClick={handleRemove}>
+              {t('remove_basket')}
+            </button>
+          ) : exceedsLimit ? (
+            <button className="btn btn-success" disabled>
+              {t('lend')} · {t('basket_limit_reached')}
+            </button>
+          ) : (
+            // One button and no amount to pick beside it: a choice here would be one
+            // Kiva never sees. Its hint names the amount the loan is added at.
+            <button
+              className="btn btn-success"
+              disabled={loan.status !== 'fundraising' || detailLoading || detailError}
+              title={t('lend_adds_at_amount', { amount: lendAmount })}
+              onClick={handleLend}
+            >
+              {t('lend')}
+            </button>
+          )}
+          {closeButton}
+        </div>
+      </header>
 
       {detailError && (
         <div className="alert alert-warning" role="alert">
