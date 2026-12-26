@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Seleziona i criteri di ricerca per tema o per colonna. Puoi combinare più temi.',
   'news_criteria_keys': 'Per spostare un criterio con i tasti freccia, fai prima clic sulla maniglia o premi Tab per raggiungerla.',
   'news_filter_count': 'Passa il puntatore sul pulsante per rimuovere un filtro e vedrai come cambierebbe il numero di risultati.',
+  'news_keep_detailed': 'Se Dettagliata era la tua vista predefinita, la mantieni anche se non l’hai mai selezionata.',
   'news_sticky_basic': 'Alle visite successive, i nuovi prestatori mantengono i criteri in modalità Semplice e la vista Base finché non scelgono un altro layout.',
   'news_basic_drawer': 'Alla prima visita, le schede Dettagli e Partner si aprono nella vista Base. Ogni scheda ricorda la vista scelta.',
   'news_drawer_layouts': 'Nelle schede Dettagli e Partner, scegli Personale per nascondere o riordinare sezioni e campi.',

@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
+  'news_keep_detailed': 'Als Uitgebreid je standaardweergave was, behoud je die ook als je deze nooit zelf hebt gekozen.',
   'news_sticky_basic': 'Nieuwe uitleners behouden bij elk bezoek de weergave Eenvoudig voor zoekcriteria en Basis voor leningen en partners totdat ze een andere indeling kiezen.',
   'news_basic_drawer': 'Bij je eerste bezoek openen Details en Partner in de weergave Basis. Elk tabblad onthoudt je keuze.',
   'news_drawer_layouts': 'Kies Aangepast op de tabbladen Details en Partner om secties en velden te verbergen of de volgorde te wijzigen.',

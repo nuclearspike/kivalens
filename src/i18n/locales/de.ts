@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Wählen Sie Suchkriterien nach Thema oder spaltenweise aus. Sie können mehrere Themen kombinieren.',
   'news_criteria_keys': 'Klicken Sie zuerst auf den Griff oder wählen Sie ihn mit der Tabulatortaste aus. Verschieben Sie dann das Kriterium mit den Pfeiltasten.',
   'news_filter_count': 'Zeigen Sie mit der Maus auf das Kreuz neben einem Filter, um zu sehen, wie sich die Anzahl der Ergebnisse ohne diesen Filter ändern würde.',
+  'news_keep_detailed': 'Wenn „Detailliert“ bisher Ihre Standardansicht war, bleibt sie auch ohne ausdrückliche Auswahl erhalten.',
   'news_sticky_basic': 'Neue Kreditgeber behalten bei weiteren Besuchen die Ansicht „Einfach“ für Suchkriterien, Kredite und Partner, bis sie eine andere Ansicht wählen.',
   'news_basic_drawer': 'Beim ersten Besuch öffnen sich „Details“ und „Partner“ in der Ansicht „Einfach“. Jeder Tab merkt sich Ihre Auswahl.',
   'news_drawer_layouts': 'Wählen Sie auf den Tabs „Details“ und „Partner“ die Ansicht „Eigene“, um Abschnitte und Felder auszublenden oder neu anzuordnen.',
