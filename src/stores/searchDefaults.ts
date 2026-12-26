@@ -23,6 +23,7 @@ export function initializeSearchDefaults(visit: VisitRecord) {
   try {
     useUtilsStore.setState({
       defaultLayout: 'all',
+      defaultResultMode: 'detailed',
       showAllLoans: showAllLoansChosen ? showAllLoans : true,
     })
   } catch (error) {

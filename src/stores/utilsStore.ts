@@ -47,6 +47,7 @@ export interface UtilsState {
   showAllLoans: boolean
   showAllLoansChosen: boolean
   defaultLayout: 'simple' | 'all'
+  defaultResultMode: 'basic' | 'detailed'
   /** Sticky sort for criteria multi-select dropdowns: alphabetical or by count. */
   criteriaSortMode: 'abc' | 'count'
   /** Sticky: the Teams graphs draw Kiva's totals as sent instead of totalled in date order. */
@@ -113,6 +114,7 @@ export const useUtilsStore = create<UtilsState & UtilsActions>()(
       showAllLoans: false,
       showAllLoansChosen: false,
       defaultLayout: 'simple',
+      defaultResultMode: 'basic',
       criteriaSortMode: 'count',
       teamGraphsRaw: false,
       aiServerEnabled: null,

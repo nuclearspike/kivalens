@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { cardHeight, defaultCard, maxCardHeight, minimumHeight, parseResultLayout, visibleDetails } from './resultLayout'
 
 describe('result layout preferences', () => {
-  it('defaults to Detailed and retains custom choices while another layout is active', () => {
-    expect(parseResultLayout(null)).toEqual({ mode: 'detailed' })
+  it('uses the visit default only if there is no saved layout', () => {
+    expect(parseResultLayout(null, 'basic')).toEqual({ mode: 'basic' })
+    expect(parseResultLayout(null, 'detailed')).toEqual({ mode: 'detailed' })
+    expect(parseResultLayout('{"mode":"detailed"}', 'basic')).toEqual({ mode: 'detailed' })
+    expect(parseResultLayout('{"mode":"basic"}', 'detailed')).toEqual({ mode: 'basic' })
+  })
+
+  it('retains custom choices while another layout is active', () => {
     const saved = { mode: 'basic', custom: { ...defaultCard, columns: 2, height: 220 } }
     expect(parseResultLayout(JSON.stringify(saved))).toEqual(saved)
   })

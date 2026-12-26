@@ -240,7 +240,7 @@ it('recognizes a saved search without a prior visit even if the Options write fa
   vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
   initializeSearchDefaults(visit)
   expect(report).toHaveBeenCalledWith('Save search defaults: Storage full')
-  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'all', showAllLoans: true, compareLoans: false })
+  expect(useUtilsStore.getState()).toMatchObject({ defaultLayout: 'all', defaultResultMode: 'detailed', showAllLoans: true, compareLoans: false })
 })
 
 it('still shows loans if the browser cannot remember the choice', () => {

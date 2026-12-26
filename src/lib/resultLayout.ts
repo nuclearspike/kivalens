@@ -7,7 +7,8 @@ export const detailLabels = {
   use: 'layout_purpose', amount: 'loan_amount_dollar', borrowers: 'borrower_count',
 } as const
 export type Detail = keyof typeof detailLabels
-export type ResultMode = 'basic' | 'detailed' | 'custom'
+type DefaultResultMode = 'basic' | 'detailed'
+export type ResultMode = DefaultResultMode | 'custom'
 export interface CardTemplate extends LayoutPreference {
   photo: 'left' | 'top' | 'cover' | 'none'
   columns: 1 | 2
@@ -42,8 +43,8 @@ export function cardHeight(card: CardTemplate, compare = false) {
   return Math.max(card.height, minimumHeight(card, compare))
 }
 
-export function parseResultLayout(raw: string | null): ResultLayout {
-  if (!raw) return { mode: 'detailed' }
+export function parseResultLayout(raw: string | null, defaultMode: DefaultResultMode = 'basic'): ResultLayout {
+  if (!raw) return { mode: defaultMode }
   const { mode, custom } = JSON.parse(raw)
   if (mode !== 'basic' && mode !== 'detailed' && mode !== 'custom') throw new Error('Invalid result layout')
   if (!custom && mode !== 'custom') return { mode }
@@ -59,12 +60,12 @@ export function parseResultLayout(raw: string | null): ResultLayout {
   return { mode, custom: { order, hidden, photo: custom.photo, height: custom.height, columns: custom.columns } }
 }
 
-export function readResultLayout(): ResultLayout {
+export function readResultLayout(defaultMode: DefaultResultMode): ResultLayout {
   try {
-    return parseResultLayout(localStorage.getItem(key))
+    return parseResultLayout(localStorage.getItem(key), defaultMode)
   } catch (error) {
     reportProblem('Read result layout: ' + reasonOf(error))
-    return { mode: 'detailed' }
+    return { mode: defaultMode }
   }
 }
 

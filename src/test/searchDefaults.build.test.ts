@@ -488,8 +488,12 @@ async function measureComparison(page: Page, count: number) {
   const checks = await page.locator('.kl-choice-toggle').evaluateAll(labels => labels.map(label => {
     const box = label.getBoundingClientRect()
     const input = label.querySelector('input')!.getBoundingClientRect()
-    const info = label.parentElement!.querySelector('.details')!.getBoundingClientRect()
-    return [box.width, box.height, box.left - info.right, input.left - box.left, box.right - input.right]
+    // Basic places Compare below the caption. Detailed places it beside the details.
+    const caption = label.parentElement!.querySelector('.kl-result-caption strong')
+    const gap = caption
+      ? box.top - caption.getBoundingClientRect().bottom
+      : box.left - label.parentElement!.querySelector('.details')!.getBoundingClientRect().right
+    return [box.width, box.height, gap, input.left - box.left, box.right - input.right]
   }))
   expect(checks).toHaveLength(3)
   for (const [width, height, gap, left, right] of checks) {
@@ -553,6 +557,9 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
     await search()
     const checks = results.getByRole('checkbox')
     await checks.nth(2).waitFor()
+    const modes = results.locator('.kl-result-modes button')
+    await measureComparison(page, 2)
+    await modes.nth(1).click()
     await measureComparison(page, 2)
     await results.getByRole('button', { name: 'Compare all' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
@@ -571,6 +578,9 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts with Simple, waits for a fil
       await page.setViewportSize({ width, height: 900 })
       await page.addStyleTag({ content: '.kl-compare-bar button, .kl-search-options *, .kl-search-start, .kl-search-start button { font-size: 20px !important }' })
       await checks.nth(2).waitFor()
+      await modes.first().click()
+      await measureComparison(page, 2)
+      await modes.nth(1).click()
       await measureComparison(page, 2)
       await checks.nth(0).check()
       await checks.nth(1).check()
@@ -617,6 +627,13 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps first-visit defaults through 
     const layout = (name: string) => page.getByRole('radio', { name, exact: true })
     expect(await layout('All criteria').isChecked()).toBe(true)
     await page.locator('.loan_list_item').nth(2).waitFor()
+    const modes = page.getByRole('group', { name: 'Result layout' })
+    expect(await modes.getByRole('button', { name: 'Detailed' }).getAttribute('aria-pressed')).toBe('true')
+    await page.locator('.loan_list_item .loan-name').first().waitFor()
+    await modes.getByRole('button', { name: 'Basic' }).click()
+    await page.reload()
+    await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
+    expect(await modes.getByRole('button', { name: 'Basic' }).getAttribute('aria-pressed')).toBe('true')
     expect(await page.locator('.kl-choice-toggle, .kl-compare-bar').count()).toBe(0)
     await layout('Simple').check()
     await page.goto('http://localhost/options')

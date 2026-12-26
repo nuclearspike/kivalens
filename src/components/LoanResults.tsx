@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useI18n } from '../i18n'
+import { useUtilsStore } from '../stores/utilsStore'
 import { cardHeight, readResultLayout, saveResultLayout, type ResultLayout, type ResultMode } from '../lib/resultLayout'
 import type { KivaLoan } from '../types'
 import InfiniteList from './InfiniteList'
@@ -20,7 +21,7 @@ function ViewIcon({ mode }: { mode: ResultMode }) {
 
 export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; compare: boolean }) {
   const { t } = useI18n()
-  const [layout, setLayout] = useState(readResultLayout)
+  const [layout, setLayout] = useState(() => readResultLayout(useUtilsStore.getState().defaultResultMode))
   const [failed, setFailed] = useState(false)
   const [preview, setPreview] = useState<{ loans: KivaLoan[]; width: number }>()
   const bar = useRef<HTMLDivElement>(null)
@@ -39,7 +40,8 @@ export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; com
     if (mode === 'custom' && edit) {
       setFailed(false)
       setPreview({ loans: loans.slice(0, 2), width: bar.current?.clientWidth || 320 })
-    } else if (mode !== layout.mode) {
+    } else {
+      // Even a click on the current visit default is an explicit choice for future visits.
       setFailed(!apply({ ...layout, mode }))
     }
   }
