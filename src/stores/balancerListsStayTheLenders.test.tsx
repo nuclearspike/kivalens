@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
@@ -95,6 +96,7 @@ afterEach(() => {
 
 describe("another lender's list never hides loans from this lender", () => {
   it('a Portfolio-tab row write that lands after the 300 ms debounce, across a lender change', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: HTTP 502')
     setLender('lendera')
     useCriteriaStore.setState({ lastKnown: countriesIDontHave() })
     // The Portfolio tab open, as the assistant opens it (the panel shows one tab at a time).
@@ -120,6 +122,7 @@ describe("another lender's list never hides loans from this lender", () => {
   })
 
   it('a History entry recorded under another lender, restored', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: HTTP 502')
     setLender('lenderb')
     useCriteriaHistory.setState({
       history: { entries: [{ id: 'from-a', at: Date.now(), criteria: countriesIDontHave(false, ['Kenya']) }], live: null },
@@ -198,6 +201,7 @@ describe("another lender's list never hides loans from this lender", () => {
   })
 
   it('a saved search stored with a list before imports dropped them, opened', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: HTTP 502')
     // As the browser kept it (persist version 3): imported with the sender's list.
     window.localStorage.setItem(
       'kivalens-criteria',

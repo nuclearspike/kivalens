@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { expectProblemReports } from '../test/expectProblemReports'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -83,6 +84,7 @@ describe('the lender’s portfolio distribution: one copy, read on demand', () =
   })
 
   it('does not ask Kiva again for a slice it would not return, until told to retry', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: 502')
     const kl = new Loans()
     made.push(kl)
     kl.lenderId = 'a'
@@ -107,6 +109,7 @@ describe('the lender’s portfolio distribution: one copy, read on demand', () =
   })
 
   it('keeps applying the last copy when a later re-read fails, and does not report it as unread', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: 502')
     const kl = new Loans()
     made.push(kl)
     kl.lenderId = 'a'
@@ -223,6 +226,7 @@ describe('a search that arrives without its balancer list', () => {
   })
 
   it('says under the count when Kiva would not return the portfolio, and tries again on request', async () => {
+    expectProblemReports('Reading portfolio figures from Kiva failed: 502')
     let fail = true
     useLender(`lender-${Math.random()}`, async () => {
       if (fail) throw new Error('502')
