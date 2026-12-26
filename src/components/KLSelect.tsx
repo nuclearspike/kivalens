@@ -13,6 +13,9 @@ interface KLDistProps {
   distribution?: Record<string, number>
   /** The search's result caps the counts apply ("Limit to 1 per Country"); said under the sort toggle. */
   distributionNote?: string | null
+  /** Optional second line below an option's count bar, keyed by value. */
+  optionNotes?: Record<string, string>
+  showZeroCounts?: boolean
   sortMode?: SortMode
   onSortMode?: (mode: SortMode) => void
 }
@@ -31,6 +34,8 @@ const LIFTS_FILTER = new Set<unknown>(['', 'both'])
 interface KLDistExtra {
   klDistribution?: Record<string, number>
   klNote?: string | null
+  klOptionNotes?: Record<string, string>
+  klShowZeroCounts?: boolean
   klMaxCount?: number
   klSortMode: SortMode
   klOnSortMode?: (mode: SortMode) => void
@@ -56,7 +61,9 @@ function ChosenValue(props: AnySingleValue) {
 
 function DistOption(op: AnyOption) {
   const sp = op.selectProps as unknown as KLDistExtra
-  const count = sp.klDistribution?.[keyOf(op.data)] ?? 0
+  const key = keyOf(op.data)
+  const count = sp.klDistribution?.[key] ?? 0
+  const note = sp.klOptionNotes?.[key]
   const max = sp.klMaxCount ?? 0
   const pct = max > 0 ? Math.min((count / max) * 100, 100) : 0
   // Bar = background gradient (no overlapping element); pointer-events:none on the
@@ -75,8 +82,9 @@ function DistOption(op: AnyOption) {
         } as CSSProperties}
       >
         <span style={{ flex: 1 }}>{op.children}</span>
-        {count > 0 && <span className="kl-opt-count" style={{ marginLeft: 8 }}>{count}</span>}
+        {(count > 0 || sp.klShowZeroCounts) && <span className="kl-opt-count" style={{ marginLeft: 8 }}>{count}</span>}
       </span>
+      {note && <span className="kl-opt-detail">{note}</span>}
     </RSComponents.Option>
   )
 }
@@ -149,7 +157,7 @@ export default function KLSelect<
   IsMulti extends boolean = false,
   Group extends GroupBase<Option> = GroupBase<Option>,
 >(props: Props<Option, IsMulti, Group> & KLDistProps) {
-  const { distribution, distributionNote, sortMode = 'count', onSortMode, options, components, ...rest } = props
+  const { distribution, distributionNote, optionNotes, showZeroCounts, sortMode = 'count', onSortMode, options, components, ...rest } = props
   const hasDist = !!distribution && Array.isArray(options)
   const select = useRef<SelectInstance<Option, IsMulti, Group>>(null)
 
@@ -206,6 +214,8 @@ export default function KLSelect<
     components: mergedComponents,
     klDistribution: distribution,
     klNote: distributionNote,
+    klOptionNotes: optionNotes,
+    klShowZeroCounts: showZeroCounts,
     klMaxCount: maxCount,
     klSortMode: sortMode,
     klOnSortMode: onSortMode,

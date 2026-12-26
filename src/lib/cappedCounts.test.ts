@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cappedCount, filterLoans, matchingLoans, partnerModeGaps, rangeCounter, rangeDistributions, resultCaps,
 } from '../../server/loanFilter.mjs'
-import { dropdownOptionCounts, LOAN_FACET_KEYS, type CountingSearch } from './optionCounts'
+import { dropdownOptionCounts, LOAN_FACET_KEYS, partnerModeCounts, type CountingSearch } from './optionCounts'
 import { resultCapsText } from './describeCriteria'
 import { translate } from '../i18n'
 import type { Criteria, KivaLoan, Partner } from '../types'
@@ -115,6 +115,36 @@ const OPTIONS: Record<string, string[]> = {
   religion: ['Secular', 'Unknown', 'Christian'],
 }
 const PARTNER_KEYS = new Set(['partners', 'region', 'social_performance', 'religion'])
+
+describe('MFI / Direct menu', () => {
+  it('accounts for 86 in Both, 29 in MFI Only and zero Direct, including after a mode change', () => {
+    const catalog = {
+      ...ctx,
+      loans: Array.from({ length: 86 }, (_, i) => mkLoan({ id: i + 1, partner_id: i < 29 ? 10 : 20 })),
+    }
+    const matching = (c: Criteria) => matchingLoans<KivaLoan>(c, catalog)
+    for (const direct of ['both', 'mfi', 'direct']) {
+      const c = search({}, { direct, partners: '10' })
+      expect(partnerModeCounts(c, { matching })).toEqual({
+        counts: { both: 86, mfi: 29, direct: 0 }, totalMfi: 86, excludedMfi: 57,
+      })
+      expect(partnerModeCounts(search({}, { direct }), { matching })).toEqual({
+        counts: { both: 86, mfi: 86, direct: 0 }, totalMfi: 86, excludedMfi: 0,
+      })
+    }
+  })
+
+  it('separates partner exclusions from each mode’s result limits and Direct loans', () => {
+    for (const caps of CAPS) {
+      const c = search(caps, { direct: 'both', partners: '10' })
+      const { counts, totalMfi, excludedMfi } = partnerModeCounts(c, engine)
+      expect([totalMfi, excludedMfi]).toEqual([30, 20])
+      for (const direct of ['both', 'mfi', 'direct'] as const) {
+        expect(counts[direct]).toBe(shown(search(caps, { direct, partners: '10' })))
+      }
+    }
+  })
+})
 
 describe('result caps', () => {
   it('cappedCount is the length filterLoans returns, for every cap and sort', () => {

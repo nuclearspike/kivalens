@@ -2,7 +2,7 @@
 // VALUES it matches: the same strings the filter engine compares. It is never
 // counted under a displayed label, because labels change with the language and a
 // count keyed by a label silently vanishes wherever the two spellings differ.
-import { cappedOptionCounts, resultCaps, type ResultCaps } from '../../server/loanFilter.mjs'
+import { cappedCount, cappedOptionCounts, resultCaps, type ResultCaps } from '../../server/loanFilter.mjs'
 import type { Criteria, KivaLoan, Partner } from '../types'
 
 export type PartnerOf = (loan: KivaLoan) => Partner | null | undefined
@@ -74,6 +74,26 @@ export interface CountingSearch {
   /** The loans the search's tests pass, before its result caps. */
   matching: (criteria: Criteria) => readonly KivaLoan[]
   partnerOf: PartnerOf
+}
+
+/**
+ * Both ignores partner filters. MFI Only applies them. Compare the matches
+ * before limits, since each choice fills its own limited list. The three
+ * numbers beside the options still predict the lists after limits.
+ */
+export function partnerModeCounts(criteria: Criteria, search: Pick<CountingSearch, 'matching'>) {
+  const matches = (direct: 'both' | 'mfi' | 'direct') =>
+    search.matching({ ...criteria, partner: { ...criteria.partner, direct } })
+  const both = matches('both')
+  const mfi = matches('mfi')
+  const direct = matches('direct')
+  const totalMfi = both.length - direct.length
+  const caps = resultCaps(criteria)
+  return {
+    counts: { both: cappedCount(both, caps), mfi: cappedCount(mfi, caps), direct: cappedCount(direct, caps) },
+    totalMfi,
+    excludedMfi: totalMfi - mfi.length,
+  }
 }
 
 /**

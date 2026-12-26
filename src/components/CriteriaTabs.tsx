@@ -26,7 +26,7 @@ import UnavailableSection from './UnavailableSection'
 import { activeFilterIds, appliedPortfolio, balancerSettings, limitToCount, listEntries, loanSearchTerms, partnerCriteriaSet, partnerFiltersHeld, resultsCap, rangeBound, resolvePartnerMode, valueText, type RangeTotal } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToParams, readableSearch } from '../../server/criteriaUrl.mjs'
 import { APLUS_RANGE_FIELDS, LIMIT_BY_VALUES, RSS_RESULT_CAP } from '../../server/criteriaFields.mjs'
-import { dropdownOptionCounts } from '../lib/optionCounts'
+import { dropdownOptionCounts, partnerModeCounts } from '../lib/optionCounts'
 import { LIMIT_BY_LABEL_KEY, partnerTerms } from '../lib/criteriaActive'
 import { showConfirm } from '../lib/dialog'
 import { applyMfiOnly, balancersSettled, countMfiOnlySwitch, mfiOnlyPrompt, nextBalancerExpiry, activatesRefusedBalancer } from '../lib/mfiOnlyPrompt'
@@ -73,7 +73,6 @@ interface HelperChartTarget {
 // the search with it chosen ('' is the option that lifts the filter).
 const SINGLE_SELECT_VALUES: Record<string, string[]> = {
   bonus_credit_eligibility: BONUS_CREDIT_OPTIONS.map((option) => option.value),
-  direct: DIRECT_OPTIONS.map((option) => option.value),
   charges_fees_and_interest: CHARGES_INTEREST_OPTIONS.map((option) => option.value),
 }
 
@@ -261,6 +260,7 @@ function SelectRow({
   fieldKey,
   active,
   partnerField,
+  optionNotes,
   distribution,
   distributionNote,
   sortMode,
@@ -285,6 +285,7 @@ function SelectRow({
   active: boolean
   /** a Partner tab list, whose entries are read as the partner tester reads them (partnerTerms) */
   partnerField?: boolean
+  optionNotes?: Record<string, string>
   /** Option value to count for the distribution bars and sort buttons. */
   distribution?: Record<string, number>
   /** The result caps the counts apply (resultCapsText); said under the sort tabs. */
@@ -352,6 +353,8 @@ function SelectRow({
             styles={{ menuPortal: (base) => ({ ...base, zIndex: 9999 }), control: (base) => ({ ...base, minHeight: 34 }) }}
             distribution={distribution}
             distributionNote={distributionNote}
+            optionNotes={optionNotes}
+            showZeroCounts={fieldKey === 'direct'}
             sortMode={sortMode}
             onSortMode={onSortMode}
           />
@@ -1153,6 +1156,7 @@ export function PartnerCriteriaPanel({
   onInspectEnd,
   countAanModes,
   onClearPartnerFilters,
+  modeCounts,
   onRequestMfiOnly,
   distribution,
   distributionKey,
@@ -1166,6 +1170,7 @@ export function PartnerCriteriaPanel({
   countAanModes: (group: 'loan' | 'partner', key: string, canAll?: boolean) => AanCounts | null
   /** Removes every partner criterion, leaving the MFI/Direct choice as it is. */
   onClearPartnerFilters: () => void
+  modeCounts?: ReturnType<typeof partnerModeCounts>
   /** Asks whether to switch to MFI Only, the one mode where partner filters apply; true once it is. */
   onRequestMfiOnly: () => Promise<boolean>
   distribution?: Record<string, number>
@@ -1173,7 +1178,7 @@ export function PartnerCriteriaPanel({
   sortMode?: 'abc' | 'count'
   onSortMode?: (mode: 'abc' | 'count') => void
 }) {
-  const { t, tx } = useI18n()
+  const { t, tx, number } = useI18n()
   const noteId = useId()
   const partner = criteria.partner as Record<string, unknown>
   const active = useMemo(() => new Set(activeFilterIds(criteria)), [criteria])
@@ -1196,6 +1201,11 @@ export function PartnerCriteriaPanel({
   )
   const partnerOptions = usePartnerOptions()
   const importedCountries = listEntries(partner.country_code)
+  const mfiNote = modeCounts && modeCounts.excludedMfi > 0
+    ? t(capsText ? 'partner_exclusions_before_limits' : 'partner_exclusions', {
+      excluded: number(modeCounts.excludedMfi), total: number(modeCounts.totalMfi),
+    })
+    : null
 
   const partnerSelects: Array<{
     key: string; label: string; options: SelectOption[]; isMulti: boolean
@@ -1235,6 +1245,7 @@ export function PartnerCriteriaPanel({
           value={partner[sel.key]}
           active={used}
           partnerField
+          optionNotes={sel.key === 'direct' && mfiNote ? { mfi: mfiNote } : undefined}
           aanValue={sel.hasAan ? valueText(partner[`${sel.key}_all_any_none`]) : undefined}
           onChange={(val) => onUpdate('partner', sel.key, val)}
           onAanChange={sel.hasAan ? (val) => onUpdate('partner', `${sel.key}_all_any_none`, val) : undefined}
@@ -1675,13 +1686,17 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   // through the search's result caps (src/lib/optionCounts.ts). Computed at render
   // from what is already loaded: kl.filter() and kl.matching() run synchronously
   // over loaded data, they are not fetches.
-  const helperChart = useMemo<Record<string, number> | null>(() => {
+  const helperChart = useMemo(() => {
     if (!helperTarget || hideGraphs) return null
 
     const kl = getKivaLoans()
     if (!kl?.isReady()) return null
 
-    return dropdownOptionCounts(
+    if (helperTarget.key === 'direct') {
+      const modeCounts = partnerModeCounts(criteria, kl)
+      return { counts: modeCounts.counts, modeCounts }
+    }
+    const counts = dropdownOptionCounts(
       criteria,
       helperTarget,
       {
@@ -1693,6 +1708,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
       // An idle list is empty even though there are choices in the catalog.
       filteredLoans.length ? filteredLoans : undefined,
     )
+    return { counts }
   }, [criteria, filteredLoans, helperTarget, hideGraphs])
 
   // Applied during render rather than in an effect, so a LATER AI-issued
@@ -1948,7 +1964,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
   const handleInspectEnd = useCallback(() => setHelperTarget(null), [])
 
   // The open menu's counts appear as bars behind its options.
-  const distributionMap = helperChart ?? undefined
+  const distributionMap = helperChart?.counts ?? undefined
 
   const panels = [
     {
@@ -1973,6 +1989,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
         onInspectSelect={handleInspectSelect}
         countAanModes={countAanModes}
         onClearPartnerFilters={handleClearPartnerFilters}
+        modeCounts={helperChart?.modeCounts}
         onRequestMfiOnly={handleRequestMfiOnly}
         onInspectEnd={handleInspectEnd}
         distribution={distributionMap}

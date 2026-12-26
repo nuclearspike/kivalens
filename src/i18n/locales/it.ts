@@ -303,6 +303,8 @@ const catalog: Record<string, string> = {
   'range_count_loans': '{range}: {count} prestiti',
   'range_count_loans_one': '{range}: {count} prestito',
   'range_count_loans_capped': '{range}: {count} prestiti su {matching}',
+  'partner_exclusions': 'I filtri sui partner escludono {excluded} su {total}.',
+  'partner_exclusions_before_limits': 'Prima dei limiti sui risultati, i filtri sui partner escludono {excluded} su {total}.',
   'counts_apply_caps': 'I numeri applicano {caps}, come i risultati',
   'range_count_partners': '{range}: {count} partner',
   'range_count_partners_one': '{range}: {count} partner',

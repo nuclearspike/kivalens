@@ -303,6 +303,8 @@ const catalog: Record<string, string> = {
   'range_count_loans': '{range}：{count} 笔贷款',
   'range_count_loans_one': '{range}：{count} 笔贷款',
   'range_count_loans_capped': '{range}：{matching} 笔中的 {count} 笔贷款',
+  'partner_exclusions': '合作伙伴筛选条件排除了 {total} 笔中的 {excluded} 笔。',
+  'partner_exclusions_before_limits': '在限制结果数量之前，合作伙伴筛选条件排除了 {total} 笔中的 {excluded} 笔。',
   'counts_apply_caps': '计数与结果一样应用{caps}',
   'range_count_partners': '{range}：{count} 个合作伙伴',
   'range_count_partners_one': '{range}：{count} 个合作伙伴',
