@@ -613,6 +613,7 @@ body {
   inset: $kl-navbar-height 0 0;
   z-index: 1010; // below the sticky navbar and dialogs
   overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
   padding-bottom: max(12px, env(safe-area-inset-bottom));
   font-size: 0.9375rem;

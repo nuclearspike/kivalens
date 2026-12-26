@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { useMatchView, useResultSubset, useSavedMatches, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
 import { useRevealOnOpen } from '../lib/useRevealOnOpen'
+import { useLoanSwipe } from '../lib/useLoanSwipe'
 import { Container, Col, Row, Alert, Button } from '../ui'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
 import { resultCapsText } from '../lib/describeCriteria'
@@ -53,6 +54,8 @@ function LoanDrawer({ loanId, phone, children }: { loanId: number | null; phone:
     navigate({ pathname: '/search', search }, { replace: true })
   }
 
+  const swipe = useLoanSwipe(phone ? loanId : null, closeLoan)
+
   useLayoutEffect(() => {
     const el = panel.current
     if (!el) return
@@ -84,6 +87,7 @@ function LoanDrawer({ loanId, phone, children }: { loanId: number | null; phone:
       <div ref={home} className="kl-search-home" tabIndex={-1} inert={!!loanId}>{children}</div>
       {shown ? (
         <section ref={panel} className={phone ? 'kl-loan-drawer kl-loan-phone' : 'kl-loan-drawer'} aria-label={t('loan')} tabIndex={-1} inert={!loanId}
+          {...swipe}
           onKeyDown={event => {
             if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return
             event.preventDefault()

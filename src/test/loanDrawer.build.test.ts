@@ -171,3 +171,108 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the loan in view through a ph
     await browser.close()
   }
 }, 30000)
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('a right swipe closes the phone drawer without taking over taps or vertical scrolling', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({
+      locale: 'en-US', isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 },
+    })
+    await loadApp(page, { loanDetails: true })
+    await page.locator('.kl-search-start button').tap()
+    const layout = page.locator('.kl-layout-options')
+    await layout.locator('[value="repayment"]').tap()
+    await page.waitForURL(url => url.search.length > 0)
+    const search = page.url()
+    const first = page.locator('.loan_list_item').first()
+    await first.tap()
+    const drawer = page.locator('.kl-loan-drawer')
+    await drawer.locator('.kl-facts').waitFor()
+    const settle = () => drawer.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    await settle()
+    const address = page.url()
+    const session = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', x?: number, y = 300) =>
+      session.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] })
+    const left = async () => (await drawer.boundingBox())!.x
+
+    // A narrow screen alone should not turn a mouse drag into a swipe.
+    await page.mouse.move(50, 300)
+    await page.mouse.down()
+    await page.mouse.move(210, 300, { steps: 4 })
+    await page.mouse.up()
+    expect(await left()).toBe(0)
+    expect(page.url()).toBe(address)
+
+    // A short drag follows the finger, then returns to the open position.
+    await touch('touchStart', 50)
+    await touch('touchMove', 90)
+    expect(await left()).toBeGreaterThan(15)
+    await touch('touchEnd')
+    await settle()
+    expect(await left()).toBe(0)
+
+    await touch('touchStart', 290)
+    await touch('touchMove', 90)
+    await touch('touchEnd')
+    await touch('touchStart', 50)
+    await touch('touchMove', 225)
+    await touch('touchCancel')
+    await settle()
+    expect(await left()).toBe(0)
+    expect(page.url()).toBe(address)
+
+    // Moving back before release cancels even a long drag.
+    await touch('touchStart', 55)
+    await touch('touchMove', 220)
+    await touch('touchMove', 65)
+    await touch('touchEnd')
+    await settle()
+    expect(await left()).toBe(0)
+    expect(page.url()).toBe(address)
+
+    // A second contact cancels a drag so the browser can handle a pinch.
+    await touch('touchStart', 50)
+    await touch('touchMove', 180)
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: 180, y: 300, id: 0 }, { x: 280, y: 320, id: 1 }],
+    })
+    await touch('touchEnd')
+    await settle()
+    expect(await left()).toBe(0)
+    expect(page.url()).toBe(address)
+
+    // This diagonal crosses the horizontal threshold while the lender scrolls.
+    await touch('touchStart', 60, 610)
+    await touch('touchMove', 80, 550)
+    await touch('touchMove', 195, 280)
+    await touch('touchEnd')
+    await expect.poll(() => drawer.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    expect(page.url()).toBe(address)
+
+    await touch('touchStart', 50)
+    await touch('touchMove', 120)
+    await touch('touchMove', 245)
+    expect(await left()).toBeGreaterThan(150)
+    await touch('touchEnd')
+    await drawer.waitFor({ state: 'detached' })
+    expect(page.url()).toBe(search)
+    expect(await layout.locator(':checked').inputValue()).toBe('repayment')
+    expect(await page.locator('.kl-search-home').evaluate(el => el === document.activeElement)).toBe(true)
+    await layout.locator('[value="simple"]').tap()
+    expect(await layout.locator(':checked').inputValue()).toBe('simple')
+
+    // A second loan also closes in landscape with reduced motion.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.locator('.loan_list_item').nth(1).tap()
+    await drawer.locator('.kl-facts').waitFor()
+    await touch('touchStart', 70, 200)
+    await touch('touchMove', 205, 200)
+    await touch('touchEnd')
+    await drawer.waitFor({ state: 'detached' })
+    expect(await layout.locator(':checked').inputValue()).toBe('simple')
+  } finally {
+    await browser.close()
+  }
+}, 30000)
