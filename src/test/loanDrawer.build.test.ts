@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import { chromium, type Page } from 'playwright-core'
 import { loadApp } from './loadSearchBuild'
-import { recorded } from './upstream'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
 async function checkHeader(page: Page, action: string, close: string) {
@@ -26,9 +25,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('closes the loan beside Lend and ret
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 620 } })
-    await loadApp(page)
-    const loans = recorded('kiva-loan-details.json').loans!
-    await page.route('http://localhost/graphql', route => route.fulfill({ json: { data: { loans } } }))
+    await loadApp(page, { loanDetails: true })
     await page.locator('.kl-search-start button').click()
     const layout = page.locator('.kl-layout-options')
     await layout.locator('[value="repayment"]').check()
@@ -107,6 +104,55 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('returns from a shared loan link and
     await close.click()
     await drawer.waitFor({ state: 'detached' })
     expect(new URL(page.url()).searchParams.get('country_code')).toBe('PH')
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps the loan in view through a phone turn and reveals Search on a tap', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({
+      locale: 'en-US', isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 },
+    })
+    await loadApp(page, { loanDetails: true })
+    await page.locator('.kl-search-start button').tap()
+    await page.locator('.loan_list_item').first().tap()
+    const drawer = page.locator('.kl-loan-drawer')
+    const close = drawer.getByRole('button', { name: 'Close' })
+    await drawer.locator('.kl-facts').waitFor()
+    await drawer.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    async function fitsPhone() {
+      const nav = (await page.locator('.navbar').boundingBox())!
+      const box = (await drawer.boundingBox())!
+      const x = (await close.boundingBox())!
+      expect(box.y).toBeCloseTo(nav.y + nav.height)
+      expect(box.width).toBe(page.viewportSize()!.width)
+      expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height)
+      expect(x.y).toBeGreaterThanOrEqual(box.y + 6)
+      expect(x.x + x.width).toBeLessThanOrEqual(box.width)
+      expect(await drawer.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      expect(await page.locator('.notification-bar').isVisible()).toBe(false)
+    }
+    await fitsPhone()
+    await checkHeader(page, 'Lend', 'Close')
+    const facts = (await drawer.locator('.kl-facts').boundingBox())!
+    const chart = (await drawer.locator('.recharts-wrapper').boundingBox())!
+    expect(chart.y).toBeGreaterThan(facts.y + facts.height)
+    expect(chart.width).toBeCloseTo(facts.width, 0)
+    await drawer.evaluate(el => { el.scrollTop = el.scrollHeight })
+    expect(await drawer.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await page.setViewportSize({ width: 844, height: 390 })
+    await fitsPhone()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fitsPhone()
+    await close.tap()
+    await drawer.waitFor({ state: 'detached' })
+    const layout = page.locator('.kl-layout-options')
+    expect(await page.locator('.notification-bar').isVisible()).toBe(false)
+    expect((await layout.boundingBox())!.y).toBeLessThan(500)
+    await layout.locator('[value="purpose"]').tap()
+    expect(await layout.locator(':checked').inputValue()).toBe('purpose')
   } finally {
     await browser.close()
   }

@@ -3,7 +3,7 @@ import type { Page } from 'playwright-core'
 import { compressLoan, processListed } from '../../server/klCore.mjs'
 import { recorded } from './upstream'
 
-export async function loadApp(page: Page) {
+export async function loadApp(page: Page, { loanDetails = false } = {}) {
   const batch = processListed(recorded('kiva-search-page.json').loans!, recorded('kiva-loan-details.json').loans!)
   const loans = batch.kept.map(({ loan }) => compressLoan(loan))
   page.setDefaultTimeout(4000)
@@ -16,6 +16,16 @@ export async function loadApp(page: Page) {
       batch: 1, pages: 1, loanLengths: [JSON.stringify(loans).length], descrLengths: [], builtAt: Date.now(),
     } })
     if (pathname === '/api/loans/1/1') return route.fulfill({ json: loans })
+    // The detail query includes the repayment months which the list omits.
+    if (loanDetails && pathname === '/graphql') {
+      const details = batch.kept.map(({ loan }) => ({
+        id: loan.id, status: loan.status, loan_amount: loan.loan_amount,
+        funded_amount: loan.funded_amount, basket_amount: loan.basket_amount,
+        planned_expiration_date: loan.planned_expiration_date,
+        description: loan.description, kl_repayments: loan.kl_repayments,
+      }))
+      return route.fulfill({ json: { data: { loans: details } } })
+    }
     if (pathname === '/api/partners' || pathname === '/api/since/1') return route.fulfill({ json: [] })
     if (pathname === '/api/options') return route.fulfill({ json: {} })
     return route.fulfill({ status: 404 })

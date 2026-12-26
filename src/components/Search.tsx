@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMatchView, useResultSubset, useSavedMatches, visibleLoans } from '../lib/savedMatches'
 import { useCriteriaInUrl } from '../lib/useCriteriaInUrl'
@@ -26,9 +26,17 @@ import BalancingNote from './BalancingNote'
 import LenderIdNotice, { ExcludeNeedsLenderIdLine } from './LenderIdNotice'
 import SearchHome, { ReadyMadeSearches } from './SearchHome'
 
+// The columns stack in portrait. A short landscape phone needs the full
+// width too, even though it crosses the three-column breakpoint.
+const phoneLayout = globalThis.matchMedia?.('(width < 768px), (width < 992px) and (height <= 500px)')
+function watchPhoneLayout(change: () => void) {
+  phoneLayout?.addEventListener('change', change)
+  return () => phoneLayout?.removeEventListener('change', change)
+}
+
 // The Search cards and the loan have separate scroll areas. Keep the cards
 // mounted under the loan, out of the tab order until the lender returns.
-function LoanDrawer({ loanId, children }: { loanId: number | null; children: ReactNode }) {
+function LoanDrawer({ loanId, phone, children }: { loanId: number | null; phone: boolean; children: ReactNode }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const { search } = useLocation()
@@ -39,6 +47,8 @@ function LoanDrawer({ loanId, children }: { loanId: number | null; children: Rea
   if (loanId && loanId !== shown) setShown(loanId)
 
   function closeLoan() {
+    // A rotation or a direct link can leave the Search cards off screen.
+    if (phone) home.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
     // A shared loan link need not have a Search entry behind it.
     navigate({ pathname: '/search', search }, { replace: true })
   }
@@ -56,7 +66,8 @@ function LoanDrawer({ loanId, children }: { loanId: number | null; children: Rea
     // The list may have changed or scrolled off screen above the cards on a phone.
     const link = opener.current
     const rect = link?.getBoundingClientRect()
-    const target = rect && rect.bottom > 0 && rect.top < window.innerHeight ? link : home.current
+    const linkVisible = rect && rect.bottom > 0 && rect.top < window.innerHeight
+    const target = linkVisible && !phoneLayout?.matches ? link : home.current
     target?.focus({ preventScroll: true })
 
     // The route changes immediately. Retain the inert loan only for the slide
@@ -72,7 +83,7 @@ function LoanDrawer({ loanId, children }: { loanId: number | null; children: Rea
     <>
       <div ref={home} className="kl-search-home" tabIndex={-1} inert={!!loanId}>{children}</div>
       {shown ? (
-        <section ref={panel} className="kl-loan-drawer" aria-label={t('loan')} tabIndex={-1} inert={!loanId}
+        <section ref={panel} className={phone ? 'kl-loan-drawer kl-loan-phone' : 'kl-loan-drawer'} aria-label={t('loan')} tabIndex={-1} inert={!loanId}
           onKeyDown={event => {
             if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return
             event.preventDefault()
@@ -125,6 +136,8 @@ export function Search() {
   const setSelectedId = useLoanStore((s) => s.setSelectedId)
   const { id: routeLoanId } = useParams<{ id: string }>()
   const selectedId = routeLoanId ? parseInt(routeLoanId, 10) : null
+  const phone = useSyncExternalStore(watchPhoneLayout, () => phoneLayout?.matches ?? false)
+  const phoneLoan = phone && !!selectedId
   const [searchParams, setSearchParams] = useSearchParams()
   const presetHandled = useRef(false)
 
@@ -168,6 +181,8 @@ export function Search() {
 
   // "N loans" toast on every filter run, like the old react-notification bar
   const [notification, setNotification] = useState('')
+  // A short visit to a loan must not bring the old count back over the cards.
+  if (phoneLoan && notification) setNotification('')
   const firstFilterRun = useRef(true)
   useEffect(() => {
     if (!hasQuery) return
@@ -225,14 +240,14 @@ export function Search() {
         {/* The full-screen editor uses these field definitions even when the
             column is hidden. Only a confirmed layout change reveals it. */}
         {(showCriteria || layout.editing) && (
-          <Col md={4} hidden={!showCriteria} className="kl-search-criteria-col">
+          <Col md={4} hidden={!showCriteria} className="kl-search-criteria-col" inert={phoneLoan}>
             <RequestedCriterion.Provider value={requestedField}><Criteria /></RequestedCriterion.Provider>
           </Col>
         )}
 
         {/* Loan list */}
         <Col md={listCol} data-aikl="results" className="results-col"
-          ref={resultsRef} role="region" aria-label={t('loans')} tabIndex={-1}>
+          ref={resultsRef} inert={phoneLoan} role="region" aria-label={t('loans')} tabIndex={-1}>
           {hasQuery && <FilteringProgress />}
           <ResultsHeader showCriteria={showCriteria} onToggleCriteria={toggleShowCriteria} onBulkAdd={hasQuery ? openBulkAdd : undefined} />
           {compare && hasQuery && <LoanComparison results={filteredLoans} />}
@@ -297,7 +312,7 @@ export function Search() {
         </Col>
 
         <Col ref={detailRef} md={detailCol} className="kl-search-detail">
-          <LoanDrawer loanId={selectedId}>
+          <LoanDrawer loanId={selectedId} phone={phone}>
             <SearchHome matches={matches} onEdit={editCriterion} />
           </LoanDrawer>
         </Col>

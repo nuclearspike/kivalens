@@ -579,6 +579,7 @@ body {
 }
 
 .kl-search-home {
+  scroll-margin-top: $kl-navbar-height + $kl-spacing-sm;
   height: 100%;
   overflow: auto;
 }
@@ -603,6 +604,40 @@ body {
     z-index: 2;
     background: var(--kl-bg);
   }
+}
+
+// On a phone, keep the loan below the menu and let only the loan scroll.
+// Fixed edges follow the visible viewport when the browser bars change.
+.kl-loan-phone {
+  position: fixed;
+  inset: $kl-navbar-height 0 0;
+  z-index: 1010; // below the sticky navbar and dialogs
+  overscroll-behavior: contain;
+  padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+
+  .kl-loan-header { border-bottom: 1px solid $kl-border; }
+  .kl-loan-actions .btn {
+    font-size: inherit;
+    line-height: 1.25;
+    padding-block: 0.2em;
+  }
+}
+
+html:has(.kl-loan-phone) {
+  overflow: hidden;
+  .navbar { max-height: 100dvh; overflow-y: auto; }
+}
+
+// Keep the repayment chart readable when the loan has little room.
+.kl-loan-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1rem;
+
+  > div { min-width: 0; }
 }
 
 .kl-loan-header {
@@ -699,6 +734,20 @@ body {
     overflow: visible;
     .nav-link { padding-inline: 6px; }
     .kl-loan-checking { grid-area: 1 / 1 / 2 / -1; }
+  }
+}
+
+// Share the width on a phone. Wrap whole tabs when a translation needs
+// another row. Reserve the status line before the loan details arrive.
+.kl-loan-phone .kl-loan-tabs {
+  .nav-link { font-size: inherit; }
+  @container (max-width: 25rem) {
+    display: flex;
+    flex-wrap: wrap;
+
+    .kl-loan-checking { order: -1; flex-basis: 100%; text-align: right; }
+    .nav-item, .nav-item.kl-partner-tab { flex: 1 1 auto; max-width: 100%; }
+    .nav-link { width: 100%; justify-content: center; }
   }
 }
 
@@ -838,6 +887,11 @@ body {
   gap: 6px;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.kl-loan-phone {
+  .kl-facts { font-size: inherit; gap: 10px; }
+  .detail-label { font-size: 0.8125rem; }
 }
 
 // ============================================================

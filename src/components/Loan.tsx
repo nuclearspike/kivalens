@@ -467,9 +467,9 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
               {data(loan.location.country)} | {sector(loan.sector)} | {data(loan.activity)} | {loan.use}
             </p>
 
-            <div className="d-flex gap-3">
+            <div className="kl-loan-summary">
               {/* Left detail column: each fact is a direct child, so the stack's gap spaces it. */}
-              <div className="kl-facts" style={{ flex: '1 1 50%', minWidth: 0 }}>
+              <div className="kl-facts">
                 <div>
                   <div className="detail-label">{t('matches_saved_searches')}</div>
                   <div>
@@ -587,7 +587,7 @@ export default function Loan({ loanId: loanIdProp, onClose }: { loanId?: number;
               </div>
 
               {/* Right detail column: repayment graph */}
-              <div style={{ flex: '1 1 50%', minWidth: 0 }}>
+              <div>
                 {loan.kl_repayments && <RepaymentGraphs loan={loan} />}
                 {!detailLoading && !detailError && !loan.kl_repayments?.length && <p>{t('repayment_public_unavailable')}</p>}
               </div>
