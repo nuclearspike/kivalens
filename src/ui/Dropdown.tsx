@@ -129,8 +129,9 @@ function DropdownMenu({
   className,
   style,
   align,
+  fitViewport = false,
   ...rest
-}: ComponentPropsWithoutRef<'div'> & { align?: 'start' | 'end' }) {
+}: ComponentPropsWithoutRef<'div'> & { align?: 'start' | 'end'; fitViewport?: boolean }) {
   const { open, anchorRef, menuRef, align: ctxAlign } = useContext(DropdownContext)
   const useAlign = align ?? ctxAlign
 
@@ -149,7 +150,16 @@ function DropdownMenu({
       const vw = window.innerWidth
       if (left + menuW > vw - 8) left = vw - menuW - 8
       if (left < 8) left = 8
-      el.style.top = `${a.bottom + 2}px`
+      const gap = fitViewport ? 6 : 2
+      let top = a.bottom + gap
+      if (fitViewport) {
+        const below = window.innerHeight - top - 8
+        const above = a.top - gap - 8
+        const up = el.scrollHeight > below && above > below
+        el.style.maxHeight = Math.max(0, up ? above : below) + 'px'
+        if (up) top = a.top - el.offsetHeight - gap
+      }
+      el.style.top = top + 'px'
       el.style.left = `${left}px`
       el.style.visibility = 'visible'
     }
@@ -160,7 +170,7 @@ function DropdownMenu({
       window.removeEventListener('scroll', compute, true)
       window.removeEventListener('resize', compute)
     }
-  }, [open, useAlign, anchorRef, menuRef])
+  }, [open, useAlign, anchorRef, menuRef, fitViewport])
 
   if (!open) return null
 

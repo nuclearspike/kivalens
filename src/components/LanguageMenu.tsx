@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { BR, CN, DE, ES, FR, IT, JP, NL, US } from 'country-flag-icons/react/3x2'
 import { Dropdown } from '../ui'
+import { ITEM_SELECTOR, moveFocus } from '../ui/menuFocus'
 import { LOCALES, useI18n } from '../i18n'
 import { useSupportStore } from '../support/supportStore'
 
@@ -14,25 +15,6 @@ function Flag({ country }: { country: string }) {
   const Svg = FLAGS[country]
   if (!Svg) return null
   return <Svg aria-hidden="true" style={{ width: 18, height: 12, borderRadius: 2, flex: 'none' }} />
-}
-
-const ITEM_SELECTOR = '[role="menuitemradio"], [role="menuitem"]'
-
-// Arrow keys move between languages, Home/End jump, Enter/Space choose (the
-// items are buttons, so activation is native). Esc and Tab close the menu and
-// return focus to the toggle (handled by Dropdown).
-function moveFocus(menu: HTMLElement, key: string): boolean {
-  const items = Array.from(menu.querySelectorAll<HTMLElement>(ITEM_SELECTOR))
-  if (items.length === 0) return false
-  const current = items.indexOf(document.activeElement as HTMLElement)
-  let next: number
-  if (key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length
-  else if (key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
-  else if (key === 'Home') next = 0
-  else if (key === 'End') next = items.length - 1
-  else return false
-  items[next].focus()
-  return true
 }
 
 /**

@@ -1,12 +1,16 @@
 .kl-result-modes {
-  container-type: inline-size;
+  container: result-modes / inline-size;
   flex: none;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  > button, > .kl-result-split { flex: 1 0 44px; }
+  // Keep both halves together on a second line in narrow tablet columns.
+  > .kl-result-split { flex-basis: 88px; }
   gap: 6px;
   margin-block: 8px;
 
   button {
+    container-type: inline-size;
     display: flex;
     gap: 6px;
     align-items: center;
@@ -34,12 +38,72 @@
     &:focus-visible { outline: 2px solid var(--kl-green-text); outline-offset: 1px; }
   }
 
-  @container (width < 24em) {
+  .kl-result-split {
+    display: flex;
+    min-width: 0;
+    > button { flex: 1; border-radius: 6px 0 0 6px; }
+    .dropdown { display: flex; flex: 0 0 44px; }
+    .dropdown-toggle {
+      width: 100%;
+      border-left: none;
+      border-radius: 0 6px 6px 0;
+      &::after { display: none; }
+      &[aria-expanded="true"] svg { transform: rotate(180deg); }
+    }
+    &[data-active="true"] .dropdown-toggle, .dropdown-toggle[aria-expanded="true"] {
+      border-color: var(--kl-green-text);
+      background: var(--kl-green-light);
+    }
+  }
+
+  @container result-modes (width < 30em) {
     // A translated label can wrap beside a one-line label. Keep the shared row compact.
     button { flex-direction: column; gap: 4px; line-height: 1.1; }
   }
-  @container (width < 18em) {
+  @container result-modes (width < 18em) {
     button span { display: none; }
+  }
+  // Compare the label space with the button's own font, including enlarged text.
+  @container (width < 4em) {
+    button span { display: none; }
+  }
+}
+
+// The temporary loan count must not cover the menu or intercept a selection.
+body:has(.kl-result-menu) .notification-bar:has(.notification-bar-message) { visibility: hidden; }
+
+.kl-result-menu.dropdown-menu {
+  width: min(288px, 100vw - 16px);
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 6px;
+  background: var(--kl-surface-raised);
+  color: var(--kl-text-strong);
+  border: 1px solid var(--kl-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px var(--kl-shadow);
+  .dropdown-header { padding: 6px 10px; font-weight: 600; color: var(--kl-text-muted); }
+  .dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-radius: 6px;
+    color: var(--kl-text-strong);
+    svg { flex: none; color: var(--kl-green-text); }
+    &[aria-checked="true"] {
+      background: var(--kl-green-light);
+      color: var(--kl-green-text);
+      font-weight: 600;
+    }
+    &.kl-delete-layout, &.kl-delete-layout svg { color: var(--kl-danger-text); }
+    &:hover, &:focus { background: var(--kl-row-hover); }
+    &:focus-visible { outline: 2px solid var(--kl-green-text); outline-offset: -2px; }
   }
 }
 
@@ -245,6 +309,23 @@ body:has(.kl-card-designer[open]) { overflow: hidden; }
   overscroll-behavior: contain;
 }
 .kl-design-preview { min-width: 0; }
+.kl-design-name {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  label { margin: 0; font-weight: 600; }
+  .form-control { min-width: 0; min-height: 44px; font-size: 16px; }
+  .kl-design-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-weight: 400;
+    cursor: pointer;
+    input { width: 18px; height: 18px; accent-color: var(--kl-green); margin: 0; flex: none; }
+  }
+}
+.kl-card-designer[open] .kl-design-name p { color: var(--kl-danger-text); margin: 0; }
 .kl-design-settings {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);

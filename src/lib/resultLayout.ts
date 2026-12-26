@@ -14,12 +14,17 @@ export interface CardTemplate extends LayoutPreference {
   columns: 1 | 2
   height: number
 }
+export interface NamedLayout {
+  name: string
+  card: CardTemplate
+}
 export interface ResultLayout {
   mode: ResultMode
-  custom?: CardTemplate
+  layouts: NamedLayout[]
+  selected?: string
 }
 
-const key = 'kl_result_layout_v1'
+export const resultLayoutKey = 'kl_result_layout_v1'
 export const defaultCard: CardTemplate = {
   photo: 'left', columns: 1, height: 172,
   order: Object.keys(detailLabels), hidden: ['activity', 'use', 'amount', 'borrowers'],
@@ -43,11 +48,7 @@ export function cardHeight(card: CardTemplate, compare = false) {
   return Math.max(card.height, minimumHeight(card, compare))
 }
 
-export function parseResultLayout(raw: string | null, defaultMode: DefaultResultMode = 'basic'): ResultLayout {
-  if (!raw) return { mode: defaultMode }
-  const { mode, custom } = JSON.parse(raw)
-  if (mode !== 'basic' && mode !== 'detailed' && mode !== 'custom') throw new Error('Invalid result layout')
-  if (!custom && mode !== 'custom') return { mode }
+function parseCard(custom: CardTemplate): CardTemplate {
   if (!custom || !Array.isArray(custom.order) || !Array.isArray(custom.hidden) ||
       !['left', 'top', 'cover', 'none'].includes(custom.photo) || ![1, 2].includes(custom.columns) ||
       !Number.isInteger(custom.height) || custom.height < 88 || custom.height > maxCardHeight) {
@@ -57,21 +58,81 @@ export function parseResultLayout(raw: string | null, defaultMode: DefaultResult
   const order = [...new Set<string>([...custom.order.filter(known), ...defaultCard.order])]
   const hidden = order.filter(field => custom.hidden.includes(field))
   if (hidden.length === order.length) throw new Error('Empty card template')
-  return { mode, custom: { order, hidden, photo: custom.photo, height: custom.height, columns: custom.columns } }
+  return { order, hidden, photo: custom.photo, height: custom.height, columns: custom.columns }
 }
 
-export function readResultLayout(defaultMode: DefaultResultMode): ResultLayout {
+function nameKey(name: string) {
+  return name.trim().normalize().toLowerCase()
+}
+
+export function nameInUse(layouts: NamedLayout[], name: string, except?: string) {
+  return layouts.some(item => item.name !== except && nameKey(item.name) === nameKey(name))
+}
+
+export function nextName(layouts: NamedLayout[], base: string) {
+  let name = base
+  for (let i = 2; nameInUse(layouts, name); i++) name = base + ' ' + i
+  return name
+}
+
+// A designer or delete confirmation can outlive a change in another tab.
+export function hasDesign(layouts: NamedLayout[], design: NamedLayout) {
+  const card = layouts.find(item => item.name === design.name)?.card
+  const original = design.card
+  return !!card && card.photo === original.photo && card.columns === original.columns &&
+    card.height === original.height && card.order.join() === original.order.join() &&
+    card.hidden.join() === original.hidden.join()
+}
+
+export function saveDesign(layouts: NamedLayout[], design: NamedLayout, replace?: string): ResultLayout {
+  const name = design.name.trim()
+  if (!name || nameInUse(layouts, name, replace)) throw new Error('Invalid layout name')
+  const next = { name, card: design.card }
+  return {
+    mode: 'custom', selected: name,
+    layouts: replace ? layouts.map(item => item.name === replace ? next : item) : [...layouts, next],
+  }
+}
+
+export function deleteDesign(layout: ResultLayout, name: string): ResultLayout {
+  const layouts = layout.layouts.filter(item => item.name !== name)
+  const selected = layout.selected === name ? layouts[0]?.name : layout.selected
+  return { layouts, selected, mode: !selected && layout.mode === 'custom' ? 'detailed' : layout.mode }
+}
+
+// The previous release stored a single unnamed template, even in Basic or Detailed.
+// Only write the new format after the lender acts on their layouts.
+export function parseResultLayout(raw: string | null, defaultMode: DefaultResultMode, firstName: string): ResultLayout {
+  if (!raw) return { mode: defaultMode, layouts: [] }
+  const { mode, custom, layouts: saved, selected } = JSON.parse(raw)
+  if (mode !== 'basic' && mode !== 'detailed' && mode !== 'custom') throw new Error('Invalid result layout')
+  if (custom && saved === undefined) {
+    return { mode, selected: firstName, layouts: [{ name: firstName, card: parseCard(custom) }] }
+  }
+  if (saved !== undefined && !Array.isArray(saved)) throw new Error('Invalid layout list')
+  const layouts: NamedLayout[] = []
+  for (const item of saved ?? []) {
+    if (typeof item?.name !== 'string' || !item.name.trim() || nameInUse(layouts, item.name)) {
+      throw new Error('Invalid layout name')
+    }
+    layouts.push({ name: item.name.trim(), card: parseCard(item.card) })
+  }
+  if (mode === 'custom' && !layouts.length) throw new Error('Missing custom layout')
+  return { mode, layouts, selected: layouts.find(item => item.name === selected)?.name ?? layouts[0]?.name }
+}
+
+export function readResultLayout(defaultMode: DefaultResultMode, firstName: string): ResultLayout {
   try {
-    return parseResultLayout(localStorage.getItem(key), defaultMode)
+    return parseResultLayout(localStorage.getItem(resultLayoutKey), defaultMode, firstName)
   } catch (error) {
     reportProblem('Read result layout: ' + reasonOf(error))
-    return { mode: defaultMode }
+    return { mode: defaultMode, layouts: [] }
   }
 }
 
 export function saveResultLayout(layout: ResultLayout) {
   try {
-    localStorage.setItem(key, JSON.stringify(layout))
+    localStorage.setItem(resultLayoutKey, JSON.stringify(layout.layouts.length ? layout : { mode: layout.mode }))
     return true
   } catch (error) {
     reportProblem('Save result layout: ' + reasonOf(error))

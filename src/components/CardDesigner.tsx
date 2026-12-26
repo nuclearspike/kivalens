@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import { cardHeight, defaultCard, detailLabels, maxCardHeight, minimumHeight,
-  visibleDetails, type CardTemplate, type Detail } from '../lib/resultLayout'
+  hasDesign, nameInUse, nextName, visibleDetails, type CardTemplate, type Detail, type NamedLayout } from '../lib/resultLayout'
 import { listGrid } from '../lib/listGrid'
 import type { KivaLoan } from '../types'
 import { Button, Form } from '../ui'
@@ -13,14 +13,22 @@ interface Props {
   compare: boolean
   loans: KivaLoan[]
   resultWidth: number
-  initial?: CardTemplate
-  onSave: (card: CardTemplate) => boolean
+  layouts: NamedLayout[]
+  initial?: NamedLayout
+  onSave: (design: NamedLayout, replace?: string) => boolean
   onClose: () => void
 }
 
-export default function CardDesigner({ compare, loans, resultWidth, initial, onSave, onClose }: Props) {
+export default function CardDesigner({ compare, loans, resultWidth, layouts, initial, onSave, onClose }: Props) {
   const { t, number } = useI18n()
-  const [draft, setDraft] = useState(initial ?? defaultCard)
+  const [draft, setDraft] = useState(initial?.card ?? defaultCard)
+  const [name, setName] = useState(() => initial?.name ?? nextName(layouts, t('layout_custom')))
+  const [copy, setCopy] = useState(false)
+  const replace = !copy && initial && hasDesign(layouts, initial) ? initial.name : undefined
+  const nameError = !name.trim() ? t('result_name_required')
+    : nameInUse(layouts, name, replace) ? t('result_name_taken') : ''
+  const nameId = useId()
+  const errorId = useId()
   const [failed, setFailed] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -61,6 +69,23 @@ export default function CardDesigner({ compare, loans, resultWidth, initial, onS
       </header>
       <div className="kl-design-body">
         <div className="kl-design-preview">
+          <div className="kl-design-name">
+            <label htmlFor={nameId}>{t('result_name')}</label>
+            <input id={nameId} type="text" className="form-control" value={name}
+              aria-invalid={!!nameError} aria-describedby={nameError ? errorId : undefined}
+              onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} />
+            {nameError && <p id={errorId} role="alert">{nameError}</p>}
+            {initial && <label className="kl-design-copy">
+              <input type="checkbox" checked={copy} onChange={e => {
+                const checked = e.target.checked
+                const suggestion = nextName(layouts, initial.name)
+                if (checked && name.trim() === initial.name) setName(suggestion)
+                if (!checked && name === suggestion) setName(initial.name)
+                setCopy(checked)
+              }} />
+              {t('result_copy')}
+            </label>}
+          </div>
           <div className="kl-design-settings">
             <label>{t('result_columns')}
               <Form.Select size="sm" value={draft.columns}
@@ -115,8 +140,8 @@ export default function CardDesigner({ compare, loans, resultWidth, initial, onS
         {(empty || failed) && <p role="alert">{t(empty ? 'result_empty' : 'layout_save_failed')}</p>}
         <button type="button" className="kl-link-button" onClick={() => setDraft(defaultCard)}>{t('layout_defaults')}</button>
         <Button variant="outline-secondary" onClick={onClose}>{t('cancel')}</Button>
-        <Button variant="primary" disabled={empty} onClick={() => {
-          if (onSave(draft)) onClose()
+        <Button variant="primary" disabled={empty || !!nameError} onClick={() => {
+          if (onSave({ name, card: draft }, replace)) onClose()
           else setFailed(true)
         }}>{t('layout_save')}</Button>
       </footer>

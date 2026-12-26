@@ -1,7 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
 import { useUtilsStore } from '../stores/utilsStore'
-import { cardHeight, readResultLayout, saveResultLayout, type ResultLayout, type ResultMode } from '../lib/resultLayout'
+import { cardHeight, deleteDesign, hasDesign, readResultLayout, resultLayoutKey, saveDesign, saveResultLayout,
+  type NamedLayout, type ResultLayout, type ResultMode } from '../lib/resultLayout'
+import { showConfirm } from '../lib/dialog'
+import ResultLayoutMenu from './ResultLayoutMenu'
 import type { KivaLoan } from '../types'
 import InfiniteList from './InfiniteList'
 import LoanListItem from './LoanListItem'
@@ -21,12 +24,24 @@ function ViewIcon({ mode }: { mode: ResultMode }) {
 
 export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; compare: boolean }) {
   const { t } = useI18n()
-  const [layout, setLayout] = useState(() => readResultLayout(useUtilsStore.getState().defaultResultMode))
+  const defaultMode = useUtilsStore(s => s.defaultResultMode)
+  const firstName = t('layout_custom')
+  const [layout, setLayout] = useState(() => readResultLayout(defaultMode, firstName))
+  useEffect(() => {
+    // A layout saved in another tab must survive our next change of view.
+    function sync(event: StorageEvent) {
+      if (event.key === resultLayoutKey || event.key === null) setLayout(readResultLayout(defaultMode, firstName))
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [defaultMode, firstName])
   const [failed, setFailed] = useState(false)
-  const [preview, setPreview] = useState<{ loans: KivaLoan[]; width: number }>()
+  const [preview, setPreview] = useState<{ loans: KivaLoan[]; width: number; initial?: NamedLayout }>()
   const bar = useRef<HTMLDivElement>(null)
-  const card = layout.mode === 'basic' ? 'basic' : layout.mode === 'custom' ? layout.custom : undefined
-  const edit = !layout.custom || layout.mode === 'custom'
+  const selected = layout.layouts.find(item => item.name === layout.selected)
+  const active = layout.mode === 'custom' ? selected : undefined
+  const card = layout.mode === 'basic' ? 'basic' : active?.card
+  const edit = !selected || !!active
   const labels = { basic: t('result_basic'), detailed: t('result_detailed'), custom: t('result_custom') }
 
   function apply(next: ResultLayout) {
@@ -36,10 +51,23 @@ export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; com
     return true
   }
 
+  function design(initial?: NamedLayout) {
+    setFailed(false)
+    setPreview({ loans: loans.slice(0, 2), width: bar.current?.clientWidth || 320, initial })
+  }
+
+  async function remove(name: string) {
+    const ok = await showConfirm(t('result_delete_confirm', { name }), {
+      title: t('result_delete'), confirmLabel: t('delete'), danger: true,
+    })
+    if (!ok || !active) return
+    const current = readResultLayout(defaultMode, firstName)
+    setFailed(!hasDesign(current.layouts, active) || !apply(deleteDesign(current, name)))
+  }
+
   function choose(mode: ResultMode) {
     if (mode === 'custom' && edit) {
-      setFailed(false)
-      setPreview({ loans: loans.slice(0, 2), width: bar.current?.clientWidth || 320 })
+      design(selected)
     } else {
       // Even a click on the current visit default is an explicit choice for future visits.
       setFailed(!apply({ ...layout, mode }))
@@ -50,8 +78,8 @@ export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; com
     {!!loans.length && <div ref={bar} role="group" aria-label={t('result_layout')} className="kl-result-modes">
       {modes.map(mode => {
         const opensEditor = mode === 'custom' && edit
-        return <button key={mode} type="button" aria-pressed={layout.mode === mode}
-          aria-label={labels[mode]} title={opensEditor ? t('result_design') : labels[mode]}
+        const button = <button key={mode} type="button" aria-pressed={layout.mode === mode}
+          aria-label={labels[mode]} title={opensEditor ? [t('result_design'), active?.name].filter(Boolean).join(' · ') : labels[mode]}
           aria-haspopup={opensEditor ? 'dialog' : undefined} onClick={() => choose(mode)}>
           {mode === 'custom' && layout.mode === mode
             ? <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="currentColor">
@@ -59,12 +87,20 @@ export default function LoanResults({ loans, compare }: { loans: KivaLoan[]; com
             </svg> : <ViewIcon mode={mode} />}
           <span>{labels[mode]}</span>
         </button>
+        if (mode !== 'custom') return button
+        return <div key={mode} className="kl-result-split" data-active={!!active}>
+          {button}
+          <ResultLayoutMenu layouts={layout.layouts} active={active?.name}
+            onSelect={name => setFailed(!apply({ ...layout, mode: 'custom', selected: name }))}
+            onNew={() => design()} onDelete={remove} />
+        </div>
       })}
     </div>}
     {failed && <p role="alert">{t('layout_choice_failed')}</p>}
-    {preview && <CardDesigner compare={compare} loans={preview.loans} initial={layout.custom}
+    {preview && <CardDesigner compare={compare} loans={preview.loans} layouts={layout.layouts} initial={preview.initial}
       resultWidth={preview.width}
-      onSave={custom => apply({ mode: 'custom', custom })} onClose={() => setPreview(undefined)} />}
+      onSave={(design, replace) => apply(saveDesign(layout.layouts, design, replace))}
+      onClose={() => setPreview(undefined)} />}
     <InfiniteList
       className={card ? 'loan_list_container kl-card-grid' : 'loan_list_container'}
       items={loans}

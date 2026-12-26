@@ -13,12 +13,20 @@ async function checkDesignerActions(page: Page) {
 async function checkToolbar(page: Page) {
   await page.evaluate(() => document.fonts.ready)
   const buttons = page.locator('.kl-result-modes button')
-  const rows = await buttons.evaluateAll(measureControlSpacing)
+  // The joined pair has a shared edge. Measure the gap between the three groups,
+  // then check the split button's two separate targets and the divider insets.
+  const groups = page.locator('.kl-result-modes > button, .kl-result-split')
+  const rows = await groups.evaluateAll(measureControlSpacing)
   expect(controlSpacingErrors(rows, { stretch: true })).toEqual([])
+  expect(rows).toHaveLength(3)
+  const [main, arrow] = await page.locator('.kl-result-split button').evaluateAll(measureControlSpacing)
+  expect(main.box.right).toBeCloseTo(arrow.box.left)
+  expect(main.box.right - Math.max(...main.content.map(box => box.right))).toBeGreaterThanOrEqual(4)
+  expect(Math.min(...arrow.content.map(box => box.left)) - arrow.box.left).toBeGreaterThanOrEqual(4)
   const metrics = await buttons.evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect()
     const css = getComputedStyle(button)
-    const row = button.parentElement!
+    const row = button.closest('.kl-result-modes')!
     return {
       height: box.height, top: box.top, width: box.width,
       padding: [css.paddingLeft, css.paddingRight, css.paddingTop, css.paddingBottom].map(parseFloat),
@@ -26,12 +34,14 @@ async function checkToolbar(page: Page) {
       gap: row.nextElementSibling!.getBoundingClientRect().top - box.bottom,
     }
   }))
-  expect(metrics).toHaveLength(3)
-  for (const m of metrics) {
+  expect(metrics).toHaveLength(4)
+  const wrapped = metrics[2].top > metrics[0].top
+  if (wrapped) expect(metrics[2].top - metrics[0].top - metrics[0].height).toBeGreaterThanOrEqual(6)
+  for (const [index, m] of metrics.entries()) {
     expect(m.height).toBeGreaterThanOrEqual(44)
     expect(m.width).toBeGreaterThanOrEqual(44)
     expect(m.height).toBe(metrics[0].height)
-    expect(m.top).toBe(metrics[0].top)
+    expect(m.top).toBe(metrics[index < 2 ? 0 : 2].top)
     expect(m.overflow).toBeLessThanOrEqual(1)
     expect(Math.min(...m.padding)).toBeGreaterThanOrEqual(4)
     expect(m.gap).toBeGreaterThanOrEqual(6)
@@ -157,7 +167,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('edits a card by touch and keeps Com
       version: 1, state: { compareLoans: true, showAllLoans: true },
     })))
     await loadApp(page, { loanDetails: true })
-    const modes = page.locator('.kl-result-modes button')
+    const modes = page.locator('.kl-result-modes button[aria-pressed]')
     const dialog = page.locator('.kl-card-designer')
     const list = page.locator('.loan_list_container')
     const card = list.locator('.loan_list_item').first()
@@ -214,6 +224,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('edits a card by touch and keeps Com
     await page.locator('.kl-language-menu button').first().click()
     await page.locator('.kl-language-menu-list [lang="pt-BR"]').click()
     await page.locator('html[lang="pt-BR"]').waitFor()
+    await page.setViewportSize({ width: 768, height: 850 })
+    await checkToolbar(page)
     await page.setViewportSize({ width: 320, height: 680 })
     await page.addStyleTag({ content: '.kl-result-modes button, .kl-card-designer[open] {font-size: 19px}' })
     await checkToolbar(page)
