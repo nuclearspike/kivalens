@@ -77,7 +77,7 @@ describe('an old search, saved before the modes existed', () => {
 
   it('with any partner filter is read as MFI only — it behaves exactly as it always did', () => {
     expect(resolvePartnerMode({ partner: { partner_risk_rating_min: 4 } })).toBe('mfi')
-    expect(resolvePartnerMode({ partner: { region: 'af' } })).toBe('mfi')
+    expect(resolvePartnerMode({ partner: { region: 'af' } })).toBe('both')
     expect(resolvePartnerMode({ partner: { partners: '10' } })).toBe('mfi')
     expect(resolvePartnerMode({ partner: { charges_fees_and_interest: 'true' } })).toBe('mfi')
     expect(resolvePartnerMode({ partner: { country_code: 'KE' } })).toBe('mfi')
@@ -106,7 +106,7 @@ describe('an old search, saved before the modes existed', () => {
 
   it('treats an empty or unknown stored value like a missing one', () => {
     expect(resolvePartnerMode({ partner: { direct: '' } })).toBe('both')
-    expect(resolvePartnerMode({ partner: { direct: '', region: 'af' } })).toBe('mfi')
+    expect(resolvePartnerMode({ partner: { direct: '', region: 'af' } })).toBe('both')
     expect(resolvePartnerMode({ partner: { direct: 'MFI' } })).toBe('both')
     expect(resolvePartnerMode({ partner: { direct: 'yes please', partners: '10' } })).toBe('mfi')
   })
@@ -122,7 +122,7 @@ describe('partnerCriteriaSet: only a real partner filter counts', () => {
     const noOps: Record<string, unknown>[] = [
       {}, { partner: {} },
       { partner: { direct: 'both' } }, { partner: { direct: 'mfi' } }, { partner: { direct: 'direct' } },
-      { partner: { region: '' } }, { partner: { region: '', region_all_any_none: 'none' } },
+      { partner: { region: 'af' } }, { partner: { region: '' } }, { partner: { region: '', region_all_any_none: 'none' } },
       { partner: { social_performance: '' } }, { partner: { social_performance: '', social_performance_all_any_none: 'all' } },
       { partner: { partners: '' } }, { partner: { religion: '' } }, { partner: { country_code: '' } },
       { partner: { charges_fees_and_interest: '' } },
@@ -138,7 +138,7 @@ describe('partnerCriteriaSet: only a real partner filter counts', () => {
 
   it('finds one for each kind of partner filter', () => {
     const real: Record<string, unknown>[] = [
-      { partner: { region: 'af' } }, { partner: { social_performance: '1' } }, { partner: { partners: '10' } },
+      { partner: { social_performance: '1' } }, { partner: { partners: '10' } },
       { partner: { religion: 'Secular' } }, { partner: { country_code: 'KE' } },
       { partner: { charges_fees_and_interest: 'false' } },
       { partner: { partner_risk_rating_min: 3 } }, { partner: { partner_default_max: 5 } },
@@ -302,10 +302,10 @@ describe('balancersInUse: the parts of the portfolio a count of the search waits
 })
 
 describe('partnerFiltersHeld: the partner filters a search keeps without applying', () => {
-  const kept = { region: 'af', partner_default_max: 4, partner_risk_rating_min: 3 }
+  const kept = { religion: 'Secular', partner_default_max: 4, partner_risk_rating_min: 3 }
   it('lists them in Both and Direct Only, by the ids the filters in force use', () => {
-    expect(partnerFiltersHeld({ partner: { direct: 'direct', ...kept } })).toEqual(['partner.region', 'partner.partner_risk_rating', 'partner.partner_default'])
-    expect(partnerFiltersHeld({ partner: { direct: 'both', ...kept } })).toEqual(['partner.region', 'partner.partner_risk_rating', 'partner.partner_default'])
+    expect(partnerFiltersHeld({ partner: { direct: 'direct', ...kept } })).toEqual(['partner.religion', 'partner.partner_risk_rating', 'partner.partner_default'])
+    expect(partnerFiltersHeld({ partner: { direct: 'both', ...kept } })).toEqual(['partner.religion', 'partner.partner_risk_rating', 'partner.partner_default'])
   })
   it('is empty in MFI Only, where they apply, and for an old search they put in MFI Only', () => {
     expect(partnerFiltersHeld({ partner: { direct: 'mfi', ...kept } })).toEqual([])
@@ -320,16 +320,16 @@ describe('partnerFiltersHeld: the partner filters a search keeps without applyin
 
 describe('withoutFilter and loansWithoutEachFilter: what keeps loans out', () => {
   it('lifts a range by both ends, a list with its mode, and the mode to Both', () => {
-    const c = { loan: { sector: 'Retail', sector_all_any_none: 'none', loan_amount_min: 5, loan_amount_max: 9 }, partner: { direct: 'direct', region: 'af' }, portfolio: {} }
+    const c = { loan: { sector: 'Retail', sector_all_any_none: 'none', loan_amount_min: 5, loan_amount_max: 9 }, partner: { direct: 'direct', religion: 'Secular' }, portfolio: {} }
     expect(withoutFilter(c, 'loan.sector').loan).toEqual({ loan_amount_min: 5, loan_amount_max: 9 })
     expect(withoutFilter(c, 'loan.loan_amount').loan).toEqual({ sector: 'Retail', sector_all_any_none: 'none' })
-    expect(withoutFilter(c, 'partner.direct').partner).toEqual({ direct: 'both', region: 'af' })
+    expect(withoutFilter(c, 'partner.direct').partner).toEqual({ direct: 'both', religion: 'Secular' })
     // The search it was given is left as it was.
     expect(c.loan.sector).toBe('Retail')
   })
   it('keeps the mode an old search runs in when a partner filter is lifted', () => {
-    const old = { loan: {}, partner: { region: 'af' }, portfolio: {} }
-    expect(withoutFilter(old, 'partner.region').partner).toEqual({ direct: 'mfi' })
+    const old = { loan: {}, partner: { religion: 'Secular' }, portfolio: {} }
+    expect(withoutFilter(old, 'partner.religion').partner).toEqual({ direct: 'mfi' })
   })
   it('counts each filter in force lifted alone, most first, never a partner filter Direct Only keeps', () => {
     // No loan is in Services: lifting the sector lets both Direct loans through, and Both lets none.

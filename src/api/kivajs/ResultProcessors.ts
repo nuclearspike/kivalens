@@ -1,3 +1,4 @@
+import { regionCode } from '../../../server/regions.mjs'
 import { today } from '../../lib/dateUtils'
 import { percentWhere } from '../../lib/arrayUtils'
 import { repaymentFields, monthsUntil } from '../../../server/repaymentSchedule.mjs'
@@ -278,24 +279,12 @@ export class ResultProcessors {
   }
 
   static processPartners(partners: any[]): any[] {
-    const regionsLu: Record<string, string> = {
-      'North America': 'na',
-      'Central America': 'ca',
-      'South America': 'sa',
-      Africa: 'af',
-      Asia: 'as',
-      'Middle East': 'me',
-      'Eastern Europe': 'ee',
-      'Western Europe': 'we',
-      Antarctica: 'an',
-      Oceania: 'oc',
-    }
     partners.forEach((p) => {
       p.kl_sp = p.social_performance_strengths
         ? p.social_performance_strengths.map((sp: any) => sp.id)
         : []
       p.kl_regions = [
-        ...new Set(p.countries.map((c: any) => regionsLu[c.region])),
+        ...new Set(p.countries.map((c: any) => regionCode(c.region)).filter(Boolean)),
       ]
       p.kl_years_on_kiva =
         (today().getTime() - new Date(p.start_date).getTime()) /

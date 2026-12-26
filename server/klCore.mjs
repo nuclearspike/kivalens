@@ -29,6 +29,7 @@ import { loadLenderRssData, BALANCER_SLICES } from './lenderData.mjs'
 import { sendDailyDigest } from './digest.mjs'
 import { recentlyFunded, observeFundedLoans, resolveLoanDetails, nextAsk, noteRefreshDetails, pruneLookups, withoutKnownClosed } from './loanLifecycle.mjs'
 import { sweepOnTimer, sweepTranslations } from './translations.mjs'
+import { regionCode } from './regions.mjs'
 import { criteriaFromParams } from './criteriaUrl.mjs'
 import { DEFAULT_FEED_NAME, RSS_RESULT_CAP } from './criteriaFields.mjs'
 import { read as readAge, ageFrom } from './borrowerAge.mjs'
@@ -638,19 +639,13 @@ export function compressLoan(loan) {
 }
 
 export function processPartners(partners) {
-  const regionsLu = {
-    'North America': 'na', 'Central America': 'ca', 'South America': 'sa',
-    Africa: 'af', Asia: 'as', 'Middle East': 'me',
-    'Eastern Europe': 'ee', 'Western Europe': 'we',
-    Antarctica: 'an', Oceania: 'oc',
-  }
   for (const p of partners) {
     p.kl_sp = p.social_performance_strengths
       ? p.social_performance_strengths.map((sp) => sp.id)
       : []
     const regionSet = new Set()
     for (const c of p.countries || []) {
-      const r = regionsLu[c.region]
+      const r = regionCode(c.region)
       if (r) regionSet.add(r)
     }
     p.kl_regions = [...regionSet]

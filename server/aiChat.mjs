@@ -13,7 +13,8 @@
 import zlib from 'node:zlib'
 import OpenAI from 'openai'
 import { isOptionPatch, optionFields } from './assistantOptions.mjs'
-import { FIELD_GROUP, LOAN_TEXT_FIELDS, freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
+import { searchRegionCodes } from './regions.mjs'
+import { withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS, freshCriteria, INERT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from './criteriaFields.mjs'
 import {
   activeFilterIds,
   balancerSettings,
@@ -138,6 +139,7 @@ function getTaxonomy(state) {
       activities: values(options.activities),
       themes: values(options.themes),
       tags: values(options.tags),
+      regions: searchRegionCodes,
       countryCodes: countries.map((c) => c.code),
     },
   }
@@ -145,10 +147,10 @@ function getTaxonomy(state) {
 }
 
 // --- criteria validator (defense-in-depth; clamps to known vocab + fields) ---
-const LOAN_VOCAB_FIELDS = { sector: 'sectors', activity: 'activities', country_code: 'countryCodes', themes: 'themes', tags: 'tags' }
+const LOAN_VOCAB_FIELDS = { sector: 'sectors', activity: 'activities', country_code: 'countryCodes', region: 'regions', themes: 'themes', tags: 'tags' }
 // A loan has exactly ONE of these, so the "all" modifier ("has ALL listed values
 // at once") can never match and always returns 0 — only tags/themes can be "all".
-const LOAN_SINGLE_VALUE = new Set(['sector', 'activity', 'country_code'])
+const LOAN_SINGLE_VALUE = new Set(['sector', 'activity', 'country_code', 'region'])
 // Every range the filter applies (the registry's, less the inert ones), so a slider the lender set,
 // the A+ Team's two included, counts here as it does on the page.
 const LOAN_RANGE = new Set(LOAN_RANGE_FIELDS.filter((f) => !INERT_FIELDS.includes(f)))
@@ -161,8 +163,8 @@ const PARTNER_RANGE = new Set(PARTNER_RANGE_FIELDS.filter((f) => !INERT_FIELDS.i
 const PARTNER_PASS = new Set(['charges_fees_and_interest'])
 // Every list a value can be removed from by naming it (set_criteria's remove).
 const REMOVABLE_LISTS = [
-  ...['sector', 'activity', 'country_code', 'themes', 'tags', ...LOAN_ANY_LISTS].map((f) => ['loan', f]),
-  ...['region', 'social_performance', 'religion', 'partners', 'country_code'].map((f) => ['partner', f]),
+  ...['sector', 'activity', 'country_code', 'region', 'themes', 'tags', ...LOAN_ANY_LISTS].map((f) => ['loan', f]),
+  ...['social_performance', 'religion', 'partners', 'country_code'].map((f) => ['partner', f]),
 ]
 // The MFI/Direct mode: anything else from the model is dropped rather than guessed at.
 const PARTNER_MODES = new Set(['both', 'mfi', 'direct'])
@@ -231,7 +233,8 @@ function modelCriteria(input) {
  * there too), its "all" as "all", its partner-country list (the Partners page's filter) kept,
  * and a list under a mode the filter does not know dropped, as the filter applies it as none.
  */
-function validateCriteria(input, vocab, { lender = false } = {}) {
+function validateCriteria(input, vocab, { lender = false, partnersOnly = false } = {}) {
+  if (!partnersOnly) input = withBorrowerRegion(input)
   const out = { loan: {}, partner: {}, portfolio: {} }
   const inLoan = (input && input.loan) || {}
   const inPartner = (input && input.partner) || {}
@@ -538,7 +541,7 @@ function portfolioFiltersOf(c, lenderId) {
 
 /**
  * The loan and partner filters in force before an edit and not after it, by id
- * ('loan.country_code', 'partner.region'; the mode as partner.direct="mfi"), read from
+ * ('loan.country_code', 'loan.region'; the mode as partner.direct="mfi"), read from
  * the filter module's one rule of what is in force (activeFilterIds), the rule the page's
  * removable filters use. A filter still in force is a changed setting, so a raised cap or a
  * filter another covers is never called dropped, and two cleared together are both named
@@ -1342,7 +1345,7 @@ async function execTool(name, args, sctx, sse) {
       await awaitReady(sctx)
       const pool = state.partners || []
       if (!pool.length) return { note: 'Field-partner data is not loaded yet.' }
-      const validated = validateCriteria(modelCriteria({ partner: criteriaArg(args).partner || args.partner || {} }), vocab)
+      const validated = validateCriteria(modelCriteria({ partner: criteriaArg(args).partner || args.partner || {} }), vocab, { partnersOnly: true })
       // Default to ACTIVE partners (matches the on-site Partners page); closed/
       // inactive partners have no fundraising loans.
       const partnerCrit = { ...validated.partner, status: validated.partner.status || 'active' }
@@ -1431,7 +1434,7 @@ const CRITERIA_PARAM = {
     'A KivaLens criteria object { loan, partner, portfolio }. EXPECTED INPUT: ' +
     'Multi-selects are a SINGLE comma-separated string holding ALL values — loan.country_code:"UG,GH,CD,TJ,ML" (use the 2-letter CODE, never the country name), loan.sector:"Agriculture,Retail", loan.tags:"#Parent,#Vegan". ' +
     'Ranges use _min/_max numbers — loan.percent_female_min:50, loan.percent_female_max:100, loan.loan_amount_max:500. ' +
-    'Multi-select modifier <field>_all_any_none: "any" (DEFAULT — match ANY of the listed values) | "all" (item has ALL listed values AT ONCE) | "none" (EXCLUDE the listed values). CARDINALITY: "all" is valid ONLY where one item can hold several values — loan tags & themes (and partner region & social_performance). A loan has exactly ONE sector, ONE activity, ONE country, so for sector/activity/country_code NEVER use "all" (it always returns 0 — no loan is in two countries at once); list several with "any" (the default), or exclude with "none". "Peru and Ecuador" / "only Peru and Ecuador" = {"loan":{"country_code":"PE,EC"}} (any, the default). To HIDE/exclude you MUST add "none" — e.g. hide Peru = {"loan":{"country_code":"PE","country_code_all_any_none":"none"}}. ' +
+    'Multi-select modifier <field>_all_any_none: "any" (DEFAULT — match ANY of the listed values) | "all" (item has ALL listed values AT ONCE) | "none" (EXCLUDE the listed values). CARDINALITY: "all" is valid ONLY where one item can hold several values — loan tags & themes (and partner social_performance). A loan has exactly ONE sector, ONE activity, ONE country and ONE region, so for sector/activity/country_code/region NEVER use "all" (it always returns 0 — no loan is in two countries at once); list several with "any" (the default), or exclude with "none". "Peru and Ecuador" / "only Peru and Ecuador" = {"loan":{"country_code":"PE,EC"}} (any, the default). To HIDE/exclude you MUST add "none" — e.g. hide Peru = {"loan":{"country_code":"PE","country_code_all_any_none":"none"}}. ' +
     'For loan.name and loan.use, enter words separated by spaces or punctuation. Each matches the start of a word. Use name_all_any_none or use_all_any_none to require all terms (default), allow any term, or exclude every match. ' +
     'FULL EXAMPLE: {"loan":{"sector":"Agriculture","country_code":"UG,GH,CD,TJ,ML","percent_female_min":50,"percent_female_max":100,"sort":"popularity"},"partner":{},"portfolio":{"exclude_portfolio_loans":"true"}}. ' +
     'portfolio.exclude_portfolio_loans ("true"/"false") hides loans the lender already funded; it needs a lender id and is on by default. ' +
@@ -1884,7 +1887,7 @@ function criteriaText(state, criteria) {
 // (holdPartnerCriteriaInDirectOnly, partnerFilterNotes, emptyResultDiagnosis).
 const DIRECT_LOANS_HAVE_NO_PARTNER =
   'DIRECT LOANS HAVE NO PARTNER: a Direct loan has no field partner, so it has none of the figures partner criteria judge.' +
-  ' A Direct loan has no star rating, delinquency, default rate or loans at risk, and no partner region, religion or social performance.' +
+  ' A Direct loan has no star rating, delinquency, default rate or loans at risk, and no partner religion or social performance. Borrower Region applies to Direct loans too.' +
   ' So NEVER set, change, relax or remove a partner criterion to find, widen or narrow Direct loans, and never in the same call that sets' +
   ' partner.direct="direct": in Direct Only the server keeps the user\'s partner criteria as they are and makes no partner change' +
   ' (its result lists any it refused under partner_changes_not_made). When a Direct Only search finds nothing, its partner criteria are' +
@@ -1930,7 +1933,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     'CRITICAL — never fake a filter change: EVERY time the search should change — INCLUDING a one-word confirmation of something you suggested ("yes", "sure", "yes vegan", "add women", "ok do it") — you MUST call set_criteria again THAT SAME TURN (just pass the changed field — it merges). The search only changes when set_criteria runs. NEVER say you "narrowed / added / applied / set / tagged" anything, and NEVER state a match count, unless you called set_criteria (or analyze_loans) THIS turn and are quoting the number it returned. Do not reuse a count from an earlier turn or describe a filter you did not just apply.',
     'GROUNDING — your words MUST match the tool result: the number of matching loans you tell the user MUST equal the count set_criteria / analyze_loans just returned, said as "up to N" when the result\'s note says so (the portfolio filters apply in the browser and can hide some or all of them). Otherwise, if that count is greater than 0 there ARE matching loans — NEVER tell the user there are none / zero / "no loans available". Say "no loans match" ONLY when the tool returned count 0. (Tool returned 68 → tell them 68, or "up to 68" when the note says up to; never claim zero when the tool said 68.)',
     'ONE CALL, ALL VALUES: when a multi-select takes several values, put them ALL into ONE comma-separated string in a SINGLE set_criteria call — five countries = set_criteria({loan:{country_code:"UG,GH,CD,TJ,ML"}}). NEVER make a separate set_criteria call per value: each call REPLACES that field, so multiple calls keep only the LAST value (you would end up with just one country). Always use the 2-letter country CODE (UG), never the name.',
-    'GUIDANCE TOOLS — SHOW, don\'t just tell: point_at(target, message) bounces an arrow + callout at a UI element. DEFAULT to point_at WHENEVER you tell the user WHERE a KivaLens feature / control / setting / page is, or HOW to get to it — point at it, don\'t only describe the location. E.g. "you can set that on the Options page" → ALSO call point_at("nav-options", "Set it here!"); "your saved searches are here" → point_at("nav-saved", "Right here!"). Header nav tabs (present on EVERY page): nav-search, nav-basket, nav-partners, nav-stats, nav-wall, nav-teams, nav-saved, nav-options, nav-about. Search-page targets: results, bulk-add, criteria-tabs, reset, saved-searches. INDIVIDUAL CRITERIA FIELDS: crit-country_code (Countries), crit-sector (Sectors), crit-activity (Activities), crit-themes (Themes), crit-tags (Tags) live on the "borrower" tab; crit-region, crit-social_performance, crit-religion on the "partner" tab — you MUST switch_criteria_tab to that tab FIRST so the field is on screen, then point_at("crit-<field>"). If the user is NOT on the Search page, navigate("search") first (the arrow only appears if the target is on the current page). navigate(page) switches pages; switch_criteria_tab(tab) switches the Search criteria tab.',
+    'GUIDANCE TOOLS — SHOW, don\'t just tell: point_at(target, message) bounces an arrow + callout at a UI element. DEFAULT to point_at WHENEVER you tell the user WHERE a KivaLens feature / control / setting / page is, or HOW to get to it — point at it, don\'t only describe the location. E.g. "you can set that on the Options page" → ALSO call point_at("nav-options", "Set it here!"); "your saved searches are here" → point_at("nav-saved", "Right here!"). Header nav tabs (present on EVERY page): nav-search, nav-basket, nav-partners, nav-stats, nav-wall, nav-teams, nav-saved, nav-options, nav-about. Search-page targets: results, bulk-add, criteria-tabs, reset, saved-searches. INDIVIDUAL CRITERIA FIELDS: crit-region (Region), crit-country_code (Countries), crit-sector (Sectors), crit-activity (Activities), crit-themes (Themes), crit-tags (Tags) live on the "borrower" tab; crit-social_performance, crit-religion on the "partner" tab — you MUST switch_criteria_tab to that tab FIRST so the field is on screen, then point_at("crit-<field>"). If the user is NOT on the Search page, navigate("search") first (the arrow only appears if the target is on the current page). navigate(page) switches pages; switch_criteria_tab(tab) switches the Search criteria tab.',
     'LENDER ID: check CONTEXT below. NEVER call prompt_lender_id or ask for the id if it is already set. If it is NOT set and you need it: ask the user and call set_lender_id when they give it; or call prompt_lender_id to open the entry dialog; if they do not know it, offer open_kiva_lender_help (opens kiva.org in a new tab where their id appears) and have them paste it back.',
     'PORTFOLIO: if the lender id is set, you may read their lending history directly with get_lender_profile / get_portfolio_distribution — no permission step. Compare their distribution to advise more-of-the-same vs. diversify, then propose criteria. If no lender id is set, get it first (see LENDER ID).',
     'BASKET: to add a loan to the basket you MUST call add_to_basket (by loanId — e.g. the SELECTED LOAN — or by borrower name). NEVER say you added a loan unless that tool returned ok. Likewise never claim ANY action without calling its tool. Manage the basket with get_basket / remove_from_basket / clear_basket. For remove_from_basket when the user says "it" / "this" / "my basket loan", target the loan that is IN THE BASKET — pass the loanId from the CONTEXT basket list (which now shows each basket loan\'s loanId), NOT the selected loan\'s id, which may be a different loan. You do NOT check out / transfer to Kiva — for that, navigate("basket") and let the user do it.',
@@ -1945,7 +1948,7 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     'CONTEXT AWARENESS: CONTEXT below identifies the current page and the SELECTED LOAN. For questions about recorded data like the borrower, repayment term, or field-partner stats, use that loan’s data without asking which loan. Use get_selected_loan (no id needed) for the full details or get_loan_details(loanId) for another loan. Follow the KIVA POLICIES rule for policy questions even if they refer to a selected loan.',
     '',
     'CRITERIA SHAPE: { loan, partner, portfolio }.',
-    '- loan multi-selects (comma-separated values, optional <field>_all_any_none = any|all|none): sector, activity, country_code, themes, tags. A loan has just ONE sector/activity/country, so list several of those with "any" (the default) and NEVER "all" ("all" means "has every one at once" → 0 results). "all" is only meaningful for tags & themes, where one loan can carry several.',
+    '- loan multi-selects (comma-separated values, optional <field>_all_any_none = any|all|none): sector, activity, country_code, region, themes, tags. A loan has just ONE sector/activity/country/region, so list several of those with "any" (the default) and NEVER "all" ("all" means "has every one at once" → 0 results). "all" is only meaningful for tags & themes, where one loan can carry several.',
     '- loan ranges (<field>_min / <field>_max numbers): age, percent_female, still_needed, loan_amount, repaid_in, borrower_count, percent_funded, expiring_in_days, dollars_per_hour.',
     '- loan single: sort (one of: half_back, newest, expiring, popularity, still_needed), bonus_credit_eligibility, repayment_interval; free text: name, use.',
     '- portfolio: exclude_portfolio_loans ("true"), pb_sector/pb_country/pb_region/pb_activity/pb_partner/pb_gender balancers. pb_region balances by world region; pb_gender balances by borrower gender (Female/Male).',
@@ -1960,14 +1963,14 @@ export function buildSystemPrompt(state, lenderId, criteria, extra = {}) {
     `THEMES: ${vocab.themes.join(', ') || '(none)'}`,
     `TAGS: ${vocab.tags.join(', ') || '(none)'}`,
     `COUNTRIES — pass the 2-letter CODE shown before the parenthesis (e.g. "UG"), NEVER the country name: ${countryList || '(loading)'}`,
-    'PARTNER region codes: na, ca, sa, af, as, me, ee, oc, we. religion: Secular, Christian, Christian Influence, Muslim, Hindu, Jewish, Buddhist, Other, Unknown.',
+    'BORROWER loan.region uses the borrower country in every mode, including Direct Only. Codes: na, ca, sa, af, as, me, ee, oc, we. Only search_partners uses partner.region for the regions a partner serves. Partner religion: Secular, Christian, Christian Influence, Muslim, Hindu, Jewish, Buddhist, Other, Unknown.',
     'FIELD-PARTNER RISK DIRECTION (easy to invert — get it right): partner_risk_rating is 0-5 STARS where HIGHER = SAFER (lower institutional risk). So "low risk / safe / reliable / well-rated" = a HIGH rating (e.g. partner_risk_rating_min around 4) PLUS low delinquency (partner_arrears) and low default (partner_default). "High risk" is the opposite (low stars, high delinquency/default). NEVER describe a 1-2 star rating as "low risk" — that is the RISKIEST. Do not infer from a 0% default rate that the partner covers losses. Only state a risk filter is applied if you set it via set_criteria/search_partners AND the returned rows actually match it.',
     '(For activity values, call list_activities.)',
     '',
     'COUNTS / "Showing X of Y": Y is every loaded fundraising loan; X is those matching the CURRENT criteria.' +
       (extra.total ? ` Right now the user sees ${extra.shown} of ${extra.total}.` : ''),
     loansFilterable(state)
-      ? `MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). There are currently ${directCount} Direct loans and ${mfiCount} MFI loans loaded. PARTNER CRITERIA (star rating, region, religion, social performance, specific partners, charges interest, the other partner sliders, balance-by-partner) describe a loan's FIELD PARTNER, and a Direct loan has none, so they apply ONLY in "mfi". In "both" and "direct" they stay on screen, greyed and not applied, and values the user kept that way are theirs: leave them as they are and never switch the mode because of them. So whenever you set a NEW partner criterion, also set partner.direct="mfi" — the server does this for you if you forget, but say so to the user: their search now shows MFI loans only, so Direct loans are not in the results. Never give a number of Direct loans taken out and never point the user to a count of them: the ${directCount} Direct loans loaded in all is not it, and the count bar counts the Direct loans that match before any cap on results and is hidden when no loan matches. A search saved before these modes existed has no value: with any partner criterion it is read as "mfi", otherwise as "both". When the user asks why the shown count is below the total, say which of these apply to their search: under MFI Only Direct loans are not in the results, under Direct Only MFI loans are not, loans they already lent to are hidden by the exclude-funded filter, portfolio balancing hides loans by what their Kiva portfolio holds, a cap on results (limit_results, or limit_to's few loans per group) keeps only some of the loans that match, and the criteria they set narrow it; never invent a generic reason. Do not send them to the count bar for the difference: its figures count loans that match before any cap on results, and it is not shown when no loan matches. For figures, use analyze_loans for the numbers, said the way its note says (exact, or "up to N"), and give no number of Direct loans taken out.`
+      ? `MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). There are currently ${directCount} Direct loans and ${mfiCount} MFI loans loaded. PARTNER CRITERIA (star rating, religion, social performance, specific partners, charges interest, the other partner sliders, balance-by-partner) describe a loan's FIELD PARTNER, and a Direct loan has none, so they apply ONLY in "mfi". In "both" and "direct" they stay on screen, greyed and not applied, and values the user kept that way are theirs: leave them as they are and never switch the mode because of them. So whenever you set a NEW partner criterion, also set partner.direct="mfi" — the server does this for you if you forget, but say so to the user: their search now shows MFI loans only, so Direct loans are not in the results. Never give a number of Direct loans taken out and never point the user to a count of them: the ${directCount} Direct loans loaded in all is not it, and the count bar counts the Direct loans that match before any cap on results and is hidden when no loan matches. A search saved before these modes existed has no value: with any partner criterion it is read as "mfi", otherwise as "both". When the user asks why the shown count is below the total, say which of these apply to their search: under MFI Only Direct loans are not in the results, under Direct Only MFI loans are not, loans they already lent to are hidden by the exclude-funded filter, portfolio balancing hides loans by what their Kiva portfolio holds, a cap on results (limit_results, or limit_to's few loans per group) keeps only some of the loans that match, and the criteria they set narrow it; never invent a generic reason. Do not send them to the count bar for the difference: its figures count loans that match before any cap on results, and it is not shown when no loan matches. For figures, use analyze_loans for the numbers, said the way its note says (exact, or "up to N"), and give no number of Direct loans taken out.`
       : 'MFI OR DIRECT — the partner setting partner.direct has three values: "both" (the default: every loan), "mfi" (MFI Only: loans with a field partner) and "direct" (Direct Only: loans with no field partner). Partner criteria describe a loan\'s field partner and apply ONLY in "mfi"; values the user kept greyed in "both" or "direct" are theirs, so leave them as they are and never switch the mode because of them; whenever you set a new one, also set partner.direct="mfi" and tell the user their search now shows MFI loans only. Loan data is still loading, so per-mode counts are NOT available yet — never state Direct/MFI counts until a tool returns them.',
     DIRECT_LOANS_HAVE_NO_PARTNER,
     'BUG REPORTS (a QUIET, reactive capability — NEVER advertise, offer, or bring it up on your own): engage this ONLY when the USER initiates — they say something is broken / not working / wrong / "there is a bug" / an error, OR they explicitly ask (e.g. "can I file a bug report?" — answer yes, happily). Do NOT proactively suggest filing a bug report, and do not mention that this capability exists otherwise. If the issue is clearly with Kiva’s payment, account, or policy, refer them to the Kiva Help Center. If the issue is with KivaLens or the user does not say which site has the issue, briefly gather what they did, what they expected, and what actually happened (plus the page or loan involved). Then CALL report_bug with what you have (summary at minimum) — that call is what actually flags it for the maintainer, so a report you only reply to in prose is a report that gets lost. Do not interrogate them for every field; one clarifying question at most, and file it even if partial. report_bug also opens the Send Feedback dialog on the page with their report already filled in. Afterwards reassure them briefly and warmly that it is recorded, and that pressing Send in that dialog lets them follow it under My Reports (and an email there gets them a reply) — never promise a fix or a timeline, never redirect them to Kiva.org support for a KivaLens problem, and never offer GitHub or email as a way to reach the maintainer: Send Feedback is the one channel.',

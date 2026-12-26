@@ -86,12 +86,12 @@ describe('active criterion rows', () => {
   it('leaves stored partner criteria neutral until they apply to the search', () => {
     const panel = (direct: string) => (
       <PartnerCriteriaPanel {...props} onClearPartnerFilters={noop} onRequestMfiOnly={async () => true}
-        criteria={{ ...criteria, partner: { direct, region: 'af', partner_risk_rating_min: 3 } }} />
+        criteria={{ ...criteria, partner: { direct, religion: 'Secular', partner_risk_rating_min: 3 } }} />
     )
     const { rerender } = render(panel('both'))
     expect(active()).toEqual([])
     rerender(panel('mfi'))
-    expect(active()).toEqual(['direct', 'partner_risk_rating', 'region'])
+    expect(active()).toEqual(['direct', 'partner_risk_rating', 'religion'])
     rerender(panel('direct'))
     expect(active()).toEqual(['direct'])
   })
@@ -140,6 +140,7 @@ describe('a search imported with values the panel cannot read as text', () => {
     const odd = { toString: null }
     const imported = {
       loan: {
+        region: [odd, 'af'], region_all_any_none: odd,
         tags: [odd, '#Animals'],
         tags_all_any_none: odd,
         repayment_interval: [odd, 'Monthly'],
@@ -148,7 +149,7 @@ describe('a search imported with values the panel cannot read as text', () => {
         name: odd,
         use: odd,
       },
-      partner: { direct: 'mfi', region: [odd, 'af'], region_all_any_none: odd, charges_fees_and_interest: odd },
+      partner: { direct: 'mfi', charges_fees_and_interest: odd },
       portfolio: {},
     } as unknown as Criteria
     render(

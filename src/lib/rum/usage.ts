@@ -1,5 +1,5 @@
 import { criteriaToParams } from '../../../server/criteriaUrl.mjs'
-import { FIELD_GROUP, LOAN_TEXT_FIELDS, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
+import { withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS, LIMIT_BY_VALUES } from '../../../server/criteriaFields.mjs'
 import { listEntries, partnerCountryMode, resolvePartnerMode, resultsCap, searchTerms } from '../../../server/loanFilter.mjs'
 import { useCriteriaHistory } from '../../stores/criteriaHistoryStore'
 import { DEFAULT_SAVED_SEARCH_NAMES, useCriteriaStore } from '../../stores/criteriaStore'
@@ -72,7 +72,7 @@ export function criteriaTokens(criteria: Criteria): string[] {
   out.add(`mode:${mode}`)
   let params: URLSearchParams | null
   try {
-    params = criteriaToParams(mode === 'mfi' ? criteria : withoutPartnerCriteria(criteria))
+    params = criteriaToParams(mode === 'mfi' ? criteria : withoutPartnerCriteria(withBorrowerRegion(criteria)))
   } catch {
     params = null
   }

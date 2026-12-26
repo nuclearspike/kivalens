@@ -27,13 +27,13 @@ describe('KivaLens Lite search handoff presets', () => {
       },
     }))).toEqual({
       loan: {
+        region: 'af',
         country_code: 'KE,UG',
         country_code_all_any_none: 'any',
         repaid_in_max: 18,
         limit_to: { enabled: true, count: 2, limit_by: 'Country' },
       },
       partner: {
-        region: 'af',
         partner_risk_rating_min: 3.5,
       },
       portfolio: {
@@ -81,10 +81,10 @@ describe('KivaLens Lite search handoff presets', () => {
       expect(parseSearchPreset(JSON.stringify({ partner: { direct } }))?.partner, direct).toEqual({ direct })
     }
     // Keeps the mode alongside the partner criteria it governs.
-    expect(parseSearchPreset(JSON.stringify({ partner: { direct: 'mfi', region: 'af' } }))?.partner).toEqual({ direct: 'mfi', region: 'af' })
+    expect(parseSearchPreset(JSON.stringify({ partner: { direct: 'mfi', region: 'af' } }))?.partner).toEqual({ direct: 'mfi' })
     // The old empty value means "not set": accepted and left for the engine to read.
     expect(parseSearchPreset(JSON.stringify({ partner: { direct: '' } }))?.partner).toEqual({})
-    expect(parseSearchPreset(JSON.stringify({ partner: { direct: '', region: 'af' } }))?.partner).toEqual({ region: 'af' })
+    expect(parseSearchPreset(JSON.stringify({ partner: { direct: '', region: 'af' } }))?.loan).toEqual({ region: 'af' })
     // KivaLens Lite's own help link for Direct loans.
     expect(parseSearchPreset(JSON.stringify({ partner: { direct: 'direct' } }))?.partner).toEqual({ direct: 'direct' })
     // Anything else fails the whole preset closed, as every other bad value does.

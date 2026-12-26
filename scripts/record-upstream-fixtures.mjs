@@ -48,6 +48,8 @@ function save(name, record) {
 const CASE_LOANS = [
   // 3283697: its repayment chart named each month one month early in the Americas (2026-12-04).
   3283697,
+  // Direct loan in Puerto Rico, a country absent from the partner catalog.
+  3294023,
 ]
 
 // The Stats tab's breakdowns recorded whole (see below).

@@ -121,12 +121,12 @@ describe('partner settings kept but not applied', () => {
   // settings the Partner tab still shows must not vanish from it outside MFI Only.
   const bal = { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' }
   const kept = (direct: string) =>
-    withFresh({ partner: { direct, partner_risk_rating_min: 3, region: 'af' }, portfolio: { pb_partner: bal } })
+    withFresh({ partner: { direct, partner_risk_rating_min: 3, religion: 'Secular' }, portfolio: { pb_partner: bal } })
 
   it('says them in Both and Direct Only, in the words MFI Only gives them', () => {
     for (const direct of ['both', 'direct']) {
       expect(partnerLinesNotApplied(kept(direct), deps).map(lineText)).toEqual([
-        'Region: Africa',
+        'Religion: Secular',
         'Risk Rating (stars): at least 3',
         'Balancer: partner — hide those already in my total portfolio',
       ])

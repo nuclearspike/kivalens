@@ -121,7 +121,8 @@ it('only saves a confirmed layout and offers temporary access without a preferen
   click('Customize')
   click('Restore defaults')
   click('Save layout')
-  expect(row('country_code')).toBeVisible()
+  expect(row('region')).toBeVisible()
+  expect(row('country_code')).toBeNull()
   expect(row('tags')).toBeNull()
 })
 
@@ -133,7 +134,7 @@ it('keeps keyboard order and checkbox changes across all three tabs after a relo
   const countries = within(group('Borrower')).getByRole('button', { name: 'Move Countries' })
   fireEvent.keyDown(countries, { key: 'Home' })
   fireEvent.keyDown(countries, { key: 'ArrowUp' })
-  check('Region', 'Partner')
+  check('Region', 'Borrower')
   check('Countries', 'Your Portfolio')
   expect(within(group('Borrower')).getByRole('checkbox', { name: 'Countries' })).toBeChecked()
   click('Save layout')
@@ -197,20 +198,20 @@ it('shows hidden criteria for a loaded search and distinguishes held values from
   panel()
   tab('Your Portfolio')
   click('Customize')
-  check('Region')
+  check('Field Partner')
   check('MFI or Direct')
   check('Exclude My Loans')
   click('Save layout')
   expect(row('exclude_portfolio_loans')).toBeNull()
-  const saved = { ...freshCriteria(), partner: { direct: 'mfi', region: 'Africa' }, portfolio: { exclude_portfolio_loans: 'false' } }
+  const saved = { ...freshCriteria(), partner: { direct: 'mfi', partners: '10' }, portfolio: { exclude_portfolio_loans: 'false' } }
   act(() => useCriteriaStore.getState().setCriteria(saved))
   await waitFor(() => expect(row('exclude_portfolio_loans')).toBeVisible())
   tab('Partner')
   expect(row('direct')).toHaveAttribute('data-active', 'true')
-  expect(row('region')).toHaveAttribute('data-active', 'true')
-  act(() => useCriteriaStore.getState().setCriteria({ ...saved, partner: { direct: 'both', region: 'Africa' } }))
-  await waitFor(() => expect(row('region')).toHaveAttribute('data-active', 'false'))
-  expect(row('region')).toBeVisible()
+  expect(row('partners')).toHaveAttribute('data-active', 'true')
+  act(() => useCriteriaStore.getState().setCriteria({ ...saved, partner: { direct: 'both', partners: '10' } }))
+  await waitFor(() => expect(row('partners')).toHaveAttribute('data-active', 'false'))
+  expect(row('partners')).toBeVisible()
 })
 
 it('cancels changes in all three lists and returns to the same search tab', () => {
@@ -218,12 +219,12 @@ it('cancels changes in all three lists and returns to the same search tab', () =
   tab('Partner')
   click('Customize')
   check('Tags')
-  check('Region')
+  check('Field Partner')
   check('Countries', 'Your Portfolio')
   fireEvent.keyDown(editor(), { key: 'Escape' })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('tab', { name: 'Partner' })).toHaveAttribute('aria-selected', 'true')
-  expect(row('region')).toBeVisible()
+  expect(row('partners')).toBeVisible()
   click('Customize')
   expect(within(editor()).queryAllByRole('checkbox', { checked: false })).toHaveLength(0)
 })
@@ -235,7 +236,7 @@ it('ignores drops in other lists, even when pointer capture sends the drop to th
   const order = () => lists.map(list => Array.from(list.children, row => row.getAttribute('data-field')))
   const initial = order()
   const handle = within(group('Borrower')).getByRole('button', { name: 'Move Tags' })
-  const target = within(group('Partner')).getByRole('checkbox', { name: 'Region' })
+  const target = within(group('Partner')).getByRole('checkbox', { name: 'Field Partner' })
   Object.defineProperty(handle, 'setPointerCapture', { configurable: true, value: vi.fn() })
   const hit = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
   const point = { isPrimary: true, pointerId: 1, button: 0 }
@@ -288,7 +289,7 @@ it('does not pull focus back when the lender moves straight to another section',
   panel()
   click('Customize')
   const borrower = within(group('Borrower')).getByRole('button', { name: 'Move Tags' })
-  const partner = within(group('Partner')).getByRole('button', { name: 'Move Region' })
+  const partner = within(group('Partner')).getByRole('button', { name: 'Move Field Partner' })
   act(() => borrower.focus())
   fireEvent.keyDown(borrower, { key: 'Home' })
   act(() => partner.focus())
@@ -342,6 +343,38 @@ it('still enlarges filters for this visit if the browser cannot save the size', 
   expect(layoutPanel().queryByRole('status')).toBeNull()
 })
 
+it('puts Region on Borrower above Countries and keeps Countries under More criteria in Simple', () => {
+  search()
+  expect(first()).toBe('crit-region')
+  expect(row('country_code')).toBeNull()
+  click(/More criteria/)
+  expect(row('country_code')).toBeVisible()
+  for (const layout of ['All criteria', 'Loan purpose', 'Repayment & risk']) {
+    choose(layout)
+    expect(row('region')).toBeVisible()
+    expect(row('region')!.nextElementSibling).toBe(row('country_code'))
+  }
+  tab('Partner')
+  expect(row('region')).toBeNull()
+})
+
+it('moves an old hidden Region preference and reveals it for a saved Direct search', async () => {
+  const legacy = {
+    loan: { order: ['sector', 'country_code'], hidden: [] },
+    partner: { order: ['region', 'partners'], hidden: ['region'] },
+  }
+  localStorage.setItem('kl_criteria_layout_v1', JSON.stringify(legacy))
+  const saved = { ...freshCriteria(), partner: { direct: 'direct', region: 'na' } }
+  useCriteriaStore.setState({ savedSearches: { North: saved } })
+  panel()
+  expect(row('region')).toBeNull()
+  act(() => useCriteriaStore.getState().loadSearch('North'))
+  await waitFor(() => expect(row('region')).toHaveAttribute('data-active', 'true'))
+  expect(row('region')!.nextElementSibling).toBe(row('country_code'))
+  expect(useCriteriaStore.getState().lastKnown).toMatchObject({ loan: { region: 'na' }, partner: { direct: 'direct' } })
+  expect(saved.partner.region).toBe('na')
+})
+
 it('changes the default layout for all three tabs without changing the search', async () => {
   search()
   expect(option('Simple')).toBeChecked()
@@ -372,7 +405,7 @@ it('changes the default layout for all three tabs without changing the search', 
   expect(option('Loan purpose')).toBeChecked()
   expect(row('repaid_in')).toBeNull()
   choose('Simple')
-  expect(first()).toBe('crit-country_code')
+  expect(first()).toBe('crit-region')
   expect(row('repayment_interval')).toBeNull()
   act(() => useCriteriaStore.getState().loadSearch('Monthly'))
   await waitFor(() => expect(row('repayment_interval')).toHaveAttribute('data-active', 'true'))
@@ -398,7 +431,7 @@ it('reports only the saved visibility choices, ignoring temporary expansion and 
   expect(savedLayoutUsage()).toEqual({ choice: 'simple' })
   click('Save layout')
   const custom = savedLayoutUsage()
-  expect(custom).toMatchObject({ choice: 'custom', base: 'simple', fields: expect.arrayContaining(['tags', 'country_code', 'direct']) })
+  expect(custom).toMatchObject({ choice: 'custom', base: 'simple', fields: expect.arrayContaining(['tags', 'region', 'direct']) })
   choose('All criteria')
   expect(savedLayoutUsage()).toEqual({ choice: 'all' })
   choose('My layout')
@@ -541,7 +574,7 @@ it('matches the topic buttons to manual checks, Select All, Active only and Rest
   click('Restore defaults')
   expect(risk).toHaveAttribute('aria-pressed', 'mixed')
   expect(fieldChecks('Borrower').filter(f => f.checked).map(f => f.field))
-    .toEqual(['country_code', 'sector', 'repaid_in', 'loan_amount', 'sort'])
+    .toEqual(['region', 'sector', 'repaid_in', 'loan_amount', 'sort'])
   fireEvent.click(risk)
   click('Cancel')
   click('Customize')
@@ -577,11 +610,11 @@ it('selects every Partner criterion in one step and preserves the other column c
   const before = useCriteriaStore.getState().lastKnown
   check('Tags', 'Borrower')
   check('Countries', 'Your Portfolio')
-  fireEvent.keyDown(within(group('Partner')).getByRole('button', { name: 'Move Region' }), { key: 'Home' })
+  fireEvent.keyDown(within(group('Partner')).getByRole('button', { name: 'Move Field Partner' }), { key: 'Home' })
   const borrower = fieldChecks('Borrower')
   const portfolio = fieldChecks('Your Portfolio')
   const partner = fieldChecks('Partner').map(item => ({ ...item, checked: true }))
-  expect(partner[0].field).toBe('region')
+  expect(partner[0].field).toBe('partners')
   const all = selectAll('Partner')
   expect(all).toBePartiallyChecked()
   expect(all).toHaveAccessibleDescription(/Partner/)
@@ -628,7 +661,7 @@ it('tracks all, some and none separately in each column and discards bulk edits 
 })
 
 it('preserves preferences for fields outside the current list when the lender selects all', () => {
-  const partner = { order: ['region', 'country_code'], hidden: ['country_code', 'region'] }
+  const partner = { order: ['partners', 'country_code'], hidden: ['country_code', 'partners'] }
   localStorage.setItem('kl_criteria_layout_v1', JSON.stringify({ partner }))
   panel()
   click('Customize')
@@ -640,7 +673,7 @@ it('preserves preferences for fields outside the current list when the lender se
 
 it('checks only active fields across all three sections without changing order or search values', () => {
   useUtilsStore.setState({ lenderId: 'lender-a' })
-  useCriteriaStore.setState({ lastKnown: { ...monthly, partner: { direct: 'mfi', region: 'Africa' } } })
+  useCriteriaStore.setState({ lastKnown: { ...monthly, loan: { ...monthly.loan, region: 'af' }, partner: { direct: 'mfi' } } })
   panel()
   const before = useCriteriaStore.getState()
   click('Customize')
@@ -651,8 +684,8 @@ it('checks only active fields across all three sections without changing order o
   click('Active only')
   const checked = (name: string) => within(group(name)).getAllByRole('checkbox', { checked: true })
     .map(box => box.closest('li')?.dataset.field)
-  expect(checked('Borrower')).toEqual(['borrower_count', 'repayment_interval'])
-  expect(checked('Partner')).toEqual(['direct', 'region'])
+  expect(checked('Borrower')).toEqual(['borrower_count', 'region', 'repayment_interval'])
+  expect(checked('Partner')).toEqual(['direct'])
   expect(checked('Your Portfolio')).toEqual(['exclude_portfolio_loans'])
   expect(button('Active only')).toBeDisabled()
   check('Tags')
@@ -665,8 +698,9 @@ it('checks only active fields across all three sections without changing order o
   expect(first()).toBe('crit-borrower_count')
   expect(row('tags')).toBeVisible()
   expect(row('use')).toBeNull()
-  tab('Partner')
   expect(row('region')).toBeVisible()
+  tab('Partner')
+  expect(row('region')).toBeNull()
   expect(row('partners')).toBeNull()
   tab('Your Portfolio')
   expect(row('exclude_portfolio_loans')).toBeVisible()
@@ -681,7 +715,7 @@ it('keeps Active only as an editable snapshot, including an empty search and a c
   expect(within(editor()).queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
   click('Cancel')
   expect(option('Simple')).toBeChecked()
-  expect(row('country_code')).toBeVisible()
+  expect(row('region')).toBeVisible()
   click('Customize')
   click('Active only')
   click('Restore defaults')

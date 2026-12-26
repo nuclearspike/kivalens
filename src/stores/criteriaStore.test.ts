@@ -214,9 +214,13 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
   it('writes the mode an old search implies, and leaves a written one alone', async () => {
     const { withPartnerMode } = await import('./criteriaStore')
     expect(withPartnerMode(crit()).partner).toMatchObject({ direct: 'both' })
-    expect(withPartnerMode(crit({ partner: { region: 'af' } })).partner).toMatchObject({ direct: 'mfi', region: 'af' })
+    const old = crit({ partner: { region: 'af', region_all_any_none: 'none' } })
+    expect(withPartnerMode(old)).toMatchObject({ loan: { region: 'af', region_all_any_none: 'none' }, partner: { direct: 'both' } })
+    expect(withPartnerMode(old).partner).not.toHaveProperty('region')
+    expect(old.partner.region).toBe('af')
+    expect(withPartnerMode(crit({ partner: { religion: 'Secular' } })).partner.direct).toBe('mfi')
     // Already written: the SAME object back, so the store-to-panel sync settles.
-    const written = crit({ partner: { direct: 'both', region: 'af' } })
+    const written = crit({ loan: { region: 'af' }, partner: { direct: 'both' } })
     expect(withPartnerMode(written)).toBe(written)
   })
 
@@ -372,7 +376,8 @@ describe('MFI or Direct: the mode is written in as criteria arrive', () => {
   })
 
   it('an RSS link outside MFI Only carries no partner filters, so it cannot become MFI-only', () => {
-    const kept = { region: 'af', partner_risk_rating_min: 4 }
+    const kept = { religion: 'Secular', partner_risk_rating_min: 4 }
+    expect(store().prepForRSS(crit({ partner: { direct: 'direct', region: 'na' } }))).toMatchObject({ loan: { region: 'na' }, partner: { direct: 'direct' } })
     // Both: no partner group at all — which reads back as Both.
     expect(store().prepForRSS(crit({ partner: { direct: 'both', ...kept } })).partner).toBeUndefined()
     expect(store().prepForRSS(crit({ partner: { direct: 'direct', ...kept } })).partner).toEqual({ direct: 'direct' })

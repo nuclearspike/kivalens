@@ -48,9 +48,13 @@ describe('loanOptionCounts', () => {
     expect(count('tags')).toEqual({ '#Vegan': 2, '#Eco-friendly': 1, user_favorite: 1 }) // raw tags, not humanized
   })
 
+  it('counts one borrower region per loan, even for Direct loans and multi-region partners', () => {
+    const direct = mkLoan({ id: 4, partner_id: null, location: { country_code: 'PR' } })
+    expect(loanOptionCounts([...loans, direct], 'region', partnerOf)).toEqual({ af: 2, as: 1, na: 1 })
+  })
+
   it('counts a loan once under each of several values', () => {
     expect(count('themes')).toEqual({ Green: 2, Youth: 1 })
-    expect(count('region')).toEqual({ af: 2, as: 1, oc: 1 })
     expect(count('social_performance')).toEqual({ '1': 3, '3': 2 })
   })
 
@@ -60,7 +64,7 @@ describe('loanOptionCounts', () => {
 
   it('agrees with the filter: an option counts what choosing only it returns', () => {
     const ctx = { loans, activePartners: partners, atheistListProcessed: true }
-    const groupOf = (key: string) => (['partners', 'region', 'social_performance', 'religion'].includes(key) ? 'partner' : 'loan')
+    const groupOf = (key: string) => (['partners', 'social_performance', 'religion'].includes(key) ? 'partner' : 'loan')
     for (const key of LOAN_FACET_KEYS) {
       const counts = count(key)!
       expect(Object.keys(counts).length, key).toBeGreaterThan(0)

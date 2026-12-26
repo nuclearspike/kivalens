@@ -1,6 +1,6 @@
 import type { Criteria } from '../types'
 // The field length the search address reader allows, so a link's search and a preset are held to one bound.
-import { MAX_STRING_LENGTH, LOAN_STRING_FIELDS } from '../../server/criteriaFields.mjs'
+import { MAX_STRING_LENGTH, LOAN_STRING_FIELDS, withBorrowerRegion } from '../../server/criteriaFields.mjs'
 
 /**
  * The longest preset a link can bring. Heroku's router refuses a request line over 8,192 bytes
@@ -28,6 +28,7 @@ const LOAN_RANGE_NAMES = [
 const PARTNER_STRING_KEYS = new Set([
   'partners',
   'partners_all_any_none',
+  // Legacy presets only. Move both keys after validation.
   'region',
   'region_all_any_none',
   'social_performance',
@@ -248,11 +249,7 @@ export function parseSearchPreset(raw: string | null): Criteria | null {
   const portfolio = sanitizePortfolio(parsed.portfolio ?? {})
   if (!loan || !partner || !portfolio) return null
 
-  return {
-    loan,
-    partner,
-    portfolio,
-  } as Criteria
+  return withBorrowerRegion({ loan, partner, portfolio }) as Criteria
 }
 
 export function parseSearchPresetTab(raw: string | null): string | null {

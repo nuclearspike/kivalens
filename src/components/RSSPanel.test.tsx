@@ -36,8 +36,8 @@ describe('RSS: the feed settings in words', () => {
   // "rather than showing raw JSON here for the criteria ... more like what's shown on
   // Criteria Summary on the Saved Search tab").
   const search = {
-    loan: { sector: 'Food', still_needed_max: 500, limit_to: { enabled: true, count: 1, limit_by: 'Partner' } },
-    partner: { direct: 'mfi', region: 'af,na' },
+    loan: { sector: 'Food', region: 'af,na', still_needed_max: 500, limit_to: { enabled: true, count: 1, limit_by: 'Partner' } },
+    partner: { direct: 'mfi' },
     portfolio: { exclude_portfolio_loans: 'true', pb_country: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } },
   }
   const settings = () => screen.getByText(en.settings).closest('.card') as HTMLElement
@@ -52,11 +52,11 @@ describe('RSS: the feed settings in words', () => {
       `${en.feed_name}: KivaLens Feed`,
       `${en.links_rss_go}: Kiva`,
       `${en.sector_2}: ${en.food}`,
+      `${en.region_2}: ${en.africa}, ${en.north_america}`,
       `${en.still_needed_dollar}: up to 500`,
       'Limit to 1 per Partner',
       'Only the first 100 results',
       `${en.mfi_direct}: ${en.mfi_only}`,
-      `${en.region_2}: ${en.africa}, ${en.north_america}`,
     ])
     const sections = [...settings().querySelectorAll('h5')].map((h) => h.textContent)
     expect(sections).toEqual([en.rss_feed, en.borrower, en.partner_2])

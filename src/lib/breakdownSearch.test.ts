@@ -35,7 +35,7 @@ describe('the search a Your Lending bar opens', () => {
     expect(search('sector', '12', 'Food')).toEqual({ loan: { sector: 'Food' }, partner: {}, portfolio: {} })
     expect(search('activity', '169', 'Fruits & Vegetables')).toEqual({ loan: { activity: 'Fruits & Vegetables' }, partner: {}, portfolio: {} })
     expect(search('country', '2', 'Kenya')).toEqual({ loan: { country_code: 'KE' }, partner: {}, portfolio: {} })
-    expect(search('region', 'Africa', 'Africa')).toEqual({ loan: { country_code: 'KE' }, partner: {}, portfolio: {} })
+    expect(search('region', 'Africa', 'Africa')).toEqual({ loan: { region: 'af' }, partner: {}, portfolio: {} })
     expect(search('partner', '-1', '-1')).toEqual({ loan: {}, partner: { direct: 'direct' }, portfolio: {} })
     expect(search('partner', '655', 'Conserva')).toEqual({ loan: {}, partner: { direct: 'mfi', partners: '655' }, portfolio: {} })
   })

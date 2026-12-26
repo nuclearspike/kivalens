@@ -1020,6 +1020,7 @@ export function LoanCriteriaPanel({
     key: string; label: string; options: SelectOption[]; isMulti: boolean
     hasAan?: boolean; canAll?: boolean; helpText?: string; showDistribution?: boolean
   }> = [
+    { key: 'region', label: t('region_2'), options: REGION_OPTIONS, isMulti: true, hasAan: true, showDistribution: true },
     { key: 'country_code', label: t('countries'), options: discovered.country, isMulti: true, hasAan: true, showDistribution: true },
     { key: 'sector', label: t('sectors'), options: discovered.sector, isMulti: true, hasAan: true, showDistribution: true },
     { key: 'activity', label: t('activities'), options: discovered.activity, isMulti: true, hasAan: true, showDistribution: true },
@@ -1215,7 +1216,6 @@ export function PartnerCriteriaPanel({
       helpText: 'mfi_direct_help' },
     { key: 'partners', label: 'field_partner_2', options: partnerOptions, isMulti: true, hasAan: true, showDistribution: true,
       helpText: 'field_partner_help' },
-    { key: 'region', label: 'region_2', options: REGION_OPTIONS, isMulti: true, hasAan: true, showDistribution: true },
     { key: 'social_performance', label: 'social_performance_2', options: SOCIAL_PERFORMANCE_OPTIONS, isMulti: true, hasAan: true, canAll: true, showDistribution: true },
     { key: 'charges_fees_and_interest', label: 'charges_interest', options: CHARGES_INTEREST_OPTIONS, isMulti: false, showDistribution: true },
     { key: 'religion', label: 'religion', options: RELIGION_OPTIONS, isMulti: true, hasAan: true, showDistribution: true,
@@ -1703,6 +1703,7 @@ export function CriteriaTabs({ ref }: { ref?: Ref<CriteriaTabsHandle> }) {
         filter: (c) => kl.filter(c, false),
         matching: (c) => kl.matching(c),
         partnerOf: (loan) => getPartnerForLoan(loan, kl),
+        activePartners: kl.activePartners,
       },
       SINGLE_SELECT_VALUES[helperTarget.key],
       // An idle list is empty even though there are choices in the catalog.

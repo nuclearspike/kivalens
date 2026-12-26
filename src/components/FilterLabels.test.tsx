@@ -112,8 +112,8 @@ describe("Search's criteria tabs", () => {
   const pane = () => document.querySelector('.tab-pane.active')!
 
   it.each([
-    ['Borrower', 21, ['Use or Description', 'Countries', 'Limit to top', 'Repaid In (months)']],
-    ['Partner', 16, ['MFI or Direct', 'Field Partner', 'Risk Rating (stars)', 'Portfolio Yield (%)']],
+    ['Borrower', 22, ['Use or Description', 'Region', 'Countries', 'Limit to top', 'Repaid In (months)']],
+    ['Partner', 15, ['MFI or Direct', 'Field Partner', 'Risk Rating (stars)', 'Portfolio Yield (%)']],
     ['Your Portfolio', 7, ['Exclude My Loans', 'Partners', 'Gender']],
   ])('%s: every row is a field of a panel', (tab, atLeast, some) => {
     renderTabs()
@@ -132,7 +132,8 @@ describe("Search's criteria tabs", () => {
     const greyed = pane().querySelector('.kl-unavailable-body')!
     expect(greyed).toHaveClass('kl-field-group')
     expect(greyed.parentElement).toHaveClass('kl-field-group')
-    expect(greyed.querySelectorAll(':scope > .kl-field').length).toBeGreaterThanOrEqual(15)
+    expect(greyed.querySelectorAll(':scope > .kl-field').length).toBeGreaterThanOrEqual(14)
+    expect(greyed.querySelector('[data-aikl="crit-region"]')).toBeNull()
     expect(screen.getByText('MFI or Direct').closest('.kl-field')!.parentElement).toHaveClass('kl-fields-rows')
   })
 

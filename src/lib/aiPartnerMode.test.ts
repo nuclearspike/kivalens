@@ -30,7 +30,7 @@ const mkLoan = (o: Record<string, unknown>) => ({
   ...o,
 })
 
-// Partner 10 is in the Middle East. Loans 1 and 2 are through it; loan 3 is Direct.
+// Partner 10 has a secular affiliation. Loans 1 and 2 are through it; loan 3 is Direct.
 const state = {
   batch: 1,
   ready: true,
@@ -38,7 +38,7 @@ const state = {
   filterableLoans: true,
   optionsGz: null,
   atheistListProcessed: true,
-  activePartners: [{ id: 10, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5 }],
+  activePartners: [{ id: 10, status: 'active', normalizedReligions: ['Secular'], kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }], rating: 5 }],
   allLoans: [
     mkLoan({ id: 1, partner_id: 10 }),
     mkLoan({ id: 2, partner_id: 10, sector: 'Retail' }),
@@ -47,9 +47,18 @@ const state = {
 }
 
 type Crit = { loan: Record<string, unknown>; partner: Record<string, unknown>; portfolio: Record<string, unknown> }
-// Both, with an Africa region filter kept from an earlier MFI Only search. Applied,
-// it would match no loan at all (partner 10 is not in Africa); in Both it is inert.
-const keptInBoth = (): Crit => ({ loan: {}, partner: { direct: 'both', region: 'af' }, portfolio: {} })
+// Both, with a Christian affiliation filter kept from an earlier MFI Only search. Applied,
+// it would match no loan at all (partner 10 is secular); in Both it is inert.
+const keptInBoth = (): Crit => ({ loan: {}, partner: { direct: 'both', religion: 'Christian' }, portfolio: {} })
+
+it('applies the borrower region to Direct loans and accepts the old key without a mode switch', async () => {
+  for (const patch of [{ loan: { region: 'me' } }, { partner: { region: 'me' } }]) {
+    const { applied, result } = await tool('set_criteria', { criteria: patch }, { loan: {}, partner: { direct: 'direct' }, portfolio: {} })
+    expect(applied?.loan.region).toBe('me')
+    expect(applied?.partner).toEqual({ direct: 'direct' })
+    expect(result.count).toBe(1)
+  }
+})
 
 async function tool(name: string, args: Record<string, unknown>, lender: Crit, lenderId: string | null = null) {
   const events: Array<{ type: string; criteria?: Crit; items?: unknown[] }> = []
@@ -85,43 +94,43 @@ describe('the assistant leaves kept partner values inert in Both', () => {
 
   it('a loan-only edit keeps Both and keeps the kept values', async () => {
     const { applied } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } } }, keptInBoth())
-    expect(applied?.partner).toEqual({ direct: 'both', region: 'af' })
+    expect(applied?.partner).toEqual({ direct: 'both', religion: 'Christian' })
   })
 
   it('repeating the kept value back is not asking for it', async () => {
-    const { applied, result } = await tool('set_criteria', { criteria: { partner: { region: 'af' } } }, keptInBoth())
+    const { applied, result } = await tool('set_criteria', { criteria: { partner: { religion: 'Christian' } } }, keptInBoth())
     expect(applied?.partner.direct).toBe('both')
     expect(result.count).toBe(3)
   })
 
   it('a wholesale replace that repeats the kept values keeps the lender\'s mode', async () => {
-    const { applied } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' }, partner: { region: 'af' } }, replace: true }, keptInBoth())
+    const { applied } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' }, partner: { religion: 'Christian' } }, replace: true }, keptInBoth())
     expect(applied?.partner.direct).toBe('both')
   })
 
   it('validation alone never changes the mode', () => {
-    expect(validateCriteria({ partner: { direct: 'both', region: 'af' } }, {}).partner.direct).toBe('both')
+    expect(validateCriteria({ partner: { direct: 'both', religion: 'Christian' } }, {}).partner.direct).toBe('both')
   })
 })
 
 describe('a partner filter the assistant asks for is applied (MFI Only)', () => {
   it('setting a new partner filter switches to MFI Only', async () => {
-    const { applied, result } = await tool('set_criteria', { criteria: { partner: { region: 'me' } } }, keptInBoth())
+    const { applied, result } = await tool('set_criteria', { criteria: { partner: { religion: 'Secular' } } }, keptInBoth())
     expect(applied?.partner.direct).toBe('mfi')
     expect(result.count).toBe(2)
   })
 
   it('a preview of a new partner filter counts it applied', async () => {
     const empty: Crit = { loan: {}, partner: { direct: 'both' }, portfolio: {} }
-    const { result } = await tool('analyze_loans', { criteria: { partner: { region: 'me' } } }, empty)
+    const { result } = await tool('analyze_loans', { criteria: { partner: { religion: 'Secular' } } }, empty)
     expect(result.count).toBe(2)
     expect(result.applied_to_search).toBe(false)
   })
 
   it('changing Any/All/None on a kept filter asks for that filter', async () => {
-    const { applied, result } = await tool('set_criteria', { criteria: { partner: { region_all_any_none: 'none' } } }, keptInBoth())
+    const { applied, result } = await tool('set_criteria', { criteria: { partner: { religion_all_any_none: 'none' } } }, keptInBoth())
     expect(applied?.partner.direct).toBe('mfi')
-    expect(result.count).toBe(2) // partner 10 is not in Africa, so "none of Africa" keeps it
+    expect(result.count).toBe(2) // partner 10 is secular, so "exclude Christian" keeps it
   })
 
   it('turning on balance-by-partner asks for a partner-side filter', async () => {
@@ -139,7 +148,7 @@ describe('a partner filter the assistant asks for is applied (MFI Only)', () => 
   })
 
   it('an explicit Direct Only is left alone', async () => {
-    const { applied } = await tool('set_criteria', { criteria: { partner: { direct: 'direct', region: 'me' } } }, keptInBoth())
+    const { applied } = await tool('set_criteria', { criteria: { partner: { direct: 'direct', religion: 'Secular' } } }, keptInBoth())
     expect(applied?.partner.direct).toBe('direct')
   })
 })
@@ -260,21 +269,21 @@ describe('the assistant never carries a balancer list', () => {
   })
 
   it('names only filters that applied: not sort, not a partner filter kept inert in Both', async () => {
-    // Codex round 6: clearing sort and an inert region beside a raised cap was named "dropped sort, region".
-    const lender: Crit = { loan: { sort: 'newest', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both', region: 'af' }, portfolio: {} }
-    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } }, remove: ['sort', 'region'] }, lender)
+    // Codex round 6: clearing sort and an inert religion beside a raised cap was named "dropped sort, religion".
+    const lender: Crit = { loan: { sort: 'newest', limit_to: { enabled: true, count: 1, limit_by: 'Sector' } }, partner: { direct: 'both', religion: 'Christian' }, portfolio: {} }
+    const { result } = await tool('set_criteria', { criteria: { loan: { limit_to: { enabled: true, count: 2, limit_by: 'Sector' } } }, remove: ['sort', 'religion'] }, lender)
     expect(result.count).toBeGreaterThan(result.countBefore)
     expect(result.note).toMatch(/Every filter still applies/)
     expect(result.note).not.toMatch(/stopped applying/)
   })
 
   it('names a partner filter that stopped applying when the mode left MFI Only, though it is still stored', async () => {
-    // Codex round 6: MFI Only with an Africa region (no loans) switched to Both, 0 -> 3, said no filter was dropped.
-    const lender: Crit = { loan: {}, partner: { direct: 'mfi', region: 'af' }, portfolio: {} }
+    // Codex round 6: MFI Only with a Christian affiliation (no loans) switched to Both, 0 -> 3, said no filter was dropped.
+    const lender: Crit = { loan: {}, partner: { direct: 'mfi', religion: 'Christian' }, portfolio: {} }
     const { result, applied } = await tool('set_criteria', { criteria: { partner: { direct: 'both' } } }, lender)
-    expect(applied?.partner.region).toBe('af')
+    expect(applied?.partner.religion).toBe('Christian')
     expect([result.countBefore, result.count]).toEqual([0, 3])
-    expect(result.note).toMatch(/It stopped applying partner\.direct="mfi", partner\.region /)
+    expect(result.note).toMatch(/It stopped applying partner\.direct="mfi", partner\.religion /)
   })
 
   it('names a filter an edit dropped even when the count did not grow', async () => {
@@ -360,16 +369,16 @@ describe('the assistant never carries a balancer list', () => {
     // it counts matches before a cap and is hidden when no loan matches.
     const capByCountry = { enabled: true, count: 1, limit_by: 'Country' }
     const searches: Array<[Crit, Record<string, unknown>, string | null]> = [
-      [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
-      [{ loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
-      [{ loan: { country_code: 'JO', limit_to: capByCountry }, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
-      [{ loan: { limit_results: 1 }, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
-      [{ loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }, { loan: { sector: 'Services' }, partner: { region: 'me' } }, null],
-      [{ loan: { limit_to: capByCountry }, partner: { direct: 'both' }, portfolio: { exclude_portfolio_loans: 'true' } }, { partner: { region: 'me' } }, 'somelender'],
+      [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' } }, null],
+      [{ loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' } }, null],
+      [{ loan: { country_code: 'JO', limit_to: capByCountry }, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' } }, null],
+      [{ loan: { limit_results: 1 }, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' } }, null],
+      [{ loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }, { loan: { sector: 'Services' }, partner: { religion: 'Secular' } }, null],
+      [{ loan: { limit_to: capByCountry }, partner: { direct: 'both' }, portfolio: { exclude_portfolio_loans: 'true' } }, { partner: { religion: 'Secular' } }, 'somelender'],
       // A portfolio filter that starts with the edit did not shape the list the lender saw.
-      [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' }, portfolio: { exclude_portfolio_loans: 'true' } }, 'somelender'],
+      [{ loan: {}, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' }, portfolio: { exclude_portfolio_loans: 'true' } }, 'somelender'],
       // No loan matches, so the page shows no count bar at all.
-      [{ loan: { sector: 'Nothing Has This' }, partner: { direct: 'both' }, portfolio: {} }, { partner: { region: 'me' } }, null],
+      [{ loan: { sector: 'Nothing Has This' }, partner: { direct: 'both' }, portfolio: {} }, { partner: { religion: 'Secular' } }, null],
     ]
     for (const [lender, edit, lenderId] of searches) {
       const { result } = await tool('set_criteria', { criteria: edit }, lender, lenderId)
@@ -410,10 +419,10 @@ describe('the assistant never carries a balancer list', () => {
     const sctx = { state, lenderId: null, criteria: { loan: { sector: 'Retail' }, partner: { direct: 'both' }, portfolio: {} }, basket: [] }
     const send = (e: { type: string }) => events.push(e)
     await execTool('reset_criteria', {}, sctx, send)
-    const result = await execTool('set_criteria', { criteria: { partner: { region: 'me' } } }, sctx, send)
+    const result = await execTool('set_criteria', { criteria: { partner: { religion: 'Secular' } } }, sctx, send)
     const applied = events.find((e) => e.type === 'apply_criteria')?.criteria
     expect(applied?.loan.sector).toBeUndefined()
-    expect(applied?.partner).toMatchObject({ direct: 'mfi', region: 'me' })
+    expect(applied?.partner).toMatchObject({ direct: 'mfi', religion: 'Secular' })
     expect(applied?.portfolio).toMatchObject({ exclude_portfolio_loans: 'true' })
     expect(result.countBefore).toBe(3)
     expect(result.note).not.toMatch(/stopped applying/)
@@ -483,9 +492,9 @@ describe('the assistant never carries a balancer list', () => {
 
 describe('a search saved before the modes existed keeps its partner filters', () => {
   // No mode, one partner filter: the engine reads it as MFI Only (resolvePartnerMode),
-  // so the Africa filter applies and matches nothing here. Read as Both, the filter
+  // so the Christian filter applies and matches nothing here. Read as Both, the filter
   // would be inert and all 3 loans would come back.
-  const legacy = (): Crit => ({ loan: {}, partner: { region: 'af' }, portfolio: {} })
+  const legacy = (): Crit => ({ loan: {}, partner: { religion: 'Christian' }, portfolio: {} })
 
   it('a breakdown applies them', async () => {
     const { result } = await tool('analyze_loans', { criteria: {} }, legacy())
@@ -501,12 +510,12 @@ describe('a search saved before the modes existed keeps its partner filters', ()
   it('a loan-only edit keeps applying them', async () => {
     const { result, applied } = await tool('set_criteria', { criteria: { loan: { sector: 'Services' } } }, legacy())
     expect(result.count).toBe(0)
-    expect(applied?.partner.region).toBe('af')
+    expect(applied?.partner.religion).toBe('Christian')
   })
 
   it('a feed carries them as MFI Only', async () => {
     const { result } = await tool('generate_rss_feed', {}, legacy())
-    expect(JSON.parse(decodeURIComponent(String(result.url).split('/rss/')[1])).partner).toEqual({ region: 'af', direct: 'mfi' })
+    expect(JSON.parse(decodeURIComponent(String(result.url).split('/rss/')[1])).partner).toEqual({ religion: 'Christian', direct: 'mfi' })
   })
 })
 
@@ -521,15 +530,15 @@ describe('an RSS feed made by the assistant carries partner filters only in MFI 
   })
 
   it('MFI Only: the partner filters go in', async () => {
-    expect(await feedPartner({ loan: {}, partner: { direct: 'mfi', region: 'me' }, portfolio: {} })).toEqual({ direct: 'mfi', region: 'me' })
+    expect(await feedPartner({ loan: {}, partner: { direct: 'mfi', religion: 'Secular' }, portfolio: {} })).toEqual({ direct: 'mfi', religion: 'Secular' })
   })
 
   it('Direct Only: just the mode', async () => {
-    expect(await feedPartner({ loan: {}, partner: { direct: 'direct', region: 'me' }, portfolio: {} })).toEqual({ direct: 'direct' })
+    expect(await feedPartner({ loan: {}, partner: { direct: 'direct', religion: 'Secular' }, portfolio: {} })).toEqual({ direct: 'direct' })
   })
 
   it('a feed the assistant describes with a new partner filter is MFI Only', async () => {
-    expect(await feedPartner(keptInBoth(), { criteria: { partner: { region: 'me' } } })).toEqual({ direct: 'mfi', region: 'me' })
+    expect(await feedPartner(keptInBoth(), { criteria: { partner: { religion: 'Secular' } } })).toEqual({ direct: 'mfi', religion: 'Secular' })
   })
 })
 

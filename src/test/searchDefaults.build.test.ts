@@ -93,6 +93,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('opens Countries by count and moves 
   try {
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
     await loadApp(page)
+    await page.getByRole('radio', { name: 'All criteria' }).check()
     const country = page.locator('[data-aikl="crit-country_code"]').first()
     const input = country.getByRole('combobox')
     const menu = page.locator('.Select__menu-list')

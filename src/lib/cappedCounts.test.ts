@@ -114,7 +114,7 @@ const OPTIONS: Record<string, string[]> = {
   social_performance: ['1', '3', '5'],
   religion: ['Secular', 'Unknown', 'Christian'],
 }
-const PARTNER_KEYS = new Set(['partners', 'region', 'social_performance', 'religion'])
+const PARTNER_KEYS = new Set(['partners', 'social_performance', 'religion'])
 
 describe('MFI / Direct menu', () => {
   it('accounts for 86 in Both, 29 in MFI Only and zero Direct, including after a mode change', () => {

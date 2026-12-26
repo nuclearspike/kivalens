@@ -184,8 +184,8 @@ describe('a Your Lending bar offers today’s loans of its kind on Search', () =
       ['sector', 'Retail', 'Show Retail loans in Search', { sector: 'Retail' }, { direct: 'both' }, 2],
       ['activity', 'Fruits & Vegetables', 'Show loans for Fruits & Vegetables in Search', { activity: 'Fruits & Vegetables' }, { direct: 'both' }, 4],
       ['country', 'Kenya', 'Show Kenya loans in Search', { country_code: 'KE' }, { direct: 'both' }, 2],
-      // A region is every country its partners list in it, as the region balancer reads it.
-      ['region', 'Africa', 'Show loans in the Africa region in Search', { country_code: 'KE,UG' }, { direct: 'both' }, 3],
+      // Use the borrower Region filter, including for Direct loans.
+      ['region', 'Africa', 'Show loans in the Africa region in Search', { region: 'af' }, { direct: 'both' }, 3],
       // Most borrowers women: 51% and up. As many women as men is in neither.
       ['gender', 'Female', 'Show loans to women in Search', { percent_female_min: 51 }, { direct: 'both' }, 3],
       ['gender', 'Male', 'Show loans to men in Search', { percent_female_max: 49 }, { direct: 'both' }, 2],

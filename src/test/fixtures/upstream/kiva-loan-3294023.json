@@ -1,0 +1,104 @@
+{
+  "recordedAt": "2026-12-26T09:33:03.244Z",
+  "source": "https://api.kivaws.org/v1/loans/3294023.json",
+  "how": "the server's fetchDetailBatch for this one loan; body only",
+  "loans": [
+    {
+      "id": 3294023,
+      "name": "Joseph",
+      "description": {
+        "languages": [
+          "en"
+        ],
+        "texts": {
+          "en": "I started taking photographs when I was 17 because I wanted to document my friends skateboarding. With not much figured out in life at that age and a developing passion for telling stories through photographs, I decided to major in photography at the University of Puerto Rico. Between cultural activities and classes I discovered the darkroom and analog photography, a process which demanded the slowing down of the photographic process. It allowed a mindful approach and propelled me to really hone my skills and deepen my knowledge of the medium; an approach that hooked most of the students in my class. \nAfter graduating in 2018, me and many other photographers lost access to the photographic facilities offered by the university, whilst the local government started shutting down public art programs and limiting funds to cultural institutions as austerity measures in a questionable effort to pay a 72 billion dollar debt. With not many options left I decided to start the first community lab in Puerto Rico.\nWe now offer developing and scanning services at affordable prices to everyone in the island, offer various introductory and intermediate photography courses, an open darkroom space on sunday for local artists to rent, the only photographic library in the island, a film store and host free monthly activities such as photowalks, movie screenings, critiques and exhibitions. So far we have developed close to 25,000 rolls of film, thought 100+ students.\nFotoPedal turned 6 years in August and we are thrilled to continue expanding our offerings to the community. Needless to say that we’re more than happy to grow with our community as practitioners in this medium and neighbors."
+        }
+      },
+      "status": "fundraising",
+      "funded_amount": 3475,
+      "basket_amount": 125,
+      "image": {
+        "id": 6430936,
+        "template_id": 1
+      },
+      "activity": "Services",
+      "sector": "Services",
+      "use": "a Kiva 2x borrower and Puerto Rico's first community photo lab expand to better serve their community.",
+      "location": {
+        "country_code": "PR",
+        "country": "Puerto Rico",
+        "town": "San Juan",
+        "geo": {
+          "level": "town",
+          "pairs": "18.4011 -66.0498",
+          "type": "point"
+        }
+      },
+      "posted_date": "2026-12-18T23:40:24Z",
+      "planned_expiration_date": "2027-02-05T12:00:22Z",
+      "loan_amount": 15000,
+      "lender_count": 59,
+      "bonus_credit_eligibility": false,
+      "tags": [
+        {
+          "name": "user_favorite",
+          "id": "4"
+        },
+        {
+          "name": "#Unique",
+          "id": "22"
+        },
+        {
+          "name": "#Repeat Borrower",
+          "id": "28"
+        },
+        {
+          "name": "#Technology",
+          "id": "38"
+        },
+        {
+          "name": "#Latinx/Hispanic-Owned Business",
+          "id": "45"
+        },
+        {
+          "name": "#BIPOC-owned Business",
+          "id": "51"
+        },
+        {
+          "name": "#CommunityImpact",
+          "id": "54"
+        },
+        {
+          "name": "#NewBusiness",
+          "id": "62"
+        }
+      ],
+      "borrowers": [
+        {
+          "first_name": "Joseph",
+          "last_name": "",
+          "gender": "M",
+          "pictured": true
+        }
+      ],
+      "terms": {
+        "disbursal_currency": "USD",
+        "disbursal_amount": 15000,
+        "repayment_interval": "Monthly",
+        "repayment_term": 36,
+        "loan_amount": 15000,
+        "local_payments": [],
+        "scheduled_payments": [],
+        "loss_liability": {
+          "nonpayment": "lender",
+          "currency_exchange": "none"
+        }
+      },
+      "payments": [],
+      "journal_totals": {
+        "entries": 0,
+        "bulkEntries": 0
+      }
+    }
+  ]
+}

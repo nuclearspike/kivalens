@@ -1,7 +1,7 @@
 import { PORTFOLIO_BALANCERS, type Criteria, type BalancerConfig } from '../types'
 import en from '../i18n/locales/en'
 import { activeFilterIds, loanSearchTerms, entryTexts, limitToCount, listEntries, listModeOf, partnerIdTexts, rangeBound as bound, resolvePartnerMode, resultsCap, socialPerformanceIdTexts } from '../../server/loanFilter.mjs'
-import { FIELD_GROUP, LOAN_TEXT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
+import { withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS } from '../../server/criteriaFields.mjs'
 
 export { listModeOf }
 import { PARTNER_SLIDERS } from './sliderConfig'
@@ -72,6 +72,7 @@ export function partnerTerms(k: string, v: unknown): string[] {
 const LOAN_MULTI: Record<string, string> = {
   sector: 'sector_2',
   activity: 'activity_2',
+  region: 'region_2',
   country_code: 'country_2',
   themes: 'theme',
   tags: 'tag',
@@ -94,7 +95,6 @@ const LOAN_SINGLE: Record<string, string> = {
   currency_exchange_loss_liability: 'currency_loss',
 }
 const PARTNER_FIELD: Record<string, string> = {
-  region: 'region_2',
   social_performance: 'social_performance',
   religion: 'religion',
   partners: 'field_partner',
@@ -125,6 +125,7 @@ function fmt(v: unknown): string {
 
 /** Enumerate the filters currently constraining the search, most-specific first. */
 export function activeCriteria(c: Criteria): ActiveCrit[] {
+  c = withBorrowerRegion(c)
   const out: ActiveCrit[] = []
   // Which filters are in force is the filter module's rule (activeFilterIds), shared with
   // the assistant; this adds how each is shown and removed.
@@ -143,7 +144,7 @@ export function activeCriteria(c: Criteria): ActiveCrit[] {
         value: listEntries(v).join(', '),
         modifier: modifierOf(k, loan[`${k}_all_any_none`], listCount(v)),
         without: (cc) => {
-          const n = clone(cc)
+          const n = clone(withBorrowerRegion(cc))
           delete n.loan[k]
           delete n.loan[`${k}_all_any_none`]
           return n

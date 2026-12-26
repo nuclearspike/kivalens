@@ -53,10 +53,10 @@ describe('the search for the partners the Partners page lists', () => {
     expect(cut(filters)).toEqual({ loan: {}, partner: { direct: 'mfi', partner_default_max: 2 }, portfolio: {} })
   })
 
-  it('carries a dropdown with its mode', () => {
+  it('names partners when the filter covers the regions they serve', () => {
     const filters = { ...ACTIVE, region: 'af', region_all_any_none: 'none' }
     expect(listed(filters).map((p) => p.id)).toEqual([2])
-    expect(cut(filters)?.partner).toEqual({ direct: 'mfi', region: 'af', region_all_any_none: 'none' })
+    expect(cut(filters)).toEqual({ loan: {}, partner: { direct: 'mfi', partners: '2' }, portfolio: {} })
   })
 
   it('is MFI Only and nothing more when the list is every active partner', () => {

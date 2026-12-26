@@ -8,9 +8,9 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
     const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
     await loadApp(page)
     const size = page.getByRole('combobox', { name: 'Filter text size' })
-    const country = page.locator('[data-aikl="crit-country_code"]')
+    const region = page.locator('[data-aikl="crit-region"]')
     const font = (selector: string) => page.locator(selector).first().evaluate(el => parseFloat(getComputedStyle(el).fontSize))
-    const label = '[data-aikl="crit-country_code"] label'
+    const label = '[data-aikl="crit-region"] label'
     const unaffected = () => Promise.all(['.kl-layout-options strong', '.results-col button', '.kl-home-card h3', '.kl-search-switcher button'].map(font))
 
     async function checkFit() {
@@ -36,7 +36,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
       expect(metrics.gap).toBeGreaterThanOrEqual(6)
       expect(metrics.spare).toBeGreaterThanOrEqual(-1)
       expect(metrics.overflow).toBeLessThanOrEqual(1)
-      const field = await country.evaluate(el => {
+      const field = await region.evaluate(el => {
         const label = el.querySelector('.kl-field-label')!.getBoundingClientRect()
         const input = el.querySelector('.kl-field-control')!.getBoundingClientRect()
         const value = el.querySelector('.Select__value-container')!
@@ -51,7 +51,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
     const original = await unaffected()
     expect(await font(label)).toBe(16)
     await checkFit()
-    await country.getByRole('combobox').click()
+    await region.getByRole('combobox').click()
     expect(await font('.Select__option')).toBe(16)
     await page.keyboard.press('Escape')
     const more = page.locator('.kl-layout-more')
@@ -85,7 +85,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('resizes only search filters and the
     expect(await font('.Select__single-value')).toBe(20)
     expect(await unaffected()).toEqual(original)
     await checkFit()
-    await country.getByRole('combobox').click()
+    await region.getByRole('combobox').click()
     expect(await font('.Select__option')).toBe(20)
     await page.keyboard.press('Escape')
     await page.locator('[data-aikl="crit-repaid_in"] button').first().click()

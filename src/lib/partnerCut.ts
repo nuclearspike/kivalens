@@ -8,7 +8,7 @@ import { PARTNER_SLIDERS } from './sliderConfig'
  * the same names, so the list goes over as the same filters whenever those give
  * the same partners: the lender finds their own sliders on Search, and a search
  * saved from there keeps following the rule as partners change. Search has no
- * control for a partner's name, its status or the countries it works in, so a
+ * control for a partner's name, its status or the regions and countries it serves, so a
  * list narrowed by one of those goes over as the partners themselves, named one
  * by one. It does not carry such a filter across unseen, because a narrowing
  * Search cannot show is one the lender cannot lift.
@@ -19,7 +19,7 @@ import { PARTNER_SLIDERS } from './sliderConfig'
  */
 
 /** The dropdown filters both pages have. */
-const DROPDOWNS = ['region', 'social_performance', 'charges_fees_and_interest', 'religion'] as const
+const DROPDOWNS = ['social_performance', 'charges_fees_and_interest', 'religion'] as const
 
 /** Everything the Search page's Partner tab shows, by the key both pages store it under. */
 const ON_SEARCH = new Set<string>([

@@ -122,9 +122,10 @@ describe('which criteria a search used', () => {
   })
 
   it('counts partner criteria only in MFI Only, where they apply', () => {
-    const partner = { partner_risk_rating_min: 3, region: 'af', region_all_any_none: 'all' }
+    const partner = { partner_risk_rating_min: 3, religion: 'Secular', religion_all_any_none: 'all' }
     expect(criteriaTokens(crit({}, { ...partner, direct: 'both' }))).toEqual(['mode:both'])
-    expect(criteriaTokens(crit({}, { ...partner, direct: 'mfi' }))).toEqual(['mode:mfi', 'partner_risk_rating', 'region', 'region:all'])
+    expect(criteriaTokens(crit({}, { ...partner, direct: 'mfi' }))).toEqual(['mode:mfi', 'partner_risk_rating', 'religion', 'religion:all'])
+    expect(criteriaTokens(crit({ region: 'na' }, { direct: 'direct' }))).toEqual(['mode:direct', 'region'])
     // Balance by partner means MFI Only, and is kept out of a deliberate Both.
     const balance = { pb_partner: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'active' } }
     expect(criteriaTokens(crit({}, {}, balance))).toEqual(['mode:mfi', 'pb_partner'])

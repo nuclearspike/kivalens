@@ -1,4 +1,5 @@
 import type { Criteria, KivaLoan, Partner } from '../types'
+import { regionCode, searchRegionCodes } from '../../server/regions.mjs'
 import { countryCodeOf } from '../i18n/countryNames'
 import { DIRECT_PARTNER_ID, type LendingBreakdown } from './lendingBreakdown'
 import { partnerLoansSearch } from './partnerLoans'
@@ -64,6 +65,8 @@ export function breakdownSearch(sliceBy: LendingBreakdown, id: string, slice: st
       return code ? loan({ country_code: code }) : null
     }
     case 'region': {
+      const region = regionCode(slice)
+      if (region && searchRegionCodes.includes(region)) return loan({ region })
       // Kiva names one region after its countries ("Australia/New Zealand"), and no
       // partner lists a country in it: those countries are the region.
       const listed = lookups.regionCountries(slice)

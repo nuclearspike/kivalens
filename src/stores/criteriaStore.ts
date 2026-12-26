@@ -9,6 +9,7 @@ import { getKivaLoans } from '../api/kiva'
 import { useLoanStore } from './loanStore'
 import { useUtilsStore } from './utilsStore'
 import { balancerScope, balancersInUse, balancesByPartner, listText, partnerCriteriaSet, resolvePartnerMode, withoutBalancerLists } from '../../server/loanFilter.mjs'
+import { withBorrowerRegion } from '../../server/criteriaFields.mjs'
 import { dropStoredBalancerLists } from '../lib/storedBalancerLists'
 import { freshThen, shouldRunSearch } from '../lib/freshCriteria'
 import { noteEvent } from '../lib/rum/usageEvents'
@@ -25,6 +26,7 @@ import { sameSearch } from '../lib/arrival'
  * mode is already written, so the store-to-panel sync settles instead of looping.
  */
 export function withPartnerMode(criteria: Criteria): Criteria {
+  criteria = withBorrowerRegion(criteria)
   const mode = resolvePartnerMode(criteria)
   if ((criteria.partner as Record<string, unknown> | undefined)?.direct === mode) return criteria
   return { ...criteria, partner: { ...criteria.partner, direct: mode } }
@@ -54,6 +56,7 @@ export function asStored(criteria: Criteria): Criteria {
  * chosen on purpose.
  */
 export function inSavedSearchMode(criteria: Criteria): Criteria {
+  criteria = withBorrowerRegion(criteria)
   const direct = (criteria.partner as Record<string, unknown> | undefined)?.direct
   if (direct === 'mfi' || direct === 'direct') return criteria
   if (!partnerCriteriaSet(criteria) && !balancesByPartner(criteria)) return criteria
@@ -456,7 +459,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
       const storedLast = lsj.get<Criteria>('last_criteria')
       const initialLastKnown =
         storedLast && storedLast.loan
-          ? withoutBalancerLists(storedLast)
+          ? withBorrowerRegion(withoutBalancerLists(storedLast))
           : // Default a fresh visitor to excluding loans they've funded. This
             // only takes effect once a Lender ID is set (the filter no-ops
             // without it), matching the Portfolio tab's behavior.
@@ -715,7 +718,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         },
 
         prepForRSS: (c: Criteria): Partial<Criteria> => {
-          const crit = structuredClone(c)
+          const crit = withBorrowerRegion(structuredClone(c))
           get().stripNullValues(crit)
           const result: Partial<Criteria> & { loan?: Record<string, unknown>; partner?: Record<string, unknown> } = {}
           if (crit.loan) {
@@ -871,7 +874,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         if (isPlainObject(stored.lastKnown)) {
           const lk = stored.lastKnown
           const group = (g: 'loan' | 'partner' | 'portfolio') => (isPlainObject(lk[g]) ? lk[g] : {})
-          p.lastKnown = withoutBalancerLists({ ...lk, loan: group('loan'), partner: group('partner'), portfolio: group('portfolio') } as unknown as Criteria)
+          p.lastKnown = withBorrowerRegion(withoutBalancerLists({ ...lk, loan: group('loan'), partner: group('partner'), portfolio: group('portfolio') } as unknown as Criteria))
         } else delete p.lastKnown
         if (stored.savedSearches) p.savedSearches = withoutListsIn(stored.savedSearches)
         // The stored copy loses them too, cleaned where it lies rather than replaced by this

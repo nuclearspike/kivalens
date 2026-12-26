@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 // The shared filter is plain JS in server/ so the prod server can import it too.
 import { filterLoans, filterPartners, sortLoans } from '../../server/loanFilter.mjs'
 import { criteriaFromParams, criteriaToSearch } from '../../server/criteriaUrl.mjs'
+import { borrowerRegions, searchRegionCodes } from '../../server/regions.mjs'
 import { activeCriteria } from './criteriaActive'
 import type { Criteria } from '../types'
 import * as options from './criteriaOptions'
@@ -61,8 +62,38 @@ describe('shared loanFilter.filterLoans', () => {
     expect(run({ loan: { still_needed_min: 300 } })).toEqual([1])
   })
 
-  it('filters loans by partner criteria (region)', () => {
-    expect(run({ partner: { region: 'as' } })).toEqual([2]) // partner 20 is region as
+  it('covers the country menu without partner data and prefers current country records', () => {
+    const { codeOf } = borrowerRegions()
+    const codes = options.REGION_OPTIONS.map(o => o.value)
+    expect(codes).toEqual(searchRegionCodes)
+    for (const { value: country_code } of options.COUNTRY_OPTIONS) {
+      expect(codes, country_code).toContain(codeOf({ location: { country_code } }))
+    }
+    const live = borrowerRegions([{ countries: [{ iso_code: 'ZZ', region: 'Oceania' }] }])
+    expect(live.codeOf({ location: { country_code: 'ZZ' } })).toBe('oc')
+  })
+
+  it('matches one borrower region even if a partner serves two, including Direct loans without partners', () => {
+    const ctx = {
+      activePartners: [{ id: 10, kl_regions: ['af', 'as'], countries: [
+        { iso_code: 'KE', region: 'Africa' }, { iso_code: 'PH', region: 'Asia' },
+      ] }],
+      loans: ['KE', 'PH', 'US', 'PR', 'ZZ'].map((country_code, i) =>
+        mkLoan({ id: i, partner_id: i < 2 ? 10 : null, location: { country_code } })),
+    }
+    const ids = (region: string, direct = 'both', other = {}) =>
+      filterLoans<{ id: number }>({ loan: { region, ...other }, partner: { direct } }, ctx).map(l => l.id).sort()
+    expect(ids('as')).toEqual([1])
+    expect(ids('af', 'mfi')).toEqual([0])
+    expect(ids('na', 'direct')).toEqual([2, 3])
+    expect(ids('af,na')).toEqual([0, 2, 3])
+    expect(ids('na', 'both', { country_code: 'PR' })).toEqual([3])
+    expect(ids('na', 'both', { region_all_any_none: 'none' })).toEqual([0, 1, 4])
+    expect(ids('')).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('reads an old partner region as the borrower region', () => {
+    expect(run({ partner: { region: 'as' } })).toEqual([2]) // the borrower is in the Philippines
   })
 
   it('honors sort=newest (desc by kl_newest_sort)', () => {
@@ -375,7 +406,7 @@ describe('a list applies the entries its address carries', () => {
     ['two tags and a blank, All', search({ tags: ['Women', 'Repeat', ' '], tags_all_any_none: 'all' }), 'loan.tags', [2], { value: 'Women, Repeat', modifier: 'all' }],
     ['unreadable entry beside a tag, None', search({ tags: [odd, 'Repeat'], tags_all_any_none: 'none' }), 'loan.tags', [1, 5], { value: 'Repeat', modifier: 'none' }],
     ['blank entry beside a sector, Any', search({ sector: ['Retail', ' '] }), 'loan.sector', [1], { value: 'Retail' }],
-    ['blank entry beside a region, All', search({}, { direct: 'mfi', region: ['af', ' '], region_all_any_none: 'all' }), 'partner.region', [1, 5], { value: 'af' }],
+    ['blank entry beside a region, All', search({ region: ['af', ' '], region_all_any_none: 'all' }), 'loan.region', [1, 2, 5], { value: 'af' }],
     ['a partner id beside one that is not, All', search({}, { direct: 'mfi', partners: 'abc,10', partners_all_any_none: 'all' }), 'partner.partners', [1, 5], { value: '10' }],
     // Codex round 13: repayment interval and currency-loss liability compared the list as
     // given, so one entry holding two choices matched no loan on the page while the address,

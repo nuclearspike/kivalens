@@ -295,7 +295,7 @@ describe('a list the filter applies reaches the address as the filter reads it',
     expect(themes.get('themes')).toBe('all:any:Group')
     expect(read({ loan: { themes: 'any:Group' }, partner: {}, portfolio: {} })?.loan).toEqual({ themes: 'any:Group', themes_all_any_none: 'all' })
     expect(read({ loan: { sector: 'none:Retail', sector_all_any_none: 'none' }, partner: {}, portfolio: {} })?.loan).toEqual({ sector: 'none:Retail', sector_all_any_none: 'none' })
-    expect(read({ loan: {}, partner: { direct: 'mfi', region: ['all:af', 'as'] }, portfolio: {} })?.partner).toEqual({ region: 'all:af,as', region_all_any_none: 'any' })
+    expect(read({ loan: {}, partner: { direct: 'mfi', region: ['all:af', 'as'] }, portfolio: {} })?.loan).toEqual({ region: 'all:af,as', region_all_any_none: 'any' })
     // A value that does not start like a mode is written as before.
     const plain = criteriaToParams({ loan: { themes: 'Group', sector: 'odd:Retail' }, partner: {}, portfolio: {} } as unknown as Criteria)
     expect([plain.get('themes'), plain.get('sector')]).toEqual(['Group', 'odd:Retail'])
@@ -433,8 +433,8 @@ describe('the MFI/Direct mode', () => {
   it('is written when leaving it out would mean something else', () => {
     // Unset WITH partner filters, the engine reads MFI Only, so a deliberate
     // Both has to survive the trip.
-    const both: Criteria = { loan: {}, partner: { direct: 'both', region: 'Africa' }, portfolio: {} }
-    expect(criteriaToSearch(both)).toBe('?region=Africa&direct=both')
+    const both: Criteria = { loan: {}, partner: { direct: 'both', religion: 'Secular' }, portfolio: {} }
+    expect(criteriaToSearch(both)).toBe('?religion=Secular&direct=both')
     expect(roundTrip(both)).toEqual(both)
   })
 
@@ -446,7 +446,7 @@ describe('the MFI/Direct mode', () => {
   it('reads back the same mode the engine would apply, either way', () => {
     for (const criteria of [
       { loan: {}, partner: { direct: 'both' }, portfolio: {} },
-      { loan: {}, partner: { direct: 'both', region: 'Africa' }, portfolio: {} },
+      { loan: {}, partner: { direct: 'both', religion: 'Secular' }, portfolio: {} },
       { loan: {}, partner: { direct: 'mfi' }, portfolio: {} },
       { loan: {}, partner: { direct: 'direct' }, portfolio: {} },
       { loan: { sector: 'Retail' }, partner: {}, portfolio: {} },
@@ -497,7 +497,7 @@ describe('the MFI/Direct mode survives what the address cannot carry', () => {
   // Codex round 2, 2026-12-05: a setting the reader refuses implied MFI Only on the
   // search, so the address left the mode out and its feed ran Both.
   it('writes MFI Only when the setting that implied it is refused on reading', () => {
-    const tooLong = { loan: {}, partner: { direct: 'mfi', region: 'x'.repeat(MAX_STRING_LENGTH + 1) }, portfolio: {} } as unknown as Criteria
+    const tooLong = { loan: {}, partner: { direct: 'mfi', religion: 'x'.repeat(MAX_STRING_LENGTH + 1) }, portfolio: {} } as unknown as Criteria
     expect(criteriaToSearch(tooLong)).toBe('?direct=mfi')
     expect(resolvePartnerMode(roundTrip(tooLong) ?? ({ loan: {}, partner: {}, portfolio: {} } as Criteria))).toBe('mfi')
   })
@@ -518,7 +518,15 @@ describe('the MFI/Direct mode survives what the address cannot carry', () => {
   })
 
   it('still leaves the mode out where the address implies it', () => {
-    expect(criteriaToSearch({ loan: {}, partner: { direct: 'mfi', region: 'af' }, portfolio: {} } as Criteria)).toBe('?region=af')
+    expect(criteriaToSearch({ loan: {}, partner: { direct: 'mfi', religion: 'Secular' }, portfolio: {} } as Criteria)).toBe('?religion=Secular')
+  })
+
+  it('keeps a borrower region independent of the partner mode in old and new links', () => {
+    expect(read('?region=na')).toEqual({ loan: { region: 'na' }, partner: {}, portfolio: {} })
+    expect(criteriaToSearch({ loan: {}, partner: { direct: 'mfi', region: 'af' }, portfolio: {} } as Criteria)).toBe('?region=af&direct=mfi')
+    expect(read('?region=none:af,as&direct=direct')).toEqual({
+      loan: { region: 'af,as', region_all_any_none: 'none' }, partner: { direct: 'direct' }, portfolio: {},
+    })
   })
 
   it('writes a blank balancer percent as the 0 the filter reads, not an empty part', () => {

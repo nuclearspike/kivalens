@@ -279,6 +279,7 @@ export const EXCLUDE_PORTFOLIO_OPTIONS: SelectOption[] = [
  */
 export const FIELD_CHOICES: Readonly<Record<string, readonly SelectOption[]>> = {
   'loan.sort': SORT_OPTIONS,
+  'loan.region': REGION_OPTIONS,
   'loan.country_code': COUNTRY_OPTIONS,
   'loan.sector': SECTOR_OPTIONS,
   'loan.activity': ACTIVITY_OPTIONS,
@@ -289,7 +290,6 @@ export const FIELD_CHOICES: Readonly<Record<string, readonly SelectOption[]>> = 
   'loan.bonus_credit_eligibility': BONUS_CREDIT_OPTIONS,
   'partner.direct': DIRECT_OPTIONS,
   'partner.country_code': COUNTRY_OPTIONS,
-  'partner.region': REGION_OPTIONS,
   'partner.social_performance': SOCIAL_PERFORMANCE_OPTIONS,
   'partner.charges_fees_and_interest': CHARGES_INTEREST_OPTIONS,
   'partner.religion': RELIGION_OPTIONS,

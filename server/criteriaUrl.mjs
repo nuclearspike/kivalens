@@ -36,6 +36,7 @@ import {
   RANGE_FIELDS,
   STRING_FIELDS,
   listModeDefault,
+  withBorrowerRegion,
 } from './criteriaFields.mjs'
 import {
   LOAN_ANY_LISTS,
@@ -118,6 +119,7 @@ function writeLimitTo(params, value) {
  * a feed that lost MFI Only that way would let Direct loans in.
  */
 export function criteriaToParams(criteria) {
+  criteria = withBorrowerRegion(criteria)
   // The mode the search runs in, stored or (in a search saved before the modes) inferred.
   const mode = resolvePartnerMode(criteria ?? {})
   const withoutMode = writeParams(criteria, null)

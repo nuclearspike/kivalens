@@ -10,6 +10,24 @@
  * directly and needs no group prefix.
  */
 
+// Older saved searches, handoffs and JSON feeds stored Region on the partner.
+// Move its modifier with it. An explicit borrower choice wins as a pair.
+export function withBorrowerRegion(criteria) {
+  const old = criteria?.partner
+  if (!old || (!Object.hasOwn(old, 'region') && !Object.hasOwn(old, 'region_all_any_none'))) return criteria
+  const partner = { ...old }
+  const loan = { ...criteria.loan }
+  if (!Object.hasOwn(loan, 'region')) {
+    if (Object.hasOwn(old, 'region')) loan.region = old.region
+    if (Object.hasOwn(old, 'region_all_any_none') && !Object.hasOwn(loan, 'region_all_any_none')) {
+      loan.region_all_any_none = old.region_all_any_none
+    }
+  }
+  delete partner.region
+  delete partner.region_all_any_none
+  return { ...criteria, loan, partner }
+}
+
 /** Free-text filters and their independently selected match modes. */
 export const LOAN_TEXT_FIELDS = ['use', 'name']
 
@@ -17,6 +35,8 @@ export const LOAN_TEXT_FIELDS = ['use', 'name']
 export const LOAN_STRING_FIELDS = [
   'sort',
   ...LOAN_TEXT_FIELDS.flatMap((key) => [key, `${key}_all_any_none`]),
+  'region',
+  'region_all_any_none',
   'country_code',
   'country_code_all_any_none',
   'sector',
@@ -49,8 +69,6 @@ export const LOAN_RANGE_FIELDS = [
 export const PARTNER_STRING_FIELDS = [
   'partners',
   'partners_all_any_none',
-  'region',
-  'region_all_any_none',
   'social_performance',
   'social_performance_all_any_none',
   'charges_fees_and_interest',

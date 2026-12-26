@@ -83,7 +83,7 @@ describe('activeCriteria — include vs exclude must be distinguishable', () => 
   })
 
   it('applies the same rule to partner multi-selects', () => {
-    const a = byId(crit({ partner: { region: 'me', region_all_any_none: 'none' } }), 'partner.region')
+    const a = byId(crit({ partner: { religion: 'Secular', religion_all_any_none: 'none' } }), 'partner.religion')
     expect(a!.modifier).toBe('none')
   })
 
@@ -181,6 +181,16 @@ describe('activeCriteria — general contract', () => {
     expect(items.length).toBe(10)
   })
 
+  it('removes a legacy region and its mode without a switch to MFI Only', () => {
+    const c = crit({ partner: { direct: 'direct', region: 'af', region_all_any_none: 'none' } })
+    const region = byId(c, 'loan.region')!
+    expect(region.modifier).toBe('none')
+    const cleared = region.without(c)
+    expect(cleared.loan).not.toHaveProperty('region')
+    expect(cleared.loan).not.toHaveProperty('region_all_any_none')
+    expect(cleared.partner).toEqual({ direct: 'direct' })
+  })
+
   it('lists free-text filters', () => {
     expect(byId(crit({ loan: { name: 'maria' } }), 'loan.name')!.value).toBe('maria')
     expect(byId(crit({ loan: { use: 'bakery' } }), 'loan.use')!.label).toBe('use_description_2')
@@ -251,8 +261,8 @@ describe('activeCriteria — MFI or Direct', () => {
   it('removes a mode by going back to Both, not by deleting the value', () => {
     // Deleting it from an old-style search that filters on the partner would resolve
     // straight back to MFI Only, and the suggestion would change nothing.
-    const c = crit({ partner: { direct: 'mfi', region: 'af' } })
-    expect(byId(c, 'partner.direct')!.without(c).partner).toMatchObject({ direct: 'both', region: 'af' })
+    const c = crit({ partner: { direct: 'mfi', religion: 'Secular' } })
+    expect(byId(c, 'partner.direct')!.without(c).partner).toMatchObject({ direct: 'both', religion: 'Secular' })
   })
 
   it('reads an old search that filters on the partner as MFI Only', () => {
@@ -262,15 +272,15 @@ describe('activeCriteria — MFI or Direct', () => {
   })
 
   it('does not offer to remove partner filters that are kept but not applied', () => {
-    const kept = { region: 'af', partner_risk_rating_min: 4 }
+    const kept = { religion: 'Secular', partner_risk_rating_min: 4 }
     for (const direct of ['both', 'direct']) {
       const c = crit({ partner: { direct, ...kept }, portfolio: { pb_partner: { enabled: true, hideshow: 'hide', values: [10] } } })
-      expect(byId(c, 'partner.region'), direct).toBeUndefined()
+      expect(byId(c, 'partner.religion'), direct).toBeUndefined()
       expect(byId(c, 'partner.partner_risk_rating'), direct).toBeUndefined()
       expect(byId(c, 'portfolio.pb_partner'), direct).toBeUndefined()
     }
     const mfi = crit({ partner: { direct: 'mfi', ...kept } })
-    expect(byId(mfi, 'partner.region')).toBeDefined()
+    expect(byId(mfi, 'partner.religion')).toBeDefined()
     expect(byId(mfi, 'partner.partner_risk_rating')).toBeDefined()
   })
 })
@@ -326,20 +336,20 @@ describe('the filters in force are the filter module\'s one rule (activeFilterId
     expect(listText([odd, 'JO', null, ['KE', 'UG']])).toBe('JO,,KE,UG')
     expect(listEntries(['JO', ' ', ['KE']])).toEqual(['JO', 'KE'])
     const c = crit({}, { direct: 'mfi', country_code: ['JO'], partners: [odd, 10], region: [odd, 'me'] })
-    expect([...activeFilterIds(c)].sort()).toEqual(['partner.country_code', 'partner.direct', 'partner.partners', 'partner.region'])
+    expect([...activeFilterIds(c)].sort()).toEqual(['loan.region', 'partner.country_code', 'partner.direct', 'partner.partners'])
     const chips = activeCriteria(c)
     expect(chips.find((a) => a.id === 'partner.country_code')?.value).toBe('JO')
     expect(chips.find((a) => a.id === 'partner.partners')?.value).toBe('10')
-    expect(chips.find((a) => a.id === 'partner.region')?.value).toBe('me')
+    expect(chips.find((a) => a.id === 'loan.region')?.value).toBe('me')
   })
 
   it('leaves out what filters nothing', () => {
     expect(activeFilterIds(cases[3])).toEqual(['loan.repayment_interval', 'loan.name'])
     expect(activeFilterIds(cases[4])).toEqual(['loan.limit_to'])
     expect(activeFilterIds(cases[5])).toEqual(['loan.limit_results'])
-    expect(activeFilterIds(cases[8])).toEqual([])
-    expect(activeFilterIds(cases[9])).toEqual(['partner.direct'])
-    expect(activeFilterIds(cases[10])).toEqual(['partner.direct', 'partner.region'])
+    expect(activeFilterIds(cases[8])).toEqual(['loan.region'])
+    expect(activeFilterIds(cases[9])).toEqual(['loan.region', 'partner.direct'])
+    expect(activeFilterIds(cases[10])).toEqual(['loan.region'])
     expect(activeFilterIds(cases[11])).toEqual([])
     expect(activeFilterIds(cases[12])).toEqual(['loan.country_code', 'loan.name'])
     expect(activeFilterIds(cases[13])).toEqual(['partner.direct'])

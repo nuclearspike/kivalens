@@ -1,6 +1,6 @@
 import type { Criteria } from '../types'
 import { fieldListHasValues, listModeOf, listText, loanSearchTerms, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { FIELD_GROUP, LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
+import { withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -60,7 +60,7 @@ function leaves(value: unknown): Leaves {
   const out: Leaves = new Map()
   // Each value with its path, its depth (0 the search, 1 a group, 2 a field's value) and the
   // object that holds it.
-  const pending: Array<[unknown, string, number, Record<string, unknown>?]> = [[value, '', 0]]
+  const pending: Array<[unknown, string, number, Record<string, unknown>?]> = [[withBorrowerRegion(value), '', 0]]
   while (pending.length > 0) {
     const [v, prefix, depth, holder] = pending.pop()!
     // A mode only where the filter reads one: a list's own mode key, in that list's group.

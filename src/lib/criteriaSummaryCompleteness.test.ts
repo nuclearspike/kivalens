@@ -221,7 +221,7 @@ describe('the summary says every setting a search can hold', () => {
 
   it('keeps partner settings out where they apply to nothing', () => {
     for (const direct of ['both', 'direct']) {
-      const c = search({ partner: { region: 'af', profit_min: 2 }, portfolio: { pb_partner: { enabled: true } } }, direct)
+      const c = search({ partner: { religion: 'Secular', profit_min: 2 }, portfolio: { pb_partner: { enabled: true } } }, direct)
       expect(describeCriteria(c, marked).filter((l) => l.id !== 'partner.direct')).toEqual([])
     }
   })
@@ -249,6 +249,7 @@ describe("a feed's own settings", () => {
 // Every setting at once, in MFI Only.
 const everything = search({
   loan: {
+    region: 'na,af', region_all_any_none: 'none',
     sort: 'newest', name: 'maria', use: 'Food', country_code: 'KE,UG', sector: 'Food', activity: 'Bakery',
     themes: 'Youth,Green', tags: 'user_favorite,#Parent', repayment_interval: 'Monthly',
     currency_exchange_loss_liability: 'shared', bonus_credit_eligibility: 'false',
@@ -256,7 +257,7 @@ const everything = search({
     ...Object.fromEntries([...RANGE_FIELDS].filter((f) => groupOf(f) === 'loan').map((f) => [`${f}_min`, 1.5])),
   },
   partner: {
-    partners: '246', region: 'na,af', region_all_any_none: 'none', social_performance: '1,3',
+    partners: '246', social_performance: '1,3',
     charges_fees_and_interest: 'true', religion: 'Secular',
     ...Object.fromEntries([...RANGE_FIELDS].filter((f) => groupOf(f) === 'partner').map((f) => [`${f}_max`, 1000])),
   },
@@ -417,7 +418,7 @@ describe('the summary says what the filter does', () => {
 })
 
 describe('what the filter reads that a search address does not carry', () => {
-  const PARTNERS_PAGE_ONLY = new Set(['status']) // read only with the Partners page's partner pool
+  const PARTNERS_PAGE_ONLY = new Set(['status', 'region']) // read only with the Partners page's partner pool
 
   it('every field the filter reads is in the registry or listed as filter-only', () => {
     const source = readFileSync(join(__dirname, '../../server/loanFilter.mjs'), 'utf8')

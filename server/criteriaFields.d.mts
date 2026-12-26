@@ -1,6 +1,7 @@
 // Type surface for the criteria field registry (criteriaFields.mjs).
 export type CriteriaGroup = 'loan' | 'partner' | 'portfolio'
 
+export declare function withBorrowerRegion<T>(criteria: T): T
 export declare const LOAN_TEXT_FIELDS: readonly string[]
 export declare const LOAN_STRING_FIELDS: readonly string[]
 export declare const LOAN_RANGE_FIELDS: readonly string[]

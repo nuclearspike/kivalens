@@ -13,8 +13,9 @@
  */
 
 import {
-  APLUS_RANGE_FIELDS, BALANCER_SETTINGS, FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault,
+  APLUS_RANGE_FIELDS, BALANCER_SETTINGS, FIELD_GROUP, INERT_FIELDS, LIMIT_BY_VALUES, LOAN_RANGE_FIELDS, PARTNER_RANGE_FIELDS, listModeDefault, withBorrowerRegion,
 } from './criteriaFields.mjs'
+import { borrowerRegions } from './regions.mjs'
 
 export { searchTerms as loanSearchTerms }
 
@@ -502,7 +503,8 @@ function buildPartnerTester(c, ctx) {
     else ct.testers.push((p) => (p.countries || []).some((c2) => codes.includes(c2.iso_code)))
   }
 
-  ct.addAnyAllNoneTester('region', null, listModeDefault('region'), (p) => p.kl_regions, true)
+  // Only the Partners page searches a partner's full set of regions.
+  if (partnerPool) ct.addAnyAllNoneTester('region', null, listModeDefault('region'), (p) => p.kl_regions, true)
   ct.addAnyAllNoneTester('social_performance', spArr, listModeDefault('social_performance'), (p) => p.kl_sp, true)
   ct.addAnyAllNoneTester('partners', partnersGiven, listModeDefault('partners'), (p) => p.id)
   ct.addRangeTesters('partner_default', (p) => p.default_rate)
@@ -553,7 +555,7 @@ function buildPartnerTester(c, ctx) {
 // MFI or Direct.
 //
 // A loan's field partner is what every partner criterion describes (star rating,
-// region, religion, specific partners, balance by partner), and a Direct loan has
+// religion, specific partners, balance by partner), and a Direct loan has
 // none. So the three modes partition the loans by partner_id, and partner criteria
 // only ever apply in MFI mode:
 //
@@ -776,11 +778,11 @@ export function threeStateSet(v) {
   return v === 'true' || v === 'false'
 }
 
-const LOAN_LISTS = ['sector', 'activity', 'country_code', 'themes', 'tags']
+const LOAN_LISTS = ['sector', 'activity', 'region', 'country_code', 'themes', 'tags']
 const LOAN_SINGLES = ['bonus_credit_eligibility', 'repayment_interval', 'currency_exchange_loss_liability']
 // Of those, the lists with no Any/All/None of their own: a loan matches any one entry.
 export const LOAN_ANY_LISTS = new Set(['repayment_interval', 'currency_exchange_loss_liability'])
-const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 'charges_fees_and_interest']
+const PARTNER_FIELDS = ['social_performance', 'religion', 'partners', 'charges_fees_and_interest']
 
 /**
  * The loan and partner filters that constrain this search, by id ('loan.sector',
@@ -791,6 +793,7 @@ const PARTNER_FIELDS = ['region', 'social_performance', 'religion', 'partners', 
  * (aiChat.mjs), so the two cannot disagree on what is in force.
  */
 export function activeFilterIds(c) {
+  c = withBorrowerRegion(c)
   const loan = c?.loan ?? {}
   const partner = c?.partner ?? {}
   const out = []
@@ -832,7 +835,7 @@ export function activeFilterIds(c) {
 
 /** The same criteria with the mode written in, so lifting one criterion to measure it cannot change the mode. */
 function withResolvedMode(c) {
-  const criteria = normalizeCriteria(c || {})
+  const criteria = normalizeCriteria(withBorrowerRegion(c) || {})
   criteria.partner.direct = resolvePartnerMode(criteria)
   return criteria
 }
@@ -906,7 +909,7 @@ export function filterLoans(c, ctx) {
 
 /** The loans every test of the search passes: filterLoans before its result caps and sort. */
 export function matchingLoans(c, ctx) {
-  const ct = buildLoanTester(normalizeCriteria(c), ctx, true)
+  const ct = buildLoanTester(normalizeCriteria(withBorrowerRegion(c)), ctx, true)
   return (ctx.loans || []).filter((loan) => ct.allPass(loan))
 }
 
@@ -1068,17 +1071,12 @@ function buildLoanTester(criteria, ctx, withPartnerMembership) {
   ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_sector, 'sector', ctx), (l) => l.sector)
   ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_country, 'country', ctx), (l) => l.location.country)
   ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_activity, 'activity', ctx), (l) => l.activity)
-  // pb_region: derive each loan's region NAME from its country via partner country
-  // data (partner.countries[].region are names like "South America", matching the
-  // supergraph region slices). Built only when the region balancer is enabled.
-  if (criteria.portfolio.pb_region?.enabled) {
-    const regionByCode = {}
-    for (const p of ctx.activePartners || []) {
-      for (const c of p.countries || []) {
-        if (c?.iso_code && c.region) regionByCode[c.iso_code] = c.region
-      }
+  if (criteria.loan.region || criteria.portfolio.pb_region?.enabled) {
+    const { nameOf, codeOf } = borrowerRegions(ctx.activePartners)
+    ct.addAnyAllNoneTester('region', null, listModeDefault('region'), codeOf)
+    if (criteria.portfolio.pb_region?.enabled) {
+      ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_region, 'region', ctx), nameOf)
     }
-    ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_region, 'region', ctx), (l) => regionByCode[l.location?.country_code])
   }
   // pb_gender: bucket by majority-women share to match the supergraph Female/Male slices.
   ct.addBalancer(portfolioBalancer(criteria.portfolio.pb_gender, 'gender', ctx), (l) => ((l.kl_percent_women ?? 0) >= 50 ? 'Female' : 'Male'))

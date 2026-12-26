@@ -24,8 +24,12 @@ export function tabLayout(layout: Layout, group: CriteriaGroup, fields: { key: s
   const override = layout[group]
   if (override) return override
   if (!layout.base) return DEFAULT_LAYOUT
-  const order = presets[layout.base][group]
-  return { order, hidden: fields.map(f => f.key).filter(key => !order.includes(key)) }
+  const visible = presets[layout.base][group]
+  // A saved country stays beside Region when Simple reveals the active filter.
+  const order = layout.base === 'simple' && group === 'loan'
+    ? visible.flatMap(key => key === 'region' ? [key, 'country_code'] : [key])
+    : visible
+  return { order, hidden: fields.map(f => f.key).filter(key => !visible.includes(key)) }
 }
 
 // Change only the checkboxes in this selection. Keep order, unavailable fields
@@ -72,6 +76,22 @@ function parseSettings(raw: string | null): LayoutSettings {
   // Older layouts stored just the tabs. Selecting a preset keeps them intact.
   const custom = Object.keys(layout).length ? layout : undefined
   if (custom && isPreset(saved.base)) custom.base = saved.base
+  // Preserve an old layout's Region visibility when it moves between tabs.
+  // Copy the preset arrays before any edit. Keep the lender's other fields in order.
+  const partner = custom?.partner
+  if (custom && partner && (partner.order.includes('region') || partner.hidden.includes('region'))) {
+    const loan = tabLayout(custom, 'loan', layoutFields.filter(f => f.group === 'loan'))
+    const hidden = new Set(loan.hidden)
+    if (partner.hidden.includes('region')) hidden.add('region')
+    else hidden.delete('region')
+    custom.loan = { order: [...loan.order], hidden: [...hidden] }
+    partner.order = partner.order.filter(key => key !== 'region')
+    partner.hidden = partner.hidden.filter(key => key !== 'region')
+  }
+  const order = custom?.loan?.order
+  if (order?.includes('country_code') && !order.includes('region')) {
+    order.splice(order.indexOf('country_code'), 0, 'region')
+  }
   const choice = saved.choice === 'all' || isPreset(saved.choice) ? saved.choice : custom ? 'custom' : defaultLayoutChoice()
   return { choice, custom }
 }

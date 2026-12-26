@@ -133,7 +133,10 @@ describe('a balancer works its list out from the lender’s portfolio', () => {
     const gender = { partner: { direct: 'both' }, portfolio: { pb_gender: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } } }
     expect(ids(gender, withPortfolio)).toEqual([2, 4])
     const region = { partner: { direct: 'both' }, portfolio: { pb_region: { enabled: true, hideshow: 'hide', ltgt: 'gt', percent: 0, allactive: 'all' } } }
-    expect(ids(region, withPortfolio)).toEqual([2, 3, 5])
+    // Loan 2 is in Uganda even though its partner only lists Peru.
+    expect(ids(region, withPortfolio)).toEqual([3, 5])
+    expect(ids({ ...region, loan: { region: 'af' } }, withPortfolio)).toEqual([])
+    expect(ids({ ...region, loan: { region: 'na' } }, withPortfolio)).toEqual([5])
   })
 
   it('reaches every count the engine gives, not only the result list', () => {

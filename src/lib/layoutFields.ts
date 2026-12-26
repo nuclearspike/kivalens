@@ -9,18 +9,18 @@ export interface LayoutPreference {
 // available through More criteria. SearchRows always shows active filters.
 export const presets = {
   simple: {
-    loan: ['country_code', 'sector', 'repaid_in', 'loan_amount', 'sort'],
-    partner: ['direct', 'partners', 'region'],
+    loan: ['region', 'sector', 'repaid_in', 'loan_amount', 'sort'],
+    partner: ['direct', 'partners'],
     portfolio: ['exclude_portfolio_loans', 'pb_country', 'pb_partner'],
   },
   repayment: {
-    loan: ['repaid_in', 'repayment_interval', 'currency_exchange_loss_liability', 'sort', 'still_needed', 'loan_amount', 'country_code'],
+    loan: ['repaid_in', 'repayment_interval', 'currency_exchange_loss_liability', 'sort', 'still_needed', 'loan_amount', 'region', 'country_code'],
     partner: ['direct', 'partner_risk_rating', 'partner_default', 'partner_arrears', 'loans_at_risk_rate', 'currency_exchange_loss_rate', 'partners'],
     portfolio: ['exclude_portfolio_loans', 'pb_partner', 'pb_country', 'pb_region'],
   },
   purpose: {
-    loan: ['use', 'sector', 'activity', 'themes', 'tags', 'country_code', 'borrower_count', 'percent_female', 'sort'],
-    partner: ['direct', 'social_performance', 'partners', 'region', 'charges_fees_and_interest'],
+    loan: ['use', 'sector', 'activity', 'themes', 'tags', 'region', 'country_code', 'borrower_count', 'percent_female', 'sort'],
+    partner: ['direct', 'social_performance', 'partners', 'charges_fees_and_interest'],
     portfolio: ['exclude_portfolio_loans', 'pb_sector', 'pb_activity', 'pb_gender', 'pb_country'],
   },
 } satisfies Record<string, Record<CriteriaGroup, string[]>>

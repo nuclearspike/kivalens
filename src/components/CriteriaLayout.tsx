@@ -114,7 +114,7 @@ function LayoutTopics({ columns, onSelect }: {
     { label: t('religion'), keys: ['religion', 'secular_rating'] },
     { label: t('layout_social'), keys: ['social_performance', 'social_rating'] },
     { label: t('borrowers'), keys: ['name', 'borrower_count', 'percent_female', 'age', 'pb_gender'] },
-    { label: t('location'), keys: ['country_code', 'region', 'pb_country', 'pb_region'] },
+    { label: t('location'), keys: ['region', 'country_code', 'pb_country', 'pb_region'] },
     { label: t('layout_funding'), keys: ['bonus_credit_eligibility', 'still_needed', 'loan_amount',
       'dollars_per_hour', 'percent_funded', 'expiring_in_days', 'disbursal_in_days'] },
     { label: t('layout_partner_profile'), keys: ['direct', 'partners', 'years_on_kiva', 'loans_posted',
