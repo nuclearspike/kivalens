@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
+import { criteriaToSearch } from '../../server/criteriaUrl.mjs'
 import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { recorded } from './upstream'
 import type { SavedSearch } from '../stores/criteriaStore'
@@ -173,6 +174,61 @@ async function checkCustomViews(page: Page, drawer: Locator, sectorActive = fals
   await checkCustomCards(page)
   await checkCustomDrawer(drawer)
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('a shared search link replaces filters without changing saved layouts', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const searches = { 'Tech loans': { loan: { tags: '#Technology' }, partner: {}, portfolio: {} } }
+    const link = 'http://localhost/search' + criteriaToSearch({
+      loan: { sector: 'Agriculture', country_code: 'PH' }, partner: {}, portfolio: {},
+    })
+    for (const legacy of [true, false]) {
+      const { page, drawer, current, next, layouts, stored } = await openCustomLoan(browser, legacy, searches)
+      const original = layouts.map(layout => layout.value)
+      const savedSearches = () => page.evaluate(() => JSON.parse(localStorage.getItem('kivalens-criteria')!).state.savedSearches)
+      await page.locator('[data-aikl="saved-searches"]').click()
+      await page.locator('.kl-saved-switcher-menu').getByText('Tech loans', { exact: true }).click()
+      await expect.poll(() => page.locator('.results-col .loan_list_item').count()).toBe(1)
+      await next.waitFor()
+      const before = await savedSearches()
+      expect(await stored()).toEqual(original)
+
+      const check = async (shared: boolean) => {
+        const match = shared ? current : next
+        await match.waitFor()
+        expect(await page.locator('.results-col .loan_list_item').count()).toBe(1)
+        await page.locator('.kl-layout-shell').getByRole('tab', { name: 'Borrower', exact: true }).click()
+        const chips = (key: string) => page.locator('[data-aikl="crit-' + key + '"] .Select__multi-value').allTextContents()
+        expect(await chips('sector')).toEqual(shared ? ['Agriculture'] : [])
+        expect(await chips('country_code')).toEqual(shared ? ['Philippines'] : [])
+        expect(await chips('tags')).toEqual(shared ? [] : ['#Technology'])
+        expect(await stored()).toEqual(original)
+        expect(await savedSearches()).toEqual(before)
+        await match.click()
+        await checkCustomViews(page, drawer, shared)
+        expect(await stored()).toEqual(original)
+      }
+
+      await page.goto(link)
+      const back = page.getByRole('button', { name: 'Back to the search you had' })
+      await back.waitFor()
+      await check(true)
+      // Cover both choices, then revisit without a query to check the browser's own state.
+      if (legacy) {
+        await drawer.locator('.kl-loan-close').click()
+        await drawer.waitFor({ state: 'hidden' })
+        await back.click()
+        await check(false)
+      }
+      await startNewVisitsOnNavigation(page)
+      await page.goto('http://localhost/search')
+      await check(!legacy)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('switching saved searches replaces filters without changing saved layouts', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
