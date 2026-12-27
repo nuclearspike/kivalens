@@ -263,6 +263,80 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('starts new lenders in Basic and rem
   }
 }, 30000)
 
+async function selectOnlyExchangeLoss(dialog: Locator) {
+  const sections = dialog.locator('[data-group="drawer-sections"]')
+  const profile = dialog.locator('[data-group="drawer-profile"]')
+  await sections.getByRole('checkbox', { name: 'Select All' }).uncheck()
+  expect(await dialog.getByRole('button', { name: 'Save layout' }).isDisabled()).toBe(true)
+  await sections.locator('[data-field="profile"] input').check()
+  await profile.getByRole('checkbox', { name: 'Select All' }).uncheck()
+  await profile.locator('[data-field="currency_ex_loss"] input').check()
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Basic cards, Detailed loan details and a Custom partner independent', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+    const { drawer, next } = await openLoan(page)
+    const cards = page.locator('.kl-result-modes')
+    const modes = drawer.locator('.kl-drawer-modes')
+    const details = drawer.locator('.kl-loan-tabs button').nth(1)
+    const partner = drawer.locator('.kl-partner-tab button')
+    const choose = (group: Locator, name: string) => group.getByRole('button', { name, exact: true }).click()
+    const saved = () => page.evaluate(() => ({
+      cards: JSON.parse(localStorage.getItem('kl_result_layout_v1')!),
+      details: JSON.parse(localStorage.getItem('kl_drawer_details_v1')!),
+      partner: JSON.parse(localStorage.getItem('kl_drawer_partner_v1')!),
+    }))
+
+    await choose(cards, 'Basic')
+    await choose(modes, 'Detailed')
+    await partner.click()
+    await choose(modes, 'Detailed')
+    await choose(modes, 'Custom')
+    const dialog = page.locator('.kl-drawer-dialog[open]')
+    await selectOnlyExchangeLoss(dialog)
+    await dialog.getByRole('button', { name: 'Save layout' }).click()
+    const original = await saved()
+    expect(original).toMatchObject({ cards: { mode: 'basic' }, details: { mode: 'detailed' }, partner: { mode: 'custom' } })
+
+    const checkViews = async () => {
+      expect(await cards.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('Basic')
+      await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
+      await details.click()
+      expect(await modes.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('Detailed')
+      await drawer.locator('.recharts-wrapper').waitFor()
+      await partner.click()
+      expect(await modes.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('Custom')
+      expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate'])
+      expect(await saved()).toEqual(original)
+    }
+    await checkViews()
+    await next.click()
+    await checkViews()
+    await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+    await startNewVisitsOnNavigation(page)
+    await page.reload()
+    await checkViews()
+
+    // Each selection must leave the other two records and the saved design intact.
+    await choose(cards, 'Detailed')
+    expect(await saved()).toEqual({ ...original, cards: { mode: 'detailed' } })
+    await choose(cards, 'Basic')
+    await choose(modes, 'Basic')
+    expect(await saved()).toEqual({ ...original, partner: { ...original.partner, mode: 'basic' } })
+    await choose(modes, 'Custom')
+    await details.click()
+    await choose(modes, 'Basic')
+    expect(await saved()).toEqual({ ...original, details: { mode: 'basic' } })
+    await choose(modes, 'Detailed')
+    await page.reload()
+    await checkViews()
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout across modes, loans and visits', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
@@ -312,11 +386,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps each drawer tab’s layout ac
     const profile = drawer.locator('.PartnerDetail .kl-drawer-content')
     expect(await profile.innerText()).toContain('Profitability')
     await mode('Custom').click()
-    await group('sections').getByRole('checkbox', { name: 'Select All' }).uncheck()
-    expect(await save.isDisabled()).toBe(true)
-    await box('profile').check()
-    await group('profile').getByRole('checkbox', { name: 'Select All' }).uncheck()
-    await box('currency_ex_loss', 'profile').check()
+    await selectOnlyExchangeLoss(dialog)
     // A failed write leaves the same draft open for another attempt.
     await page.evaluate(() => {
       const write = Storage.prototype.setItem
