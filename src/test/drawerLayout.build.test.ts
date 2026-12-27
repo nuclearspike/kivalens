@@ -292,6 +292,10 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Basic cards, Detailed loan de
     await choose(cards, 'Basic')
     await choose(modes, 'Detailed')
     await partner.click()
+    const partnerFields = drawer.locator('.PartnerDetail dt')
+    await partnerFields.first().waitFor()
+    const defaultFields = await partnerFields.allTextContents()
+    expect(defaultFields.length).toBeGreaterThan(1)
     await choose(modes, 'Detailed')
     await choose(modes, 'Custom')
     const dialog = page.locator('.kl-drawer-dialog[open]')
@@ -300,7 +304,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Basic cards, Detailed loan de
     const original = await saved()
     expect(original).toMatchObject({ cards: { mode: 'basic' }, details: { mode: 'detailed' }, partner: { mode: 'custom' } })
 
-    const checkViews = async () => {
+    const checkViews = async (design = original.partner, fields = ['Currency exchange loss rate']) => {
       expect(await cards.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('Basic')
       await page.locator('.loan_list_item [data-basic="true"]').first().waitFor()
       await details.click()
@@ -308,8 +312,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Basic cards, Detailed loan de
       await drawer.locator('.recharts-wrapper').waitFor()
       await partner.click()
       expect(await modes.locator('[aria-pressed="true"]').getAttribute('aria-label')).toBe('Custom')
-      expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate'])
-      expect(await saved()).toEqual(original)
+      expect(await partnerFields.allTextContents()).toEqual(fields)
+      expect(await saved()).toEqual({ ...original, partner: design })
     }
     await checkViews()
     await next.click()
@@ -332,6 +336,25 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps Basic cards, Detailed loan de
     await choose(modes, 'Detailed')
     await page.reload()
     await checkViews()
+
+    // Restore defaults edits only the Partner draft until the lender saves it.
+    const restorePartner = async () => {
+      await choose(modes, 'Custom')
+      await choose(dialog, 'Restore defaults')
+      expect(await dialog.locator('[data-field="identity"] input').isChecked()).toBe(true)
+      expect(await saved()).toEqual(original)
+    }
+    await restorePartner()
+    await choose(dialog, 'Cancel')
+    await checkViews()
+
+    await restorePartner()
+    await choose(dialog, 'Save layout')
+    const restored = (await saved()).partner
+    expect(restored).not.toEqual(original.partner)
+    await checkViews(restored, defaultFields)
+    await page.reload()
+    await checkViews(restored, defaultFields)
   } finally {
     await browser.close()
   }
