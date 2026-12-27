@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { chromium, type Locator, type Page } from 'playwright-core'
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { recorded } from './upstream'
 import { defaultCard } from '../lib/resultLayout'
@@ -74,52 +74,118 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views a
   }
 }, 30000)
 
+async function openCustomLoan(browser: Browser, legacy: boolean) {
+  const card = {
+    photo: 'none', columns: 1, height: 224,
+    order: ['term', 'name', 'country', 'sector', 'needed', 'activity', 'use', 'amount', 'borrowers'],
+    hidden: ['country', 'sector', 'activity', 'use', 'amount', 'borrowers'],
+  }
+  // The first criteria editor saved tabs without a choice. The first
+  // card designer saved one unnamed card. Neither needs a new selection.
+  // Cover both an established browser and a first return after Basic became the default.
+  const prior = Date.parse(legacy ? '2026-12-26T22:40Z' : '2026-12-26T23:00Z')
+  const saved = {
+    kl_criteria_layout_v1: {
+      choice: legacy ? undefined : 'custom',
+      loan: legacy
+        ? { order: ['tags', 'sector', 'country_code'], hidden: ['sector'] }
+        : { order: ['tags', 'region', 'sector', 'country_code'], hidden: ['sector', 'region'] },
+      partner: { order: ['partners', 'direct'], hidden: legacy ? ['partner_risk_rating', 'region'] : ['partner_risk_rating'] },
+      portfolio: { order: ['pb_partner', 'pb_country'], hidden: ['pb_region'] },
+    },
+    kl_result_layout_v1: legacy ? { mode: 'custom', custom: card } : {
+      mode: 'custom', selected: 'Daily', layouts: [{ name: 'Other', card: defaultCard }, { name: 'Daily', card }],
+    },
+    kl_drawer_details_v1: { mode: 'custom', custom: {
+      sections: { order: ['repayments', 'facts'], hidden: ['progress', 'purpose', 'story'] },
+      repayments: { order: ['final', 'interval'], hidden: ['graph', 'back50', 'back75'] },
+      facts: { order: ['funded', 'amount', 'tags'], hidden: ['tags', 'borrowers'] },
+    } },
+    kl_drawer_partner_v1: { mode: 'custom', custom: {
+      sections: { order: ['profile', 'identity'], hidden: ['available', 'research', 'social', 'sectors', 'photo'] },
+      profile: { order: ['currency_ex_loss', 'start_date'], hidden: ['rating', 'status', 'countries', 'delinquency',
+        'loans_risk_rate', 'default_rate_percent', 'total_raised', 'loans', 'portfolio_yield', 'profitability',
+        'charges_fees_interest', 'website'] },
+    } },
+  }
+  const layouts = Object.entries(saved).map(([name, data]) => ({ name, value: JSON.stringify(data) }))
+  const visit = { name: 'kl_visits', value: JSON.stringify({
+    start: prior, seen: prior, previousEnd: legacy ? prior - 7_200_000 : null,
+  }) }
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 },
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [visit, ...layouts] }] },
+  })
+  await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
+  return { page, saved, layouts, ...await openLoan(page) }
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('restores only Details and preserves Custom loan cards and Partner', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const legacy of [true, false]) {
+      const { page, drawer } = await openCustomLoan(browser, legacy)
+      const dialog = page.locator('.kl-drawer-dialog[open]')
+      const records = () => page.evaluate(() => ({
+        cards: localStorage.getItem('kl_result_layout_v1'),
+        details: localStorage.getItem('kl_drawer_details_v1'),
+        partner: localStorage.getItem('kl_drawer_partner_v1'),
+      }))
+      const before = await records()
+      const firstSection = drawer.locator('[data-section]').first()
+      const graph = drawer.locator('.recharts-wrapper')
+      await drawer.locator('[data-section="repayments"] b').first().waitFor()
+      expect(await firstSection.getAttribute('data-section')).toBe('repayments')
+
+      const restore = async () => {
+        await drawer.locator('.kl-drawer-modes').getByRole('button', { name: 'Custom', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Restore defaults' }).click()
+        expect(await dialog.locator('[data-field="progress"] input').isChecked()).toBe(true)
+        expect(await dialog.locator('[data-field="graph"] input').isChecked()).toBe(legacy)
+        expect(await records()).toEqual(before)
+      }
+      await restore()
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      expect(await records()).toEqual(before)
+      expect(await firstSection.getAttribute('data-section')).toBe('repayments')
+      expect(await graph.count()).toBe(0)
+
+      await restore()
+      await dialog.getByRole('button', { name: 'Save layout' }).click()
+      const restored = (await records()).details
+      expect(restored).not.toBeNull()
+      expect(restored).not.toBe(before.details)
+      const check = async () => {
+        await drawer.locator('[data-section="repayments"] b').first().waitFor()
+        expect(await records()).toEqual({ ...before, details: restored })
+        expect(await firstSection.getAttribute('data-section')).toBe('progress')
+        // Restore the graph only for the browser that started in Detailed.
+        if (legacy) await graph.waitFor()
+        else expect(await graph.count()).toBe(0)
+        expect(await page.locator('.loan_list_item').first().locator('[data-detail]')
+          .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))).toEqual(['term', 'name', 'needed'])
+        await drawer.locator('.kl-partner-tab button').click()
+        await drawer.locator('.PartnerDetail dt').first().waitFor()
+        expect(await firstSection.getAttribute('data-section')).toBe('profile')
+        expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
+        await drawer.locator('.kl-loan-tabs button').nth(1).click()
+      }
+      await check()
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await check()
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order and hidden items across upgrades, visits and preset changes', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
-    const card = {
-      photo: 'none', columns: 1, height: 224,
-      order: ['term', 'name', 'country', 'sector', 'needed', 'activity', 'use', 'amount', 'borrowers'],
-      hidden: ['country', 'sector', 'activity', 'use', 'amount', 'borrowers'],
-    }
-    // The first criteria editor saved tabs without a choice. The first
-    // card designer saved one unnamed card. Neither needs a new selection.
     for (const legacy of [true, false]) {
-      // Cover both an established browser and a first return after Basic became the default.
-      const prior = Date.parse(legacy ? '2026-12-26T22:40Z' : '2026-12-26T23:00Z')
-      const saved = {
-        kl_criteria_layout_v1: {
-          choice: legacy ? undefined : 'custom',
-          loan: legacy
-            ? { order: ['tags', 'sector', 'country_code'], hidden: ['sector'] }
-            : { order: ['tags', 'region', 'sector', 'country_code'], hidden: ['sector', 'region'] },
-          partner: { order: ['partners', 'direct'], hidden: legacy ? ['partner_risk_rating', 'region'] : ['partner_risk_rating'] },
-          portfolio: { order: ['pb_partner', 'pb_country'], hidden: ['pb_region'] },
-        },
-        kl_result_layout_v1: legacy ? { mode: 'custom', custom: card } : {
-          mode: 'custom', selected: 'Daily', layouts: [{ name: 'Other', card: defaultCard }, { name: 'Daily', card }],
-        },
-        kl_drawer_details_v1: { mode: 'custom', custom: {
-          sections: { order: ['repayments', 'facts'], hidden: ['progress', 'purpose', 'story'] },
-          repayments: { order: ['final', 'interval'], hidden: ['graph', 'back50', 'back75'] },
-          facts: { order: ['funded', 'amount', 'tags'], hidden: ['tags', 'borrowers'] },
-        } },
-        kl_drawer_partner_v1: { mode: 'custom', custom: {
-          sections: { order: ['profile', 'identity'], hidden: ['available', 'research', 'social', 'sectors', 'photo'] },
-          profile: { order: ['currency_ex_loss', 'start_date'], hidden: ['rating', 'status', 'countries', 'delinquency',
-            'loans_risk_rate', 'default_rate_percent', 'total_raised', 'loans', 'portfolio_yield', 'profitability',
-            'charges_fees_interest', 'website'] },
-        } },
-      }
-      const layouts = Object.entries(saved).map(([name, data]) => ({ name, value: JSON.stringify(data) }))
-      const visit = { name: 'kl_visits', value: JSON.stringify({
-        start: prior, seen: prior, previousEnd: legacy ? prior - 7_200_000 : null,
-      }) }
-      const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 },
-        storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [visit, ...layouts] }] },
-      })
-      await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
-      const { drawer, current } = await openLoan(page)
+      const { page, drawer, current, saved, layouts } = await openCustomLoan(browser, legacy)
       const sections = () => drawer.locator('[data-section]').evaluateAll(rows => rows.map(row => row.getAttribute('data-section')))
       const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
       const check = async () => {
