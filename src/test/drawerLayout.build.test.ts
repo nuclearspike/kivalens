@@ -74,6 +74,8 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views a
   }
 }, 30000)
 
+const otherCard = { name: 'Other', card: { ...defaultCard, height: 260 } }
+
 async function openCustomLoan(browser: Browser, legacy: boolean) {
   const card = {
     photo: 'none', columns: 1, height: 224,
@@ -94,7 +96,7 @@ async function openCustomLoan(browser: Browser, legacy: boolean) {
       portfolio: { order: ['pb_partner', 'pb_country'], hidden: ['pb_region'] },
     },
     kl_result_layout_v1: legacy ? { mode: 'custom', custom: card } : {
-      mode: 'custom', selected: 'Daily', layouts: [{ name: 'Other', card: defaultCard }, { name: 'Daily', card }],
+      mode: 'custom', selected: 'Daily', layouts: [otherCard, { name: 'Daily', card }],
     },
     kl_drawer_details_v1: { mode: 'custom', custom: {
       sections: { order: ['repayments', 'facts'], hidden: ['progress', 'purpose', 'story'] },
@@ -116,20 +118,88 @@ async function openCustomLoan(browser: Browser, legacy: boolean) {
     storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [visit, ...layouts] }] },
   })
   await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
-  return { page, saved, layouts, ...await openLoan(page) }
+  const records = () => page.evaluate(() => ({
+    cards: localStorage.getItem('kl_result_layout_v1'),
+    details: localStorage.getItem('kl_drawer_details_v1'),
+    partner: localStorage.getItem('kl_drawer_partner_v1'),
+  }))
+  return { page, saved, layouts, records, ...await openLoan(page) }
 }
+
+async function checkCustomDrawer(drawer: Locator) {
+  const sections = () => drawer.locator('[data-section]').evaluateAll(rows => rows.map(row => row.getAttribute('data-section')))
+  const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
+  await drawer.locator('[data-section="repayments"] b').first().waitFor()
+  expect(await tabMode()).toBe('Custom')
+  expect(await sections()).toEqual(['repayments', 'facts'])
+  expect(await drawer.locator('[data-section="repayments"] span').allTextContents()).toEqual(['Final:', 'Interval:'])
+  expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
+  const facts = await drawer.locator('.kl-facts .detail-label').allTextContents()
+  expect(facts.slice(0, 2)).toEqual(['Funded', 'Amount'])
+  expect(facts).not.toContain('Tags')
+  await drawer.locator('.kl-partner-tab button').click()
+  await drawer.locator('.PartnerDetail dt').first().waitFor()
+  expect(await tabMode()).toBe('Custom')
+  expect(await sections()).toEqual(['profile', 'identity'])
+  expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
+  await drawer.locator('.kl-loan-tabs button').nth(1).click()
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('restores only the active loan card and preserves Custom Details and Partner', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const legacy of [true, false]) {
+      const { page, drawer, records } = await openCustomLoan(browser, legacy)
+      const before = await records()
+      const designer = page.locator('.kl-card-designer')
+      const card = page.locator('.loan_list_item').first()
+      const fields = (container: Locator) => container.locator('[data-detail]')
+        .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))
+      const defaults = ['name', 'country', 'sector', 'needed', 'term']
+      const restore = async () => {
+        await page.locator('.kl-result-modes').getByRole('button', { name: 'Custom', exact: true }).click()
+        await designer.getByRole('button', { name: 'Restore defaults' }).click()
+        expect(await fields(designer.locator('.kl-card-preview').first())).toEqual(defaults)
+        expect(await records()).toEqual(before)
+      }
+      await restore()
+      await designer.getByRole('button', { name: 'Cancel', exact: true }).click()
+      expect(await fields(card)).toEqual(['term', 'name', 'needed'])
+      expect(await records()).toEqual(before)
+      await checkCustomDrawer(drawer)
+
+      await restore()
+      await designer.getByRole('button', { name: 'Save layout' }).click()
+      const name = legacy ? 'My layout' : 'Daily'
+      const reset = { name, card: defaultCard }
+      const check = async () => {
+        const after = await records()
+        expect(after).toMatchObject({ details: before.details, partner: before.partner })
+        expect(JSON.parse(after.cards!)).toEqual({
+          mode: 'custom', selected: name, layouts: legacy ? [reset] : [otherCard, reset],
+        })
+        expect(await fields(card)).toEqual(defaults)
+        await checkCustomDrawer(drawer)
+      }
+      await check()
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await drawer.locator('.kl-facts').waitFor()
+      await check()
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('restores only Details and preserves Custom loan cards and Partner', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     for (const legacy of [true, false]) {
-      const { page, drawer } = await openCustomLoan(browser, legacy)
+      const { page, drawer, records } = await openCustomLoan(browser, legacy)
       const dialog = page.locator('.kl-drawer-dialog[open]')
-      const records = () => page.evaluate(() => ({
-        cards: localStorage.getItem('kl_result_layout_v1'),
-        details: localStorage.getItem('kl_drawer_details_v1'),
-        partner: localStorage.getItem('kl_drawer_partner_v1'),
-      }))
       const before = await records()
       const firstSection = drawer.locator('[data-section]').first()
       const graph = drawer.locator('.recharts-wrapper')
@@ -186,7 +256,6 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
   try {
     for (const legacy of [true, false]) {
       const { page, drawer, current, saved, layouts } = await openCustomLoan(browser, legacy)
-      const sections = () => drawer.locator('[data-section]').evaluateAll(rows => rows.map(row => row.getAttribute('data-section')))
       const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
       const check = async () => {
         expect(await page.locator('.kl-layout-options input:checked').inputValue()).toBe('custom')
@@ -204,20 +273,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
         expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Custom')
         expect(await page.locator('.loan_list_item').first().locator('[data-detail]')
           .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))).toEqual(['term', 'name', 'needed'])
-        await drawer.locator('[data-section="repayments"] b').first().waitFor()
-        expect(await tabMode()).toBe('Custom')
-        expect(await sections()).toEqual(['repayments', 'facts'])
-        expect(await drawer.locator('[data-section="repayments"] span').allTextContents()).toEqual(['Final:', 'Interval:'])
-        expect(await drawer.locator('.recharts-wrapper').count()).toBe(0)
-        const facts = await drawer.locator('.kl-facts .detail-label').allTextContents()
-        expect(facts.slice(0, 2)).toEqual(['Funded', 'Amount'])
-        expect(facts).not.toContain('Tags')
-        await drawer.locator('.kl-partner-tab button').click()
-        await drawer.locator('.PartnerDetail dt').first().waitFor()
-        expect(await tabMode()).toBe('Custom')
-        expect(await sections()).toEqual(['profile', 'identity'])
-        expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
-        await drawer.locator('.kl-loan-tabs button').nth(1).click()
+        await checkCustomDrawer(drawer)
       }
       const stored = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved))
       const reload = async () => {
