@@ -126,6 +126,12 @@ async function openCustomLoan(browser: Browser, legacy: boolean) {
   return { page, saved, layouts, records, ...await openLoan(page) }
 }
 
+async function checkCustomCards(page: Page) {
+  expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Custom')
+  expect(await page.locator('.loan_list_item').first().locator('[data-detail]')
+    .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))).toEqual(['term', 'name', 'needed'])
+}
+
 async function checkCustomDrawer(drawer: Locator) {
   const sections = () => drawer.locator('[data-section]').evaluateAll(rows => rows.map(row => row.getAttribute('data-section')))
   const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
@@ -144,6 +150,57 @@ async function checkCustomDrawer(drawer: Locator) {
   expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
   await drawer.locator('.kl-loan-tabs button').nth(1).click()
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('restores only criteria and preserves Custom cards, Details and Partner', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const legacy of [true, false]) {
+      const { page, drawer, records } = await openCustomLoan(browser, legacy)
+      const before = await records()
+      const criteria = () => page.evaluate(() => localStorage.getItem('kl_criteria_layout_v1'))
+      const original = await criteria()
+      const choice = page.locator('.kl-layout-options input:checked')
+      const dialog = page.locator('.kl-layout-dialog[open]')
+      const restore = async () => {
+        await page.locator('.kl-layout-shell > .kl-customize').click()
+        const sector = dialog.locator('[data-field="sector"] input')
+        expect(await sector.isChecked()).toBe(false)
+        await dialog.getByRole('button', { name: 'Restore defaults' }).click()
+        expect(await sector.isChecked()).toBe(true)
+        expect(await criteria()).toBe(original)
+        expect(await records()).toEqual(before)
+      }
+      await restore()
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      expect(await choice.inputValue()).toBe('custom')
+      expect(await criteria()).toBe(original)
+      expect(await records()).toEqual(before)
+      await checkCustomCards(page)
+      await checkCustomDrawer(drawer)
+
+      await restore()
+      await dialog.getByRole('button', { name: 'Save layout' }).click()
+      const check = async () => {
+        expect(await records()).toEqual(before)
+        expect(await choice.inputValue()).toBe(legacy ? 'all' : 'simple')
+        const rows = page.locator('.kl-criterion-rows')
+        await rows.locator('[data-aikl="crit-sector"]').waitFor()
+        expect(await rows.locator('[data-aikl="crit-country_code"]').isVisible()).toBe(legacy)
+        await checkCustomCards(page)
+        await checkCustomDrawer(drawer)
+      }
+      await check()
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await drawer.locator('.kl-facts').waitFor()
+      await check()
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('restores only the active loan card and preserves Custom Details and Partner', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -231,8 +288,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('restores only Details and preserves
         // Restore the graph only for the browser that started in Detailed.
         if (legacy) await graph.waitFor()
         else expect(await graph.count()).toBe(0)
-        expect(await page.locator('.loan_list_item').first().locator('[data-detail]')
-          .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))).toEqual(['term', 'name', 'needed'])
+        await checkCustomCards(page)
         await drawer.locator('.kl-partner-tab button').click()
         await drawer.locator('.PartnerDetail dt').first().waitFor()
         expect(await firstSection.getAttribute('data-section')).toBe('profile')
@@ -270,9 +326,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
           expect(fields.slice(0, 2), tab).toEqual(first)
           for (const key of hidden) expect(fields, tab).not.toContain(key)
         }
-        expect(await page.locator('.kl-result-modes [aria-pressed="true"]').getAttribute('aria-label')).toBe('Custom')
-        expect(await page.locator('.loan_list_item').first().locator('[data-detail]')
-          .evaluateAll(rows => rows.map(row => row.getAttribute('data-detail')))).toEqual(['term', 'name', 'needed'])
+        await checkCustomCards(page)
         await checkCustomDrawer(drawer)
       }
       const stored = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved))
