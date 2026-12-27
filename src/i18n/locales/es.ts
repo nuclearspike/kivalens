@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecciona criterios de búsqueda por tema o por columna. Puedes combinar varios temas.',
   'news_criteria_keys': 'Para mover un criterio con las flechas del teclado, primero haz clic en su tirador o pulsa Tab hasta llegar a él.',
   'news_filter_count': 'Pasa el cursor por el botón que quita un filtro para ver cómo cambiaría el número de resultados.',
+  'news_layout_checks': 'Nuevas pruebas verifican que tus diseños se conserven al restablecer los filtros o abrir una búsqueda guardada o compartida.',
   'news_keep_detailed': 'Si Detallada era tu vista predeterminada, la conservas aunque nunca la hayas elegido.',
   'news_sticky_basic': 'Los nuevos prestamistas conservan los criterios en modo Simple y la vista Básica en visitas posteriores hasta que elijan otro diseño.',
   'news_basic_drawer': 'En tu primera visita, Detalles y Socio se abren en la vista Básica. Cada pestaña recuerda la vista que elijas.',

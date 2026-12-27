@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Sélectionnez les critères de recherche par thème ou par colonne. Vous pouvez combiner plusieurs thèmes.',
   'news_criteria_keys': 'Pour déplacer un critère avec les touches fléchées, cliquez d’abord sur sa poignée ou utilisez la touche Tab pour l’atteindre.',
   'news_filter_count': 'Survolez le bouton de suppression d’un filtre pour voir comment le nombre de résultats changerait.',
+  'news_layout_checks': 'De nouveaux tests vérifient que vos mises en page restent intactes lorsque vous réinitialisez les filtres ou ouvrez une recherche enregistrée ou partagée.',
   'news_keep_detailed': 'Si « Détaillé » était votre mode d’affichage par défaut, vous le conservez même si vous ne l’avez jamais sélectionné.',
   'news_sticky_basic': 'Les nouveaux prêteurs conservent la vue Simple pour les critères, les prêts et les partenaires à chaque visite, sauf s’ils choisissent une autre vue.',
   'news_basic_drawer': 'Lors de votre première visite, les onglets Détails et Partenaire affichent la vue Simple. Chaque onglet mémorise votre choix.',

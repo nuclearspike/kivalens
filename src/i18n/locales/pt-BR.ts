@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecione critérios de busca por tema ou por coluna. Você pode combinar vários temas.',
   'news_criteria_keys': 'Para mover um critério com as teclas de seta, primeiro clique na alça ou pressione Tab até chegar a ela.',
   'news_filter_count': 'Passe o cursor sobre o botão de remover um filtro para ver como o número de resultados mudaria.',
+  'news_layout_checks': 'Novos testes verificam se seus layouts permanecem iguais quando você redefine os filtros ou abre uma pesquisa salva ou compartilhada.',
   'news_keep_detailed': 'Se a sua visualização padrão era Detalhada, ela continua assim mesmo que você nunca a tenha selecionado.',
   'news_sticky_basic': 'Nas próximas visitas, novos credores mantêm os critérios no modo Simples e a visualização Básica até escolherem outro layout.',
   'news_basic_drawer': 'Na primeira visita, as abas Detalhes e Parceiro abrem na visualização Básica. Cada aba lembra a sua escolha.',

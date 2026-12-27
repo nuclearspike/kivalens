@@ -9,6 +9,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Select search criteria by topic or by column. You can combine several topics.',
   'news_criteria_keys': 'To move a criterion with the arrow keys, first click its handle or use Tab to reach it.',
   'news_filter_count': 'Hover over a filter’s remove button to see how the number of results would change.',
+  'news_layout_checks': 'New tests check that your layouts stay the same when you reset filters or open a saved or shared search.',
   'news_keep_detailed': 'If Detailed was your default view, you keep it even if you never selected it.',
   'news_sticky_basic': 'New lenders keep Simple criteria and Basic views on later visits until they choose another layout.',
   'news_basic_drawer': 'On your first visit, Details and Partner open in Basic. Each tab remembers the view you choose.',
