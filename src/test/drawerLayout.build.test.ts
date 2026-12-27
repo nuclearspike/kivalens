@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { recorded } from './upstream'
+import type { SavedSearch } from '../stores/criteriaStore'
 import { defaultCard } from '../lib/resultLayout'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
@@ -76,7 +77,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('preserves implicit Detailed views a
 
 const otherCard = { name: 'Other', card: { ...defaultCard, height: 260 } }
 
-async function openCustomLoan(browser: Browser, legacy: boolean) {
+async function openCustomLoan(browser: Browser, legacy: boolean, searches?: Record<string, SavedSearch>) {
   const card = {
     photo: 'none', columns: 1, height: 224,
     order: ['term', 'name', 'country', 'sector', 'needed', 'activity', 'use', 'amount', 'borrowers'],
@@ -114,8 +115,10 @@ async function openCustomLoan(browser: Browser, legacy: boolean) {
   const visit = { name: 'kl_visits', value: JSON.stringify({
     start: prior, seen: prior, previousEnd: legacy ? prior - 7_200_000 : null,
   }) }
+  const storage = [visit, ...layouts]
+  if (searches) storage.push({ name: 'all_criteria', value: JSON.stringify(searches) })
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 },
-    storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: [visit, ...layouts] }] },
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost', localStorage: storage }] },
   })
   await page.clock.setFixedTime(new Date('2026-12-27T12:00Z'))
   const records = () => page.evaluate(() => ({
@@ -152,22 +155,77 @@ async function checkCustomDrawer(drawer: Locator) {
   await drawer.locator('.kl-loan-tabs button').nth(1).click()
 }
 
-async function checkCustomViews(page: Page, drawer: Locator) {
+async function checkCustomViews(page: Page, drawer: Locator, sectorActive = false) {
   expect(await page.locator('.kl-layout-options input:checked').inputValue()).toBe('custom')
   for (const [tab, first, hidden] of [
-    ['Borrower', ['tags', 'country_code'], ['region', 'sector']],
+    // A saved search can reveal a hidden field while its filter is active.
+    ['Borrower', sectorActive ? ['tags', 'sector', 'country_code'] : ['tags', 'country_code'],
+      sectorActive ? ['region'] : ['region', 'sector']],
     ['Partner', ['partners', 'direct'], ['partner_risk_rating']],
     ['Your Portfolio', ['pb_partner', 'pb_country'], ['pb_region']],
   ] as const) {
     await page.locator('.kl-layout-shell').getByRole('tab', { name: tab, exact: true }).click()
     const fields = await page.locator('.kl-criterion-rows [data-aikl^="crit-"]:visible')
       .evaluateAll(rows => rows.map(row => row.getAttribute('data-aikl')?.slice(5)))
-    expect(fields.slice(0, 2), tab).toEqual(first)
+    expect(fields.slice(0, first.length), tab).toEqual(first)
     for (const key of hidden) expect(fields, tab).not.toContain(key)
   }
   await checkCustomCards(page)
   await checkCustomDrawer(drawer)
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('switching saved searches replaces filters without changing saved layouts', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const searches = {
+      'Farm loans': { loan: { sector: 'Agriculture' }, partner: {}, portfolio: {} },
+      'Tech loans': { loan: { tags: '#Technology' }, partner: {}, portfolio: {} },
+    }
+    for (const legacy of [true, false]) {
+      const { page, drawer, current, next, layouts, stored } = await openCustomLoan(browser, legacy, searches)
+      const original = layouts.map(layout => layout.value)
+      const switcher = page.locator('[data-aikl="saved-searches"]')
+      const select = async (name: keyof typeof searches) => {
+        await switcher.click()
+        await page.locator('.kl-saved-switcher-menu').getByText(name, { exact: true }).click()
+        const match = name === 'Farm loans' ? current : next
+        await match.waitFor()
+        await expect.poll(() => page.locator('.results-col .loan_list_item').count()).toBe(1)
+        expect(await switcher.innerText()).toContain(name)
+        expect(await stored()).toEqual(original)
+      }
+      const check = async (name: keyof typeof searches) => {
+        const farm = name === 'Farm loans'
+        await checkCustomViews(page, drawer, farm)
+        await page.locator('.kl-layout-shell').getByRole('tab', { name: 'Borrower', exact: true }).click()
+        const chip = (key: string) => page.locator('[data-aikl="crit-' + key + '"] .Select__multi-value')
+        expect(await chip('sector').allTextContents()).toEqual(farm ? ['Agriculture'] : [])
+        expect(await chip('tags').allTextContents()).toEqual(farm ? [] : ['#Technology'])
+        expect(await stored()).toEqual(original)
+      }
+      expect(await stored()).toEqual(original)
+      await select('Farm loans')
+      await check('Farm loans')
+      await select('Tech loans')
+      await next.click()
+      await check('Tech loans')
+      await select('Farm loans')
+      await current.click()
+      await check('Farm loans')
+
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await drawer.locator('.kl-facts').waitFor()
+      await check('Farm loans')
+      await select('Tech loans')
+      await check('Tech loans')
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('search Reset clears filters without changing saved layouts', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
