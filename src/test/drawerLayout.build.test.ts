@@ -123,7 +123,8 @@ async function openCustomLoan(browser: Browser, legacy: boolean) {
     details: localStorage.getItem('kl_drawer_details_v1'),
     partner: localStorage.getItem('kl_drawer_partner_v1'),
   }))
-  return { page, saved, layouts, records, ...await openLoan(page) }
+  const stored = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved))
+  return { page, saved, layouts, stored, records, ...await openLoan(page) }
 }
 
 async function checkCustomCards(page: Page) {
@@ -150,6 +151,68 @@ async function checkCustomDrawer(drawer: Locator) {
   expect(await drawer.locator('.PartnerDetail dt').allTextContents()).toEqual(['Currency exchange loss rate', 'Start Date'])
   await drawer.locator('.kl-loan-tabs button').nth(1).click()
 }
+
+async function checkCustomViews(page: Page, drawer: Locator) {
+  expect(await page.locator('.kl-layout-options input:checked').inputValue()).toBe('custom')
+  for (const [tab, first, hidden] of [
+    ['Borrower', ['tags', 'country_code'], ['region', 'sector']],
+    ['Partner', ['partners', 'direct'], ['partner_risk_rating']],
+    ['Your Portfolio', ['pb_partner', 'pb_country'], ['pb_region']],
+  ] as const) {
+    await page.locator('.kl-layout-shell').getByRole('tab', { name: tab, exact: true }).click()
+    const fields = await page.locator('.kl-criterion-rows [data-aikl^="crit-"]:visible')
+      .evaluateAll(rows => rows.map(row => row.getAttribute('data-aikl')?.slice(5)))
+    expect(fields.slice(0, 2), tab).toEqual(first)
+    for (const key of hidden) expect(fields, tab).not.toContain(key)
+  }
+  await checkCustomCards(page)
+  await checkCustomDrawer(drawer)
+}
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('search Reset clears filters without changing saved layouts', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const legacy of [true, false]) {
+      const { page, drawer, current, layouts, stored } = await openCustomLoan(browser, legacy)
+      const loans = page.locator('.results-col .loan_list_item')
+      const initialCount = await loans.count()
+      expect(initialCount).toBeGreaterThan(1)
+      const select = async (key: string, value: string) => {
+        const field = page.locator('[data-aikl="crit-' + key + '"]')
+        await field.getByRole('combobox').fill(value)
+        await page.locator('.Select__option').filter({ hasText: value }).first().click()
+        await field.locator('.Select__multi-value').waitFor()
+      }
+      await select('country_code', 'Philippines')
+      // A hidden field stays visible while it has an active filter.
+      await page.locator('.kl-layout-more').click()
+      await select('sector', 'Agriculture')
+      await page.locator('.kl-layout-more').click()
+      expect(await page.locator('[data-aikl="crit-sector"]').isVisible()).toBe(true)
+      await expect.poll(() => loans.count()).toBe(1)
+      expect(await current.isVisible()).toBe(true)
+      const original = layouts.map(layout => layout.value)
+      expect(await stored()).toEqual(original)
+
+      await page.getByRole('button', { name: 'Reset', exact: true }).click()
+      const check = async () => {
+        await expect.poll(() => loans.count()).toBe(initialCount)
+        expect(await page.locator('[data-aikl="crit-country_code"] .Select__multi-value').count()).toBe(0)
+        expect(await stored()).toEqual(original)
+        await checkCustomViews(page, drawer)
+      }
+      await check()
+      await page.route('http://localhost/loans/**', route => route.fulfill({ path: 'dist/index.html' }))
+      await startNewVisitsOnNavigation(page)
+      await page.reload()
+      await drawer.locator('.kl-facts').waitFor()
+      await check()
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('restores only criteria and preserves Custom cards, Details and Partner', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -311,25 +374,9 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('keeps saved Custom layouts, order a
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     for (const legacy of [true, false]) {
-      const { page, drawer, current, saved, layouts } = await openCustomLoan(browser, legacy)
+      const { page, drawer, current, saved, layouts, stored } = await openCustomLoan(browser, legacy)
       const tabMode = () => drawer.locator('.kl-drawer-modes [aria-pressed="true"]').getAttribute('aria-label')
-      const check = async () => {
-        expect(await page.locator('.kl-layout-options input:checked').inputValue()).toBe('custom')
-        for (const [tab, first, hidden] of [
-          ['Borrower', ['tags', 'country_code'], ['region', 'sector']],
-          ['Partner', ['partners', 'direct'], ['partner_risk_rating']],
-          ['Your Portfolio', ['pb_partner', 'pb_country'], ['pb_region']],
-        ] as const) {
-          await page.locator('.kl-layout-shell').getByRole('tab', { name: tab, exact: true }).click()
-          const fields = await page.locator('.kl-criterion-rows [data-aikl^="crit-"]:visible')
-            .evaluateAll(rows => rows.map(row => row.getAttribute('data-aikl')?.slice(5)))
-          expect(fields.slice(0, 2), tab).toEqual(first)
-          for (const key of hidden) expect(fields, tab).not.toContain(key)
-        }
-        await checkCustomCards(page)
-        await checkCustomDrawer(drawer)
-      }
-      const stored = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)), Object.keys(saved))
+      const check = () => checkCustomViews(page, drawer)
       const reload = async () => {
         await page.reload()
         await drawer.locator('.kl-facts').waitFor()
