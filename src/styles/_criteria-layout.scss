@@ -435,13 +435,13 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
   align-content: center;
   gap: 8px;
   > p { grid-column: 1 / -1; margin: 0; color: var(--kl-danger-text); }
-  > button {
+  > button, > .kl-active-only > button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     min-width: 0;
-    min-height: 38px;
+    min-height: 44px;
     padding: 7px 11px;
     white-space: normal;
     hyphens: auto;
@@ -450,6 +450,73 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     svg { flex: none; }
     &[aria-current="true"] { opacity: 1; background: var(--kl-green-light); color: var(--kl-green-text); }
   }
+}
+
+.kl-active-only {
+  display: grid;
+  position: relative;
+  min-width: 0;
+  &:focus-visible { outline: 2px solid var(--kl-focus-ring); outline-offset: 2px; }
+  > button { transition: none; }
+  > button:disabled { pointer-events: auto; }
+}
+
+// The padded edge lets the pointer enter the tip without crossing a gap.
+.kl-active-tip {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding-top: 6px;
+  width: min(28em, 46vw);
+  // Two rows at the top. Keep Cancel and Save layout accessible below the trigger.
+  @media (min-width: 800px) and (max-width: 1250px) and (min-height: 481px) {
+    top: 0;
+    left: 0;
+    transform: translateX(-100%);
+    padding: 0 6px 0 0;
+  }
+  @media (max-width: 799px), (max-height: 480px) {
+    top: auto;
+    bottom: 100%;
+    padding: 0 0 6px;
+  }
+  @media (max-width: 799px) {
+    left: 0;
+    transform: none;
+    width: min(26em, 100vw - 2 * var(--layout-gap));
+  }
+}
+
+.popover.kl-active-preview {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  max-height: 65dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: inherit;
+  line-height: 1.45;
+  color: var(--kl-text);
+  strong {
+    display: block;
+    padding: 10px 14px;
+    background: var(--kl-green-light);
+    color: var(--kl-green-text);
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 5px 12px;
+    margin: 0 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--kl-line);
+  }
+  dt { font-weight: 400; }
+  dd { margin: 0; text-align: end; font-weight: 650; font-variant-numeric: tabular-nums; }
+  dt:last-of-type { font-weight: 650; }
+  p { margin: 0; padding: 10px 14px; }
 }
 
 @container (max-width: 34.5em) {
@@ -503,6 +570,15 @@ body:has(.kl-layout-dialog[open]) { overflow: hidden; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     &:has([role="alert"]) { grid-template-rows: auto; }
+    &:has(.kl-active-only) {
+      grid-auto-rows: auto;
+      button {
+        padding: 4px 6px;
+        line-height: 1.2;
+        hyphens: none;
+        overflow-wrap: normal;
+      }
+    }
   }
 }
 

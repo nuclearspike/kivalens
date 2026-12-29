@@ -6,7 +6,7 @@ import {
   type CriteriaGroup, type Layout, type LayoutChoice, type LayoutController, type LayoutPreference, type LayoutSettings,
 } from '../lib/criteriaLayout'
 import { useUtilsStore } from '../stores'
-import { Button, Fields, Form } from '../ui'
+import { Button, Fields, Form, Popover } from '../ui'
 import LayoutEditor, { type LayoutField } from './LayoutEditor'
 
 const Editor = createContext<{
@@ -149,12 +149,41 @@ function LayoutTopics({ columns, onSelect }: {
   </div>
 }
 
+// Keep the tooltip in the native dialog's top layer, beside its trigger.
+function ActivePreview({ columns, matched, id }: { columns: DraftColumn[]; matched: boolean; id: string }) {
+  const { t, number } = useI18n()
+  let check = 0, uncheck = 0, total = 0
+  for (const { fields, layout } of columns) {
+    for (const field of fields) {
+      const hidden = layout.hidden.includes(field.key)
+      if (field.active) {
+        total++
+        if (hidden) check++
+      } else if (!hidden) uncheck++
+    }
+  }
+  const message = matched
+    ? (total ? t('layout_active_matched') : t('layout_active_cleared'))
+    : (total ? t('layout_active_preview') : t('layout_active_empty'))
+  return <Popover className="kl-active-preview" role="tooltip" id={id}>
+    <strong>{message}</strong>
+    {!matched && <dl>
+      <dt>{t('layout_active_check')}</dt><dd>{number(check)}</dd>
+      <dt>{t('layout_active_uncheck')}</dt><dd>{number(uncheck)}</dd>
+      <dt>{t('layout_active_total')}</dt><dd>{number(total)}</dd>
+    </dl>}
+    <p>{t('layout_active_save', { save: t('layout_save') })}</p>
+  </Popover>
+}
+
 // The native dialog puts the whole search behind the editor and confines focus.
 // Keep the original tab mounted, including its text drafts and portfolio reads.
 function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutController }) {
   const { saved, settings, apply, close: onClose } = layout
   const { t } = useI18n()
   const [draft, setDraft] = useState(saved)
+  const [preview, setPreview] = useState(false)
+  const previewId = useId()
   // Sections report which rows exist. The draft is the only source of check states.
   const [sections, register] = useReducer(
     (prev: Partial<Record<CriteriaGroup, Column>>, column: Column) => ({ ...prev, [column.group]: column }), {},
@@ -182,7 +211,10 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
     <dialog className="kl-layout-dialog" ref={dialog} aria-labelledby={titleId} aria-describedby={hint}
       aria-modal="true" onCancel={e => { e.preventDefault(); onClose() }}
       onKeyDown={e => {
-        if (e.key === 'Escape') { e.preventDefault(); onClose() }
+        if (e.key !== 'Escape') return
+        e.preventDefault()
+        if (preview) setPreview(false)
+        else onClose()
       }}>
       <div className="kl-layout-workspace">
         <header className="kl-layout-intro">
@@ -201,13 +233,21 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
       </div>
       <div className="kl-layout-actions">
         {failed && <p role="alert">{t('layout_save_failed')}</p>}
-        <Button variant="outline-success" disabled={matchesActive} aria-current={matchesActive}
-          onClick={() => setDraft(activeOnly)}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <path d={matchesActive ? 'M2 8l4 4 8-9' : 'M2 3h12L9 9v4l-2 1V9z'} />
-          </svg>
-          {t('layout_active_only')}
-        </Button>
+        <div className="kl-active-only" onMouseEnter={() => setPreview(true)} onMouseLeave={() => setPreview(false)}
+          onFocus={() => setPreview(true)} onBlur={() => setPreview(false)}
+          tabIndex={matchesActive ? 0 : undefined} role={matchesActive ? 'group' : undefined}
+          aria-label={matchesActive ? t('layout_active_only') : undefined} aria-describedby={matchesActive ? previewId : undefined}>
+          <Button variant="outline-success" disabled={matchesActive} aria-current={matchesActive} aria-describedby={previewId}
+            onClick={() => { setPreview(false); setDraft(activeOnly) }}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d={matchesActive ? 'M2 8l4 4 8-9' : 'M2 3h12L9 9v4l-2 1V9z'} />
+            </svg>
+            {t('layout_active_only')}
+          </Button>
+          <div className="kl-active-tip" hidden={!preview}>
+            <ActivePreview columns={columns} matched={matchesActive} id={previewId} />
+          </div>
+        </div>
         <button type="button" className="kl-link-button" onClick={() => setDraft(defaultLayoutChoice() === 'all' ? {} : { base: 'simple' })}>{t('layout_defaults')}</button>
         <Button variant="outline-secondary" onClick={() => onClose()}>{t('cancel')}</Button>
         <Button variant="primary" onClick={() => {
