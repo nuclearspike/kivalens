@@ -2080,13 +2080,14 @@ textarea {
   color-scheme: inherit;
 }
 
-// On narrow screens the floating chat would cover Copy URL, even after the
-// guide scrolls to it. Keep both scroll regions usable while both are open.
+// Keep the requested filter or Copy URL above the chat on narrow screens.
 @media (width < 820px) {
+  body:has(.ask-kl-panel) .kl-search-criteria-col[data-guide-field],
   body:has(.ask-kl-panel) .kl-search-criteria-col:has([data-aikl="rss-copy"]) {
     max-height: calc(50dvh - 72px);
   }
 
+  body:has([data-guide-field]) .ask-kl .ask-kl-panel,
   body:has([data-aikl="rss-copy"]) .ask-kl .ask-kl-panel {
     max-height: 48dvh;
   }

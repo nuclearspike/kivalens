@@ -12,7 +12,7 @@ const cases = JSON.parse(await readFile(new URL('../evals/ask-kivalens.json', im
 
 function validateCase(test) {
   if (!test?.id || !test?.input) throw new Error('Every eval needs id and input')
-  for (const field of ['expectedTools', 'forbiddenTools', 'argumentIncludes', 'forbiddenArguments', 'forbiddenText', 'requiredText', 'extraLoans']) {
+  for (const field of ['expectedTools', 'forbiddenTools', 'argumentIncludes', 'forbiddenArguments', 'forbiddenText', 'requiredText', 'extraLoans', 'extraPartners']) {
     if (test[field] != null && !Array.isArray(test[field])) throw new Error(`${test.id}: ${field} must be an array`)
   }
 }
@@ -58,8 +58,8 @@ const mkEvalLoan = (o) => ({
 // Built fresh per case: the harness executes real tools, so a shared object
 // would let one case's mutations leak into the next.
 // A case may add loans of its own (`extraLoans`, each over mkEvalLoan's defaults; partner_id null
-// makes a Direct loan), for behaviour that needs loans the shared five do not have.
-const makeState = (extraLoans = []) => ({
+// makes a Direct loan) and processed field partners for cases that need a richer catalog.
+const makeState = ({ extraLoans = [], extraPartners = [] }) => ({
   batch: 1,
   ready: true,
   // Tools gate on this (not `ready`): without it every tool result is the
@@ -79,10 +79,11 @@ const makeState = (extraLoans = []) => ({
     ...extraLoans.map((o) => mkEvalLoan(o)),
   ],
   activePartners: [
+    ...extraPartners,
     { id: 10, status: 'active', kl_regions: ['me'], kl_sp: [], countries: [{ iso_code: 'JO' }, { iso_code: 'LB' }], rating: 5 },
   ],
-  partners: [],
-  atheistListProcessed: false,
+  partners: extraPartners,
+  atheistListProcessed: extraPartners.some((partner) => partner.normalizedReligions?.length),
   optionsGz: gzipSync(Buffer.from(JSON.stringify({ sectors, activities: [], themes: [], tags: [] }))),
 })
 // A case may seed its own `lenderId` / `criteria` (e.g. portfolio-exclusion
@@ -99,7 +100,7 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
 let passed = 0
 
 for (const test of cases) {
-  const state = makeState(test.extraLoans)
+  const state = makeState(test)
   const instructions = promptFor(test, state)
   const input = [{ role: 'user', content: test.input }]
   const response = await client.responses.create({

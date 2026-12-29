@@ -67,6 +67,127 @@
     ]
   },
   {
+    "id": "find-christian-loans-and-show-filter",
+    "input": "How do I find Christian loans?",
+    "extraPartners": [
+      {
+        "id": 20,
+        "normalizedReligions": [
+          "Christian"
+        ]
+      },
+      {
+        "id": 30,
+        "normalizedReligions": [
+          "Christian Influence"
+        ]
+      }
+    ],
+    "extraLoans": [
+      {
+        "id": 6,
+        "partner_id": 20
+      },
+      {
+        "id": 7,
+        "partner_id": 30
+      }
+    ],
+    "expectedTools": [
+      "set_criteria",
+      "switch_criteria_tab",
+      "point_at"
+    ],
+    "argumentIncludes": [
+      "\"Christian\"",
+      "\"mfi\"",
+      "crit-religion"
+    ],
+    "forbiddenArguments": [
+      "\"religion\"\\s*:\\s*\"[^\"]*Christian Influence"
+    ],
+    "requiredText": [
+      "\\b1\\b",
+      "\\bPartner\\b",
+      "\\bReligion\\b",
+      "MFI Only",
+      "Christian Influence",
+      "\\?"
+    ]
+  },
+  {
+    "id": "include-both-christian-categories",
+    "input": "Show me loans from both Christian and Christian Influence partners.",
+    "criteria": {
+      "loan": {},
+      "partner": {
+        "direct": "mfi",
+        "religion": "Christian",
+        "religion_all_any_none": "none"
+      },
+      "portfolio": {}
+    },
+    "extraPartners": [
+      {
+        "id": 20,
+        "normalizedReligions": [
+          "Christian"
+        ]
+      },
+      {
+        "id": 30,
+        "normalizedReligions": [
+          "Christian Influence"
+        ]
+      }
+    ],
+    "extraLoans": [
+      {
+        "id": 6,
+        "partner_id": 20
+      },
+      {
+        "id": 7,
+        "partner_id": 30
+      }
+    ],
+    "expectedTools": [
+      "set_criteria",
+      "switch_criteria_tab",
+      "point_at"
+    ],
+    "argumentIncludes": [
+      "crit-religion"
+    ],
+    "forbiddenArguments": [
+      "\"religion_all_any_none\"\\s*:\\s*\"(?:all|none)\""
+    ],
+    "requiredText": [
+      "\\b2\\b",
+      "Christian Influence",
+      "\\bReligion\\b"
+    ]
+  },
+  {
+    "id": "show-where-religion-filter-is",
+    "input": "Where is the Religion filter? Just show me where to set it.",
+    "expectedTools": [
+      "switch_criteria_tab",
+      "point_at"
+    ],
+    "argumentIncludes": [
+      "crit-religion"
+    ],
+    "forbiddenTools": [
+      "set_criteria",
+      "reset_criteria"
+    ],
+    "requiredText": [
+      "\\bPartner\\b",
+      "\\bReligion\\b"
+    ]
+  },
+  {
     "id": "files-a-bug-report",
     "input": "something is broken - my basket keeps losing the loans I add to it",
     "expectedTools": [

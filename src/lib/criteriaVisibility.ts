@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 // Whether the Search page shows its criteria column. Remembered per browser, so a
 // lender who works by flipping between saved searches with the facets out of the
@@ -21,13 +21,15 @@ export function useShowCriteria(reveal = false): [shown: boolean, toggle: () => 
     setWasRevealed(reveal)
     if (reveal) setShown(true)
   }
-  useEffect(() => {
+  // A guide can reveal the column for this visit. Only the lender's
+  // own toggle changes the preference for the next visit.
+  const toggle = useCallback(() => {
+    setShown(!shown)
     try {
-      localStorage.setItem(SHOW_CRITERIA_KEY, String(shown))
+      localStorage.setItem(SHOW_CRITERIA_KEY, String(!shown))
     } catch {
       // not remembered; nothing else depends on it
     }
   }, [shown])
-  const toggle = useCallback(() => setShown((v) => !v), [])
   return [shown, toggle]
 }

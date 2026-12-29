@@ -219,6 +219,75 @@ describe('Kiva policy questions in Ask KivaLens', () => {
   })
 })
 
+describe('Ask KivaLens search guidance for Christian loans', () => {
+  it.each([
+    { includeInfluence: false, religion: 'Christian', count: 1 },
+    { includeInfluence: true, religion: 'Christian,Christian Influence', count: 2 },
+  ])('applies the partner filter and shows its control (include influence: $includeInfluence)', async ({ includeInfluence, religion, count }) => {
+    const firstQuestion = { role: 'user', content: 'How do I find Christian loans?' }
+    const firstReply = 'Christian means a partner with a Christian affiliation. Christian Influence includes partners with Christian ties or roots. Would you like to include both?'
+    const messages = includeInfluence
+      ? [firstQuestion, { role: 'assistant', content: firstReply }, { role: 'user', content: 'Yes' }]
+      : [firstQuestion]
+    const partner = { direct: 'mfi', religion, religion_all_any_none: 'any' }
+    const initialReligion = includeInfluence ? 'Christian' : 'Christian Influence'
+    const criteria = { loan: {}, partner: { direct: 'mfi', religion: initialReligion, religion_all_any_none: 'none' }, portfolio: {} }
+    const loan = processLoan(recorded('kiva-loan-3283697.json').loans![0]).loan
+    const state = {
+      ...createState(),
+      ready: true,
+      filterableLoans: true,
+      atheistListProcessed: true,
+      activePartners: [
+        { id: 10, normalizedReligions: ['Christian'] },
+        { id: 20, normalizedReligions: ['Christian Influence'] },
+      ],
+      allLoans: [
+        { ...loan, id: 1, partner_id: 10 },
+        { ...loan, id: 2, partner_id: 20 },
+        { ...loan, id: 3, partner_id: null },
+      ],
+    }
+    const call = (id: string, name: string, args: object) => ({
+      ...toolCall, id: 'fc_' + id, call_id: 'call_' + id, name, arguments: JSON.stringify(args),
+    })
+    const callout = 'Set the Religion filter here.'
+    script = [
+      { events: [created, completed([
+        call('1', 'navigate', { page: 'search' }),
+        call('2', 'set_criteria', { criteria: { partner } }),
+        call('3', 'switch_criteria_tab', { tab: 'partner' }),
+        call('4', 'point_at', { target: 'crit-religion', message: callout }),
+      ])] },
+      { events: [created, completed([message('Use Search → Partner → Religion.')])] },
+    ]
+    const { events } = await turn(undefined, undefined, JSON.stringify({
+      messages, criteria, page: 'the Partners page', locale: 'en',
+    }), state)
+
+    const request = JSON.parse(sent[0])
+    expect(request.input).toEqual(messages)
+    const target = request.tools.find((tool: { name: string }) => tool.name === 'point_at').parameters.properties.target
+    expect(target.enum).toEqual(expect.arrayContaining([
+      'crit-religion', 'crit-partners', 'crit-direct', 'crit-partner_default', 'crit-region',
+    ]))
+    expect(request.instructions).toMatch(/How do I find Christian loans\?.*set_criteria/i)
+    expect(request.instructions).toMatch(/Where is the Religion filter\?.*without changing/i)
+    expect(request.instructions).toMatch(/Christian Influence.*ties or roots/)
+    expect(request.instructions).toMatch(/Christian,Christian Influence.*religion_all_any_none:"any"/)
+    expect(events).toEqual(expect.arrayContaining([
+      { type: 'navigate', page: 'search' },
+      { type: 'apply_criteria', criteria: { loan: {}, partner, portfolio: {} } },
+      { type: 'switch_tab', tab: 'partner' },
+      { type: 'point_at', target: 'crit-religion', message: callout },
+    ]))
+    const round = JSON.parse(sent[1])
+    const result = round.input.find((item: { call_id?: string; type: string }) =>
+      item.type === 'function_call_output' && item.call_id === 'call_2')
+    expect(JSON.parse(result.output)).toMatchObject({ count })
+  })
+})
+
 describe('what an Ask KivaLens turn is charged', () => {
   it('charges a completed turn exactly what OpenAI reported', async () => {
     script = [{ events: [created, delta('KivaLens finds loans.'), completed([message('KivaLens finds loans.')])] }]

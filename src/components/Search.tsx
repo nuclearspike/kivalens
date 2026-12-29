@@ -185,7 +185,8 @@ export function Search() {
   }, [selectedId, setSelectedId])
 
   const guideRss = useUtilsStore(s => s.aiCriteriaTab?.guideRss)
-  const [showCriteria, toggleShowCriteria] = useShowCriteria(guideRss)
+  const guideField = useUtilsStore(s => s.aiCallout?.target.startsWith('crit-'))
+  const [showCriteria, toggleShowCriteria] = useShowCriteria(guideRss || guideField)
   const layout = useSearchLayout(showCriteria ? undefined : toggleShowCriteria)
   const [hasHadLoans, setHasHadLoans] = useState(false)
   const [showBulkAdd, setShowBulkAdd] = useState(false)
@@ -251,7 +252,8 @@ export function Search() {
         {/* The full-screen editor uses these field definitions even when the
             column is hidden. Only a confirmed layout change reveals it. */}
         {(showCriteria || layout.editing) && (
-          <Col md={4} hidden={!showCriteria} className="kl-search-criteria-col" inert={phoneLoan}>
+          <Col md={4} hidden={!showCriteria} className="kl-search-criteria-col" inert={phoneLoan}
+            data-guide-field={guideField || undefined}>
             <RequestedCriterion.Provider value={requestedField}><Criteria /></RequestedCriterion.Provider>
           </Col>
         )}

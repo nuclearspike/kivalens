@@ -13,19 +13,22 @@ async function localChat(page: Page) {
   })
   await loadApp(page)
   await page.route('**/api/ai-enabled', route => route.fulfill({ json: { enabled: true } }))
-  let next: { name: string; args: object }
+  type Call = { name: string; args: object }
+  let calls: Call[]
   await page.route('**/api/chat', async route => {
     const body = route.request().postDataJSON()
     const events: unknown[] = []
-    await execTool(next.name, next.args, { state: { ready: true }, options: body.options, criteria: body.criteria },
-      (event: unknown) => events.push(event))
-    events.push({ type: 'token', text: next.name === 'switch_criteria_tab'
+    const context = { state: { ready: true }, options: body.options, criteria: body.criteria }
+    for (const call of calls) {
+      await execTool(call.name, call.args, context, (event: unknown) => events.push(event))
+    }
+    events.push({ type: 'token', text: calls[0].name === 'switch_criteria_tab'
       ? 'An RSS reader shows new loans that match your search. Choose filters in Search. On the RSS tab, select Copy URL. Paste that address into your reader.'
-      : 'Options updated.' }, { type: 'done' })
+      : calls[0].name === 'navigate' ? 'Open the Partner tab and select MFI Only to use Religion.' : 'Options updated.' }, { type: 'done' })
     await route.fulfill({ contentType: 'text/event-stream', body: events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') })
   })
-  return async (question: string, name: string, args: object) => {
-    next = { name, args }
+  return async (question: string, name: string, args: object, more: Call[] = []) => {
+    calls = [{ name, args }, ...more]
     const input = page.locator('.ask-kl-foot input')
     const chip = page.locator('.ask-kl-chip')
     await input.or(chip).waitFor()
@@ -38,6 +41,56 @@ async function localChat(page: Page) {
     return body.options
   }
 }
+
+it.runIf(process.env.KL_TEST_BUILD === '1')('shows the Religion filter from Options without changing the search', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const width of [1440, 375]) {
+      const page = await browser.newPage({ locale: 'en-US', viewport: { width, height: 820 }, reducedMotion: 'reduce' })
+      const ask = await localChat(page)
+      await page.evaluate(() => {
+        localStorage.setItem('kl_show_criteria', 'false')
+        const prefs = JSON.parse(localStorage.getItem('kivalens-criteria')!)
+        prefs.state.lastKnown.loan.sector = 'Agriculture'
+        prefs.state.lastKnown.partner.direct = 'direct'
+        localStorage.setItem('kivalens-criteria', JSON.stringify(prefs))
+      })
+      await page.goto('http://localhost/options')
+      if (width === 375) await page.addStyleTag({ content: 'html {font-size: 125% !important;}' })
+      const criteria = () => page.evaluate(() => JSON.parse(localStorage.getItem('kivalens-criteria')!).state.lastKnown)
+      const before = await criteria()
+      const message = 'Select MFI Only to use the Religion filter.'
+      await ask('Where is the Religion filter?', 'navigate', { page: 'search' }, [
+        { name: 'switch_criteria_tab', args: { tab: 'partner' } },
+        { name: 'point_at', args: { target: 'crit-religion', message } },
+      ])
+      const hint = page.locator('.ai-callout[data-target="crit-religion"]')
+      await hint.waitFor()
+      expect(await hint.innerText()).toContain(message)
+      const field = page.locator('.tab-pane.active [data-aikl="crit-religion"]')
+      await field.waitFor()
+      await page.evaluate(() => document.fonts.ready)
+      await expect.poll(() => field.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const hint = document.querySelector('.ai-callout')!.getBoundingClientRect()
+        const chat = document.querySelector('.ask-kl-panel')!.getBoundingClientRect()
+        const column = el.closest('.kl-search-criteria-col')!.getBoundingClientRect()
+        const bubble = getComputedStyle(document.querySelector('.ai-callout-bubble')!)
+        return box.top >= Math.max(0, column.top) && box.bottom <= Math.min(innerHeight, column.bottom) &&
+          hint.left >= 0 && hint.right <= innerWidth && hint.top >= 0 && hint.bottom <= innerHeight &&
+          [box, hint].every(r => r.bottom <= chat.top || r.right <= chat.left) &&
+          parseFloat(bubble.paddingBlockStart) >= 8 && parseFloat(bubble.paddingInlineStart) >= 12 &&
+          Math.max(hint.top - box.bottom, box.top - hint.bottom) >= 6
+      })).toBe(true)
+      if (width === 375) await hint.click()
+      else await hint.press('Enter')
+      await hint.waitFor({ state: 'detached' })
+      expect(await criteria()).toEqual(before)
+      expect(await page.evaluate(() => localStorage.getItem('kl_show_criteria'))).toBe('false')
+      await page.close()
+    }
+  } finally { await browser.close() }
+}, 30_000)
 
 it.runIf(process.env.KL_TEST_BUILD === '1')('changes Options in place and reveals RSS from a different page with criteria hidden', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
