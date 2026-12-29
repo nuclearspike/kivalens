@@ -729,12 +729,11 @@ export default function Basket() {
     <div className="d-flex flex-column flex-md-row h-100 w-100 px-2 px-md-0">
       {/* Left column: basket list */}
       <div className="col-md-3 d-flex flex-column">
-        <ButtonGroup className="top-only d-flex" style={{ marginBottom: 0 }}>
-          <Button className="w-50" disabled={basketCount === 0} onClick={handleClear}>
+        <ButtonGroup className="top-only kl-basket-actions" style={{ marginBottom: 0 }}>
+          <Button disabled={basketCount === 0} onClick={handleClear}>
             {t('empty_basket')}
           </Button>
           <Button
-            className="w-50"
             disabled={selectedId == null}
             onClick={() => {
               if (selectedId != null) {

@@ -36,7 +36,7 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('aligns replacement links beside Dis
         locale: compact ? 'nl-NL' : 'en-US', viewport: { width, height: 900 },
       })
       await openBasket(page)
-      if (compact) await page.addStyleTag({ content: '.kl-replacements { font-size: 20px }' })
+      if (compact) await page.addStyleTag({ content: '.kl-replacements, .btn-group.top-only { font-size: 20px }' })
       const list = page.locator('.kl-replacements')
       const rows = list.locator(':scope > div')
       const links = list.getByRole('button', { name: compact ? 'Een vervanging zoeken' : 'Find a replacement' })
@@ -74,6 +74,13 @@ it.runIf(process.env.KL_TEST_BUILD === '1')('aligns replacement links beside Dis
       }
       expect(controlSpacingErrors([...actions, ...closes])).toEqual([])
       expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+      // The basket buttons in the adjacent column must not paint over the first offer.
+      const toolbar = page.locator('.btn-group.top-only button')
+      const buttons = await toolbar.evaluateAll(measureControlSpacing)
+      expect(buttons).toHaveLength(2)
+      expect(buttons[0].box.bottom - buttons[0].box.top).toBe(buttons[1].box.bottom - buttons[1].box.top)
+      expect(controlSpacingErrors(buttons, { stretch: true })).toEqual([])
 
       const dialog = page.getByRole('dialog')
       for (const [i, name] of names.entries()) {

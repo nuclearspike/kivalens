@@ -306,6 +306,16 @@
   > div:not(.KivaImage) { flex: 1; overflow-wrap: anywhere; }
 }
 
+.btn-group.kl-basket-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 6px;
+
+  > .btn { min-height: 44px; font-size: inherit; line-height: 1.2; white-space: normal; }
+  > .btn + .btn { margin-left: 0; }
+}
+
 .kl-replacements {
   padding: 8px;
   background: var(--kl-green-light);
