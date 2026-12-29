@@ -1,6 +1,6 @@
 import type { Criteria } from '../types'
 import { fieldListHasValues, listModeOf, listText, loanSearchTerms, partnerIdTexts, resolvePartnerMode } from '../../server/loanFilter.mjs'
-import { withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
+import { freshCriteria, withBorrowerRegion, FIELD_GROUP, LOAN_TEXT_FIELDS } from '../../server/criteriaFields.mjs'
 
 /**
  * The criteria history: every search the lender has had, newest first, each
@@ -100,7 +100,7 @@ function leaves(value: unknown): Leaves {
  * twice, one unset and one Both. A stored mode is read as it is, so this costs the
  * typing that records history nothing more.
  */
-export function criteriaKey(c: Criteria): string {
+function criteriaValues(c: Criteria) {
   const out = leaves(c)
   out.set('partner.direct', resolvePartnerMode(c))
   for (const key of LOAN_TEXT_FIELDS) {
@@ -113,7 +113,25 @@ export function criteriaKey(c: Criteria): string {
       out.delete(modePath)
     }
   }
-  return JSON.stringify([...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+  return out
+}
+
+export function criteriaKey(c: Criteria): string {
+  return JSON.stringify([...criteriaValues(c)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+}
+
+// History keeps distinct searches, not open counts. For choices with no
+// recorded opens, count prior searches that used the same filters, even
+// with extra criteria. Reset values and sort order alone convey no preference.
+export function pastFilterMatches(entries: HistoryEntry[]) {
+  const defaults = criteriaValues(freshCriteria() as Criteria)
+  const past = entries.map(entry => criteriaValues(entry.criteria))
+  return (criteria: Criteria) => {
+    const filters = [...criteriaValues(criteria)].filter(([path, value]) =>
+      path !== 'loan.sort' && value !== defaults.get(path))
+    if (!filters.length) return 0
+    return past.filter(values => filters.every(([path, value]) => values.get(path) === value)).length
+  }
 }
 
 export function changedPaths(before: Criteria, after: Criteria): string[] {

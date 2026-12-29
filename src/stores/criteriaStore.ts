@@ -155,11 +155,23 @@ export interface AllOptions {
   regions: Array<{ value: string; label: string }>
 }
 
+// One local counter per named filter set. Keep it outside the criteria, so a
+// choice cannot change a shared search, its export or the match-count cache.
+interface SearchUse { name: string; count: number }
+
+function recordOpen(uses: SearchUse[], name: string) {
+  const count = uses.find(use => use.name === name)?.count ?? 0
+  // Stable sort gives the most recent choice precedence within a tie.
+  return [{ name, count: count + 1 }, ...uses.filter(use => use.name !== name)]
+    .sort((a, b) => b.count - a.count)
+}
+
 export interface CriteriaState {
   /** The most recently applied criteria */
   lastKnown: Criteria
   /** All saved searches keyed by name */
   savedSearches: Record<string, SavedSearch>
+  searchUses: SearchUse[]
   /** Name of the last saved-search that was loaded */
   lastSwitch: string | null
   /** Static option data for select dropdowns */
@@ -469,6 +481,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         // -- state --
         lastKnown: initialLastKnown,
         savedSearches: initialSavedSearches,
+        searchUses: [],
         lastSwitch: null,
         allOptions: {},
 
@@ -611,6 +624,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         deleteSearch: (name: string) => {
           set((state) => {
             delete state.savedSearches[name]
+            state.searchUses = state.searchUses.filter(use => use.name !== name)
             if (state.lastSwitch === name) state.lastSwitch = null
           })
         },
@@ -627,6 +641,9 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
             if (!crit) return
             state.savedSearches[trimmed] = crit
             delete state.savedSearches[oldName]
+            state.searchUses = state.searchUses.filter(use => use.name !== trimmed)
+            const usage = state.searchUses.find(use => use.name === oldName)
+            if (usage) usage.name = trimmed
             if (state.lastSwitch === oldName) state.lastSwitch = trimmed
           })
         },
@@ -635,6 +652,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           const crit = get().savedSearches[name]
           if (!crit && name === PAYS_BACK_FAST.name) {
             noteEvent(`preset:${name}`)
+            set(state => { state.searchUses = recordOpen(state.searchUses, name) })
             get().startFresh(PAYS_BACK_FAST.criteria)
             return
           }
@@ -644,6 +662,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
           const fixed = asLoaded(crit)
           set((state) => {
             state.lastSwitch = name
+            state.searchUses = recordOpen(state.searchUses, name)
             state.lastKnown = fixed as never
           })
           get().setCriteria(fixed)
@@ -808,6 +827,7 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
       partialize: (state) => ({
         lastKnown: state.lastKnown,
         savedSearches: state.savedSearches,
+        searchUses: state.searchUses,
         lastSwitch: state.lastSwitch,
       }),
       // Recover saved searches orphaned when an early rewrite build persisted an
@@ -889,6 +909,11 @@ export const useCriteriaStore = create<CriteriaState & CriteriaActions>()(
         ) {
           merged.savedSearches = cur.savedSearches
         }
+        // Older browsers have no counts. Ignore malformed or orphaned entries
+        // without disturbing the lender's saved criteria.
+        merged.searchUses = Array.isArray(stored.searchUses) ? stored.searchUses.filter(use =>
+          typeof use?.name === 'string' && Number.isSafeInteger(use.count) && use.count > 0 &&
+          (use.name === PAYS_BACK_FAST.name || Object.hasOwn(merged.savedSearches, use.name))) : []
         return merged
       },
     },

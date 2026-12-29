@@ -29,6 +29,27 @@ beforeEach(() => {
   void original
 })
 
+describe('personal search order', () => {
+  it('counts only opens, keeps ties in last-open order and follows renames and deletions', () => {
+    store().saveSearch('test-a', crit({ loan: { sector: 'Retail' } }))
+    store().saveSearch('test-b', crit({ loan: { sector: 'Food' } }))
+    const searches = store().savedSearches
+    store().loadSearch('test-a')
+    store().loadSearch('test-b')
+    store().loadSearch('test-missing')
+    store().setCriteria(crit({ loan: { sector: 'Retail' } }))
+    store().startFresh()
+    expect(store().savedSearches).toBe(searches)
+    expect(store().searchUses).toEqual([{ name: 'test-b', count: 1 }, { name: 'test-a', count: 1 }])
+    store().loadSearch('test-a')
+    store().renameSearch('test-a', 'test-b')
+    expect(store().searchUses).toEqual([{ name: 'test-b', count: 2 }])
+    store().deleteSearch('test-b')
+    store().saveSearch('test-b')
+    expect(store().searchUses).toEqual([])
+  })
+})
+
 describe('stripNullValues', () => {
   it('drops null, undefined and empty-string filters across all three groups', () => {
     const c = crit({

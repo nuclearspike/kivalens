@@ -2719,6 +2719,11 @@ button[data-aikl="rss-copy"] {
   p {
     margin: 0;
   }
+  &.kl-home-card-personal {
+    border-color: var(--kl-green);
+    box-shadow: inset 3px 0 0 var(--kl-green);
+    h3 { color: var(--kl-green-text); }
+  }
   &.kl-home-card-attention {
     border-color: var(--kl-warning);
     box-shadow: inset 3px 0 0 var(--kl-warning);
@@ -2767,7 +2772,7 @@ button[data-aikl="rss-copy"] {
 .kl-home-row-name {
   overflow-wrap: anywhere;
 }
-.kl-home-list[data-stage="first_visit"] .kl-home-row-name {
+.kl-home-list:is([data-stage="first_visit"], [data-stage="saved"]) .kl-home-row-name {
   font-size: 1.3em;
   font-weight: 600;
   line-height: 1.25;

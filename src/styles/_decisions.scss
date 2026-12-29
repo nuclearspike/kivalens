@@ -22,7 +22,11 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 
+  > .kl-home-card + .kl-home-card { margin-top: 12px; }
   > p { margin: 0; text-align: center; }
+}
+
+.kl-search-idle, .kl-home-card-personal {
   .kl-home-list { gap: 10px; }
   .kl-home-row-action .btn { min-width: 44px; min-height: 44px; padding: 6px 10px; }
 }

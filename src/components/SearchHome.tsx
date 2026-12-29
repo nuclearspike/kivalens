@@ -5,10 +5,12 @@ import { useI18n } from '../i18n'
 import { shouldRunSearch } from '../lib/freshCriteria'
 import { getKivaLoans } from '../api/kiva'
 import { useCriteriaStore, useLoanStore, useUtilsStore } from '../stores'
-import { DEFAULT_SAVED_SEARCH_NAMES, PAYS_BACK_FAST, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
+import { DEFAULT_SAVED_SEARCH_NAMES, PAYS_BACK_FAST, asLoaded, balancesWhenLoaded, inSavedSearchMode, isSearchInForce } from '../stores/criteriaStore'
 import { NeedsLenderIdTag } from './LenderIdNotice'
 import { SearchInForceTag } from './SearchInForce'
+import { useShallow } from 'zustand/react/shallow'
 import { useCriteriaHistory } from '../stores/criteriaHistoryStore'
+import { pastFilterMatches } from '../lib/criteriaHistory'
 import { kivaDescribeDeps } from '../lib/kivaDescribeDeps'
 import type { Criteria, KivaLoan } from '../types'
 import { clearLinkArrival, sameSearch, useLinkArrival } from '../lib/arrival'
@@ -72,7 +74,7 @@ function idle(fn: () => void): () => void {
   return () => clearTimeout(h)
 }
 
-function Card({ title, tone, children }: { title: ReactNode; tone?: 'attention'; children: ReactNode }) {
+function Card({ title, tone, children }: { title: ReactNode; tone?: 'attention' | 'personal'; children: ReactNode }) {
   const id = useId()
   return (
     <section className={`kl-home-card${tone ? ` kl-home-card-${tone}` : ''}`} aria-labelledby={id}>
@@ -111,7 +113,7 @@ function SearchRows({ names, matches, stage, extra, onOpen }: {
           <span style={inForce ? KEEP_ROOM : undefined}>
             <Button
               size="sm"
-              variant="outline-secondary"
+              variant={stage === 'saved' ? 'outline-success' : 'outline-secondary'}
               onClick={() => {
                 if (stage !== 'first_visit' || currentVisit().previousEnd === null) noteEvent(`home:${stage}`)
                 showMatches(name)
@@ -131,6 +133,68 @@ function SearchRows({ names, matches, stage, extra, onOpen }: {
   })}</ul>
 }
 
+// Rank each group separately. Deliberate opens come first. For searches
+// without counts, use earlier visits so edits do not reorder the list.
+function useSearchOrder(names: string[]) {
+  const uses = useCriteriaStore(s => s.searchUses)
+  const saved = useCriteriaStore(s => s.savedSearches)
+  const start = useMemo(() => currentVisit().start, [])
+  const prior = useCriteriaHistory(useShallow(s => s.history.entries.filter(entry => entry.at < start)))
+  return useMemo(() => {
+    const remaining = new Set(names)
+    const ranked = uses.map(use => use.name).filter(name => remaining.delete(name))
+    if (!prior.length) return [...ranked, ...remaining]
+    const score = pastFilterMatches(prior)
+    const rest = [...remaining].map(name => ({
+      name, count: saved[name] ? score(asLoaded(saved[name])) : 0,
+    }))
+    return [...ranked, ...rest.sort((a, b) => b.count - a.count).map(row => row.name)]
+  }, [names, uses, prior, saved])
+}
+
+function usePersonalNames() {
+  const saved = useCriteriaStore(s => s.savedSearches)
+  return useMemo(() => Object.keys(saved).filter(name => !DEFAULT_SAVED_SEARCH_NAMES.has(name)), [saved])
+}
+
+export function PersonalSearches({ matches, onOpen }: { matches: SavedSearchResults; onOpen?: () => void }) {
+  const { t, number, locale } = useI18n()
+  const lenderId = useUtilsStore(s => s.lenderId)
+  const savedSearches = useCriteriaStore(s => s.savedSearches)
+  const names = useSearchOrder(usePersonalNames())
+  const visible = names.filter(name => matches.totals.get(name) !== 0).slice(0, SAVED_SHOWN)
+  if (!visible.length) return null
+
+  const newTag = (name: string) => {
+    const groups = matches.counts?.get(name)
+    if (!groups?.new_posts) return null
+    const k = groups.new_posts.length
+    const qualified = groups.newly_qualified
+    return <>
+      {k > 0 && <button type="button" className="kl-link-button kl-home-new" title={t('new_posts_hint')}
+        aria-label={t('new_posts') + ' ' + number(k)} onClick={() => { showMatches(name, 'new_posts', groups.new_posts!); onOpen?.() }}>
+        {' '}{t(pluralCategory(locale, k) === 'one' ? 'home_new_in_search_one' : 'home_new_in_search', { count: number(k) })}
+      </button>}
+      {!!qualified?.length && <button type="button" className="kl-link-button" title={t('newly_qualified_hint')}
+        onClick={() => { showMatches(name, 'newly_qualified', qualified); onOpen?.() }}>
+        {t('newly_qualified')} <b>{number(qualified.length)}</b>
+      </button>}
+    </>
+  }
+
+  return (
+    <Card title={t('home_saved_title')} tone="personal">
+      <SearchRows names={visible} matches={matches} stage="saved" onOpen={onOpen} extra={name => <>
+        {newTag(name)}
+        {!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}
+      </>} />
+      <p className="kl-home-note">
+        <Link to="/saved" onClick={() => noteEvent('home:saved')}>{t('home_saved_all', { count: number(names.length) })}</Link>
+      </p>
+    </Card>
+  )
+}
+
 export function ReadyMadeSearches({ matches, onOpen, center = false }: {
   matches: SavedSearchResults
   onOpen?: () => void
@@ -138,7 +202,7 @@ export function ReadyMadeSearches({ matches, onOpen, center = false }: {
 }) {
   const { t } = useI18n()
   const saved = useCriteriaStore(s => s.savedSearches)
-  const points = STARTING_POINTS.filter(name =>
+  const points = useSearchOrder(STARTING_POINTS).filter(name =>
     (center && name === PAYS_BACK_FAST.name) || (saved[name] && matches.totals.get(name) !== 0))
   if (!points.length) return null
   const empty = points.every(name => matches.totals.get(name) === 0)
@@ -150,7 +214,11 @@ export function ReadyMadeSearches({ matches, onOpen, center = false }: {
   )
 }
 
-export default function SearchHome({ matches, onEdit }: { matches: SavedSearchResults; onEdit?: (id: string) => void }) {
+export default function SearchHome({ matches, onEdit, savedInCenter }: {
+  matches: SavedSearchResults
+  onEdit?: (id: string) => void
+  savedInCenter?: boolean
+}) {
   const i18n = useI18n()
   const { t, tx, number, currency, relativeTime, locale, data } = i18n
   const navigate = useNavigate()
@@ -178,7 +246,7 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
   const showAll = useUtilsStore(s => s.showAllLoans)
   const hasQuery = shouldRunSearch(lastKnown, showAll)
   const lines = describe(lastKnown)
-  const ownSaved = Object.keys(savedSearches ?? {}).filter((n) => !DEFAULT_SAVED_SEARCH_NAMES.has(n))
+  const ownSaved = usePersonalNames()
   const top = history.entries[0]
   const fromEarlierVisit = !!top && top.at < visit.start && sameSearch(top.criteria, lastKnown)
   const onLinkedSearch = !!link && sameSearch(lastKnown, link.arrived)
@@ -244,23 +312,6 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
   const loansText = (count: number) => t(one(count) ? 'home_loans_one' : 'home_loans', { count: number(count) })
   const act = (stage: StageId) => noteEvent(`home:${stage}`)
 
-  const newTag = (name: string) => {
-    const groups = matches.counts?.get(name)
-    if (!groups?.new_posts) return null
-    const k = groups.new_posts.length
-    const qualified = groups.newly_qualified
-    return <>
-      {k > 0 && <button type="button" className="kl-link-button kl-home-new" title={t('new_posts_hint')}
-        aria-label={t('new_posts') + ' ' + number(k)} onClick={() => showMatches(name, 'new_posts', groups.new_posts!)}>
-        {' '}{t(one(k) ? 'home_new_in_search_one' : 'home_new_in_search', { count: number(k) })}
-      </button>}
-      {!!qualified?.length && <button type="button" className="kl-link-button" title={t('newly_qualified_hint')}
-        onClick={() => showMatches(name, 'newly_qualified', qualified)}>
-        {t('newly_qualified')} <b>{number(qualified.length)}</b>
-      </button>}
-    </>
-  }
-
   // --- the basket, read without changing it (the basket page tidies it) ---
   const kl = getKivaLoans()
   const entries = useMemo(() => useLoanStore.getState().getBasket(), [basket, allLoans]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -315,6 +366,7 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
       ) : null}
       <SearchActions lines={lines} kept={notApplied} deps={deps} edit={onEdit} />
     </Card>,
+    !savedInCenter && has('saved') && <PersonalSearches key="saved" matches={matches} />,
     <Card key="layout" title={t('layout_panel_title')}>
       <FilterTextSize />
       <LayoutChoices />
@@ -474,19 +526,6 @@ export default function SearchHome({ matches, onEdit }: { matches: SavedSearchRe
               {t('home_start_fresh')}
             </Button>
           </div>
-        </Card>,
-      )
-    } else if (stage === 'saved') {
-      const visible = ownSaved.filter(name => matches.totals.get(name) !== 0).slice(0, SAVED_SHOWN)
-      if (visible.length) cards.push(
-        <Card key={stage} title={t('home_saved_title')}>
-          <SearchRows names={visible} matches={matches} stage={stage} extra={name => <>
-            {newTag(name)}
-            {!lenderId && balancesWhenLoaded(savedSearches[name]) ? <NeedsLenderIdTag /> : null}
-          </>} />
-          <p className="kl-home-note">
-            <Link to="/saved" onClick={() => act(stage)}>{t('home_saved_all', { count: number(ownSaved.length) })}</Link>
-          </p>
         </Card>,
       )
     } else if (stage === 'lender') {

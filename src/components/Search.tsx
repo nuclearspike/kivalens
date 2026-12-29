@@ -25,7 +25,7 @@ import { pluralCategory } from '../lib/pluralCategory'
 import { useShowCriteria } from '../lib/criteriaVisibility'
 import BalancingNote from './BalancingNote'
 import LenderIdNotice, { ExcludeNeedsLenderIdLine } from './LenderIdNotice'
-import SearchHome, { ReadyMadeSearches } from './SearchHome'
+import SearchHome, { PersonalSearches, ReadyMadeSearches } from './SearchHome'
 
 // The columns stack in portrait. A short landscape phone needs the full
 // width too, even though it crosses the three-column breakpoint.
@@ -266,6 +266,7 @@ export function Search() {
 
           {!hasQuery ? (
             <div className="kl-search-idle">
+              <PersonalSearches matches={matches} onOpen={focusResults} />
               <ReadyMadeSearches matches={matches} onOpen={focusResults} center />
               <div className="kl-search-start">
                 <Button variant="primary" className="btn-wrap" aria-describedby="kl-show-all-note"
@@ -318,7 +319,7 @@ export function Search() {
 
         <Col ref={detailRef} md={detailCol} className="kl-search-detail">
           <LoanDrawer loanId={selectedId} phone={phone}>
-            <SearchHome matches={matches} onEdit={editCriterion} />
+            <SearchHome matches={matches} onEdit={editCriterion} savedInCenter={!hasQuery} />
           </LoanDrawer>
         </Col>
       </Row>
