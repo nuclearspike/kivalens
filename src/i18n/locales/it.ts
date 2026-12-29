@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Seleziona i criteri di ricerca per tema o per colonna. Puoi combinare più temi.',
   'news_criteria_keys': 'Per spostare un criterio con i tasti freccia, fai prima clic sulla maniglia o premi Tab per raggiungerla.',
   'news_filter_count': 'Passa il puntatore sul pulsante per rimuovere un filtro e vedrai come cambierebbe il numero di risultati.',
+  'news_partner_filter_guide': 'Chiedi a KivaLens dove si trova un filtro per i partner locali. KivaLens ti mostra il filtro senza modificare la tua ricerca.',
+  'news_chat_libraries': 'Abbiamo aggiornato le librerie software per la chat e l’interfaccia di KivaLens.',
   'news_frequent_searches': 'Le ricerche salvate che usi più spesso ora appaiono sopra quelle già pronte.',
   'news_active_preview': 'Passa il puntatore su «Solo attivi» per vedere quali caselle verranno selezionate o deselezionate.',
   'news_replacement_links': 'Quando più prestiti nel carrello raggiungono il finanziamento completo, i link «Trova un’alternativa» ora si allineano a destra.',

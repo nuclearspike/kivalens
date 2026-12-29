@@ -6,6 +6,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',
+  'news_partner_filter_guide': '询问 KivaLens 在哪里可以找到现场合作伙伴的筛选条件。KivaLens 会指出其位置，并保留您当前的搜索条件。',
+  'news_chat_libraries': '我们更新了 KivaLens 聊天和界面所用的软件库。',
   'news_frequent_searches': '您最常用的已保存搜索现在会显示在现成的搜索上方。',
   'news_active_preview': '将鼠标指针悬停在“仅选已启用项”上，即可预览哪些复选框会被选中或取消选中。',
   'news_replacement_links': '当购物篮中的多笔贷款筹足资金时，“查找替代贷款”链接现在会靠右对齐。',

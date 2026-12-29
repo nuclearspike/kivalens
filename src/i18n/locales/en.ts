@@ -9,6 +9,8 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Select search criteria by topic or by column. You can combine several topics.',
   'news_criteria_keys': 'To move a criterion with the arrow keys, first click its handle or use Tab to reach it.',
   'news_filter_count': 'Hover over a filter’s remove button to see how the number of results would change.',
+  'news_partner_filter_guide': 'Ask KivaLens where to find a field partner filter. It shows you the filter and keeps your search intact.',
+  'news_chat_libraries': 'We updated the software libraries for chat and the KivaLens interface.',
   'news_frequent_searches': 'Your most-used saved searches now appear above the ready-made searches.',
   'news_active_preview': 'Hover over “Active only” to see which boxes it will check or clear.',
   'news_replacement_links': 'When several loans in your basket reach full funding, the “Find a replacement” links now align on the right.',
