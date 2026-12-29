@@ -105,8 +105,7 @@
 .kl-subset,
 .kl-summary-action,
 .kl-nearest > button,
-.kl-imported-cap,
-.kl-replacements > div {
+.kl-imported-cap {
   display: flex;
   align-items: stretch;
   justify-content: space-between;
@@ -313,8 +312,27 @@
   margin-bottom: 8px;
   max-height: 35vh;
   overflow: auto;
-  > div { align-items: center; flex-wrap: wrap; padding-block: 4px; }
-  strong { overflow-wrap: anywhere; }
+  container-type: inline-size;
+
+  > div {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas: "name find close";
+    gap: 6px;
+    padding-block: 3px;
+
+    @container (width < 20em) { grid-template-areas: "name name name" ". find close"; }
+    // Leave the full width for the link when even its longest word needs it.
+    @container (width < 10em) {
+      grid-template-areas: "name name close" "find find find";
+      .btn-close { align-self: center; }
+    }
+  }
+
+  strong { grid-area: name; align-self: center; overflow-wrap: anywhere; }
+  button { min-height: 44px; }
+  .kl-link-button { grid-area: find; justify-self: end; text-align: end; padding-inline: 4px; }
+  .btn-close { grid-area: close; box-sizing: border-box; width: 44px; height: auto; }
 }
 
 @media (max-width: 575px) {
