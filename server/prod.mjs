@@ -170,6 +170,17 @@ function safeDecode(pathname) {
   }
 }
 
+// A tab opened before a release still imports the previous catalog filenames.
+// Only these data-only modules share a stable interface (a default export keyed
+// by translation ID). Never substitute a new application chunk for an old one.
+const CATALOG_PATH = /^\/assets\/(es|fr|de|it|nl|pt-BR|ja|zh-Hans)-[\w-]{8}\.js$/
+const catalogs = new Map()
+for (const file of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true })) {
+  const url = '/assets/' + file.name
+  const match = CATALOG_PATH.exec(url)
+  if (match && file.isFile()) catalogs.set(match[1], url)
+}
+
 function serveStatic(state, req, res) {
   const [rawPath, rawQuery] = (req.url || '/').split('?')
   const search = rawQuery ? `?${rawQuery}` : ''
@@ -188,6 +199,16 @@ function serveStatic(state, req, res) {
 
   fs.stat(resolved, (err, stat) => {
     if (!err && stat.isFile()) return sendFile(req, res, resolved)
+    if (err?.code === 'ENOENT' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const match = CATALOG_PATH.exec(pathname)
+      const current = match && catalogs.get(match[1])
+      if (current && current !== pathname) {
+        // Cache the real file under its own hash, never the redirect across releases.
+        res.writeHead(302, { Location: current, 'Cache-Control': 'no-store' })
+        res.end()
+        return
+      }
+    }
     // No file. A request a browser makes for a page is a client route and gets
     // the app shell; anything else is a genuine 404. Asking whether the request
     // accepts HTML rather than whether the path has a file extension keeps a
