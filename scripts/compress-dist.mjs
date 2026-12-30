@@ -1,4 +1,5 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { searchModules } from '../server/releaseShell.mjs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { brotliCompress, constants, gzip } from 'node:zlib'
@@ -17,6 +18,12 @@ async function filesUnder(dir) {
   }))
   return nested.flat()
 }
+
+// Publish only the hashed URLs, never Vite's source graph.
+const manifestPath = path.join(DIST, '.vite/manifest.json')
+const modules = searchModules(JSON.parse(await readFile(manifestPath, 'utf8')))
+await writeFile(path.join(DIST, 'search-modules.json'), JSON.stringify(modules))
+await unlink(manifestPath)
 
 const files = (await filesUnder(DIST)).filter((file) =>
   COMPRESSIBLE.has(path.extname(file).toLowerCase()) && !file.endsWith('.br') && !file.endsWith('.gz'),

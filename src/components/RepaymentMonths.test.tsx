@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cloneElement, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { I18nProvider } from '../i18n'
 import { drawerKey } from '../lib/drawerLayout'
@@ -140,12 +140,12 @@ afterEach(() => {
 })
 
 describe("a loan's repayment months, for a lender in the Americas", () => {
-  it('the chart and the lines above it name the months Kiva schedules, when the server runs in UTC (as on Heroku)', () => {
+  it('the chart and the lines above it name the months Kiva schedules, when the server runs in UTC (as on Heroku)', async () => {
     const loan = servedByKivaLens('UTC')
     process.env.TZ = 'America/Denver'
     showLoan(loan)
 
-    expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027'])
+    await waitFor(() => expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027']), { timeout: 4000 })
     expect(lineAfter('55% back:')).toBe('Feb 2027')
     expect(lineAfter('81% back:')).toBe('Mar 2027')
     expect(lineAfter('Final:')).toBe('Apr 2027')
@@ -153,12 +153,12 @@ describe("a loan's repayment months, for a lender in the Americas", () => {
     expect(lineAfter('Final Repayment In')).toBe('4 months')
   })
 
-  it('a loan the browser read from Kiva itself shows the same months west of Pacific (Hawaii)', () => {
+  it('a loan the browser read from Kiva itself shows the same months west of Pacific (Hawaii)', async () => {
     const loan = inZone('Pacific/Honolulu', () => ResultProcessors.processLoan(kivaLoan())) as KivaLoan
     process.env.TZ = 'Pacific/Honolulu'
     showLoan(loan)
 
-    expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027'])
+    await waitFor(() => expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027']), { timeout: 4000 })
     expect(lineAfter('55% back:')).toBe('Feb 2027')
     expect(lineAfter('81% back:')).toBe('Mar 2027')
     expect(lineAfter('Final:')).toBe('Apr 2027')
@@ -187,12 +187,12 @@ describe("a loan's repayment months, for a lender in the Americas", () => {
     expect(screen.getByRole('heading', { name: /^Repayments:/ })).toHaveTextContent('Repayments: 1 month')
   })
 
-  it('the basket’s repayment forecast names the same months', () => {
+  it('the basket’s repayment forecast names the same months', async () => {
     const loan = servedByKivaLens('UTC')
     process.env.TZ = 'America/Denver'
     showBasket(loan)
 
-    expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027'])
+    await waitFor(() => expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027']), { timeout: 4000 })
   })
 })
 
@@ -291,7 +291,7 @@ describe('a loan whose details the loan page refreshes', () => {
     expect(loan.kl_repayments!.map((m) => m.display)).toEqual(['Feb-2027', 'Mar-2027', 'Apr-2027'])
 
     showLoan(loan)
-    expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027'])
+    await waitFor(() => expect(chartMonths()).toEqual(['Feb 2027', 'Mar 2027', 'Apr 2027']), { timeout: 4000 })
     expect(lineAfter('55% back:')).toBe('Feb 2027')
     expect(lineAfter('Final:')).toBe('Apr 2027')
     expect(lineAfter('Final Repayment In')).toBe('4 months') // not the catalog's 3

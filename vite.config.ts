@@ -37,6 +37,7 @@ const viaProxy = process.env.DIRECTORY_PROXY === '1'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), klDevServer()],
+  build: { manifest: true },
   define: {
     __KL_VERSION__: JSON.stringify(KL_VERSION),
     __KL_BUILD__: JSON.stringify(commit()),

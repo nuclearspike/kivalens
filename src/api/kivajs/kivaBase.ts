@@ -19,12 +19,14 @@ export function setAPIOptions(options: Partial<typeof apiOptions>): void {
 
 export async function getUrl(
   url: string,
-  options?: { parseJSON?: boolean; includeRequestedWith?: boolean; timeoutMs?: number }
+  options?: { parseJSON?: boolean; includeRequestedWith?: boolean; timeoutMs?: number; signal?: AbortSignal }
 ): Promise<any> {
   const opts = { parseJSON: true, ...options }
   const headers: Record<string, string> = { Accept: 'application/json,*/*' }
   if (opts.includeRequestedWith) headers['X-Requested-With'] = 'XMLHttpRequest'
-  const response = await fetch(url, { headers, ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}) })
+  const timeout = opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined
+  const signal = timeout && opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout ?? opts.signal
+  const response = await fetch(url, { headers, ...(signal ? { signal } : {}) })
   if (!response.ok) throw new HttpStatusError(response.status)
   return opts.parseJSON ? response.json() : response.text()
 }

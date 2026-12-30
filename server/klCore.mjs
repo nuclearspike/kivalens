@@ -1514,7 +1514,7 @@ async function serveRssFeed(state, request, url) {
   })
 }
 
-export async function handleApi(state, request) {
+export async function handleApi(state, request, sendGzip = gzipped) {
   const url = pathOf(request)
   const method = request.method
 
@@ -1527,11 +1527,11 @@ export async function handleApi(state, request) {
   }
 
   if (url === '/api/partners') {
-    return state.partnersGz ? gzipped(state.partnersGz) : notReady()
+    return state.partnersGz ? sendGzip(state.partnersGz) : notReady()
   }
 
   if (url === '/api/options') {
-    return state.optionsGz ? gzipped(state.optionsGz) : notReady()
+    return state.optionsGz ? sendGzip(state.optionsGz) : notReady()
   }
 
   const loanMatch = url.match(/^\/api\/loans\/(\d+)\/(\d+)$/)
@@ -1539,7 +1539,7 @@ export async function handleApi(state, request) {
     const served = state.batches.get(parseInt(loanMatch[1], 10))
     const idx = parseInt(loanMatch[2], 10) - 1
     if (!state.ready || !served || idx < 0 || idx >= served.loanPages.length) return notReady()
-    return gzipped(served.loanPages[idx])
+    return sendGzip(served.loanPages[idx])
   }
 
   const kwMatch = url.match(/^\/api\/loans\/(\d+)\/keywords\/(\d+)$/)
@@ -1547,7 +1547,7 @@ export async function handleApi(state, request) {
     const served = state.batches.get(parseInt(kwMatch[1], 10))
     const idx = parseInt(kwMatch[2], 10) - 1
     if (!state.ready || !served || idx < 0 || idx >= served.keywordPages.length) return notReady()
-    return gzipped(served.keywordPages[idx])
+    return sendGzip(served.keywordPages[idx])
   }
 
   // Loans (re)processed after the requested batch was built, in the same KLS

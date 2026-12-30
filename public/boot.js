@@ -118,7 +118,25 @@
 
   var loc = window.location
   var raw = String(loc.hash || '').replace(/^#/, '')
-  if (raw.charAt(0) !== '/') return
+  if (raw.charAt(0) !== '/') {
+    // Match fetch('/api/start') credentials. The catalog still handles a missing batch.
+    if (/^\/(search|loans\/[^/]+)\/?$/.test(loc.pathname)) {
+      try {
+        var options = JSON.parse(window.localStorage.getItem('Options') || '{}')
+        if (!options.loansFromKiva && !window.kl_api_start) {
+          var link = document.createElement('link')
+          link.rel = 'preload'
+          link.as = 'fetch'
+          link.crossOrigin = 'anonymous'
+          link.href = '/api/start'
+          document.head.appendChild(link)
+        }
+      } catch {
+        // Storage may be disabled. Let the regular catalog request decide.
+      }
+    }
+    return
+  }
 
   var hashIndex = raw.indexOf('#')
   var anchor = hashIndex === -1 ? '' : raw.slice(hashIndex + 1)

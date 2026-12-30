@@ -17,7 +17,9 @@ import { createState, startRefresh, handleApi, handleProxy, handleRss } from './
 import { handleChat } from './aiChat.mjs'
 import { closeCache } from './klCache.mjs'
 import { configureNodeRuntime } from './nodeRuntime.mjs'
-import { sendResponse, toRequest } from './nodeAdapter.mjs'
+import { nodeGzip, sendResponse, toRequest } from './nodeAdapter.mjs'
+import { pageOf } from './routeMap.mjs'
+import { releaseShell } from './releaseShell.mjs'
 import { canonicalRedirect } from './canonicalUrl.mjs'
 import { legacyRedirect } from './legacyRedirect.mjs'
 import { shellLookup } from './pageMeta.mjs'
@@ -128,32 +130,33 @@ function sendFile(req, res, filePath, status = 200) {
  * The site is one page driven by the History API, so the shell is the only HTML
  * there is: a crawler or a link preview reads whatever this writes, and the app
  * writes the same fields again in the lender's language as they move around.
- * The file is read from disk each time (the OS caches it) and sent
- * uncompressed — it is a few kilobytes, already no-cache, and the precompressed
- * copies on disk are of the untouched file.
+ * Only the unmodified template and the Search variant live across requests.
  */
-function serveShell(state, req, res, pathname, search) {
-  fs.readFile(path.join(DIST, 'index.html'), 'utf8', (err, html) => {
-    if (err) {
-      res.statusCode = 500
-      res.end('Shell unavailable')
-      return
-    }
-    // The page's own head, and an ETag over the finished body (shell.mjs).
-    const { body, etag } = renderShell(html, { pathname, search, lookup: shellLookup(state, pathname) })
-    res.setHeader('Content-Type', MIME['.html'])
-    res.setHeader('Cache-Control', 'no-cache')
-    res.setHeader('ETag', etag)
-    if (req.headers['if-none-match'] === etag) {
-      res.statusCode = 304
-      res.end()
-      return
-    }
-    res.statusCode = 200
-    res.setHeader('Content-Length', Buffer.byteLength(body))
-    if (req.method === 'HEAD') res.end()
-    else res.end(body)
-  })
+const readShell = releaseShell(DIST)
+
+async function serveShell(state, req, res, pathname, search) {
+  let html
+  try {
+    html = await readShell(pageOf(pathname) === 'search')
+  } catch {
+    res.statusCode = 500
+    res.end('Shell unavailable')
+    return
+  }
+  // The page's own head, and an ETag over the finished body (shell.mjs).
+  const { body, etag } = renderShell(html, { pathname, search, lookup: shellLookup(state, pathname) })
+  res.setHeader('Content-Type', MIME['.html'])
+  res.setHeader('Cache-Control', 'no-cache')
+  res.setHeader('ETag', etag)
+  if (req.headers['if-none-match'] === etag) {
+    res.statusCode = 304
+    res.end()
+    return
+  }
+  res.statusCode = 200
+  res.setHeader('Content-Length', Buffer.byteLength(body))
+  if (req.method === 'HEAD') res.end()
+  else res.end(body)
 }
 
 /**
@@ -175,8 +178,10 @@ function safeDecode(pathname) {
 // by translation ID). Never substitute a new application chunk for an old one.
 const CATALOG_PATH = /^\/assets\/(es|fr|de|it|nl|pt-BR|ja|zh-Hans)-[\w-]{8}\.js$/
 const catalogs = new Map()
+const releaseAssets = new Set()
 for (const file of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true })) {
   const url = '/assets/' + file.name
+  if (file.isFile() && /-[\w-]{8}\.(?:js|css)$/.test(file.name)) releaseAssets.add(url)
   const match = CATALOG_PATH.exec(url)
   if (match && file.isFile()) catalogs.set(match[1], url)
 }
@@ -274,6 +279,11 @@ async function handleRequest(req, res) {
     return
   }
 
+  // Keep query strings, stale language catalogs and non-file paths on the normal path.
+  if ((req.method === 'GET' || req.method === 'HEAD') && releaseAssets.has(req.url)) {
+    return sendFile(req, res, path.join(DIST, req.url))
+  }
+
   // The shared handlers speak Fetch (http.mjs); each answers only its own paths.
   const request = toRequest(req, res)
   const response =
@@ -281,7 +291,7 @@ async function handleRequest(req, res) {
     (await handleProxy(request)) ??
     (await handleRss(state, request)) ??
     (await handleChat(state, request)) ??
-    (await handleApi(state, request))
+    (await handleApi(state, request, nodeGzip))
   if (response) return sendResponse(res, response)
 
   // A page that moved answers with one permanent redirect, after the data and

@@ -24,18 +24,19 @@ export function text(body, { status = 200, headers = {} } = {}) {
   return new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', ...headers } })
 }
 
-/**
- * Bytes that are already gzipped, sent as they are. `encodeBody: 'manual'` tells
- * Cloudflare the body is already encoded; Node's Response ignores the option.
- */
-export function gzipped(bytes, { cacheControl = 'public, max-age=600' } = {}) {
+export function gzipHeaders(bytes, { cacheControl = 'public, max-age=600' } = {}) {
+  return {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Encoding': 'gzip',
+    'Content-Length': String(bytes.length),
+    'Cache-Control': cacheControl,
+  }
+}
+
+// Cloudflare needs manual encoding for a body that already contains gzip bytes.
+export function gzipped(bytes, options) {
   return new Response(bytes, {
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Encoding': 'gzip',
-      'Content-Length': String(bytes.length),
-      'Cache-Control': cacheControl,
-    },
+    headers: gzipHeaders(bytes, options),
     encodeBody: 'manual',
   })
 }

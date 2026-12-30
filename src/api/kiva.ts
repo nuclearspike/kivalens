@@ -30,7 +30,7 @@ import { cl, wait } from '../lib/utils'
 import { LOAN_DESCRIPTIONS_FILTER_DEPENDENCY, balancerDependency } from '../lib/filterReadiness'
 import type { BalancerResult } from '../stores/criteriaStore'
 import type { BalancerSlice, FilterContext } from '../../server/loanFilter.mjs'
-import { setAPIOptions, getUrl, HttpStatusError } from './kivajs/kivaBase'
+import { setAPIOptions, getUrl, limiter, HttpStatusError } from './kivajs/kivaBase'
 import { ResultProcessors, reviveRepaymentFacts } from './kivajs/ResultProcessors'
 import { req } from './kivajs/req'
 import { LoansSearch } from './kivajs/LoansSearch'
@@ -254,6 +254,7 @@ export class Loans {
   private catchUpTimer = 0
   private lenderReadTimer = 0
   private descriptionsTimer = 0
+  private readonly descriptionsAbort = new AbortController()
   // Once killed, a catalog starts nothing more of its own and keeps no timer: no start-up,
   // resync, catch-up, lender read or partner refresh, and a load, resync or partner read under
   // way stops at its next step. Requests already asked for still finish into a catalog nobody
@@ -624,20 +625,27 @@ export class Loans {
         try {
           const descrPages = Array.from({ length: pages }, (_, i) => i + 1)
           const allDescr: Array<{ id: number; t: string[] }> = []
-          for (const page of descrPages) {
+          const { signal } = this.descriptionsAbort
+          // Keep at most four pages in flight and honor the global request limit.
+          // Promise.all returns page order even when the last request finishes first.
+          for (const group of chunk(descrPages, 4)) {
             if (this.killed) return
-            const descriptions: Array<{ id: number; t: string[] }> = await req.kl.get(
-              `loans/${batch}/keywords/${page}`,
-            )
-            allDescr.push(...descriptions)
+            const results = await Promise.all(group.map((page) => limiter(() => {
+              signal.throwIfAborted()
+              return getUrl(`/api/loans/${batch}/keywords/${page}`, { signal })
+            })))
+            if (this.killed) return
+            for (const descriptions of results) allDescr.push(...descriptions)
           }
           // Wait for loans to be processed, then merge descriptions. The pause is a timer kill()
           // clears, and none is set once killed, so a catalog killed at any point before the merge
           // merges nothing and announces nothing.
           await this._loansProcessedPromise
+          if (this.killed) return
           await new Promise<void>((resolve) => {
-            if (!this.killed) this.descriptionsTimer = window.setTimeout(resolve, 200)
+            this.descriptionsTimer = window.setTimeout(resolve, 200)
           })
+          if (this.killed) return
           for (const desc of allDescr) {
             const loan = this.getById(desc.id)
             if (loan) {
@@ -647,6 +655,8 @@ export class Loans {
           this.allDescriptionsLoaded = true
           this.notify({ all_descriptions_loaded: true })
         } catch (e) {
+          this.descriptionsAbort.abort()
+          if (this.killed) return
           cl('KL description download failed (non-fatal)', e)
           reportProblem(`Loading loan descriptions from this site failed: ${reasonOf(e)}`)
         } finally {
@@ -1025,6 +1035,7 @@ export class Loans {
 
   kill(): void {
     this.killed = true
+    this.descriptionsAbort.abort()
     clearInterval(this.updateIntervalHandle)
     clearInterval(this.hotLoansIntervalHandle)
     clearInterval(this.startGettingLoansHandle)

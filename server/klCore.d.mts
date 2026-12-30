@@ -42,6 +42,7 @@ export function startRefresh(state: KLState, log?: (msg: string) => void): { sto
 
 /** /api/* and /graphql: a Response, or null when the request is not theirs. */
 export function handleApi(state: KLState, request: Request): Promise<Response | null>
+export function handleApi<T>(state: KLState, request: Request, sendGzip: (bytes: Uint8Array) => T): Promise<Response | T | null>
 
 /** /proxy/kiva and /proxy/gdocs: a Response, or null when the request is not theirs. */
 export function handleProxy(request: Request): Promise<Response | null>

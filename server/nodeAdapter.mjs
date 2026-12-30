@@ -5,6 +5,19 @@
  */
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { gzipHeaders } from './http.mjs'
+
+// Catalog pages are immutable for the life of their batch. Only the Node
+// adapter can send their existing bytes without a Fetch copy and a stream.
+class GzipPage {
+  constructor(bytes) {
+    this.bytes = bytes
+  }
+}
+
+export function nodeGzip(bytes) {
+  return new GzipPage(bytes)
+}
 
 /**
  * The request as a Fetch Request. Its signal aborts when the browser goes away
@@ -39,6 +52,12 @@ export function toRequest(req, res) {
  * drains, and the send would wait forever.
  */
 export async function sendResponse(res, response) {
+  if (response instanceof GzipPage) {
+    res.statusCode = 200
+    for (const [name, value] of Object.entries(gzipHeaders(response.bytes))) res.setHeader(name, value)
+    res.end(response.bytes)
+    return
+  }
   res.statusCode = response.status
   for (const [name, value] of response.headers) res.setHeader(name, value)
   if (!response.body) {

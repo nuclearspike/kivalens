@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ROUTES, matchRoute } from '../../../server/routeMap.mjs'
 import { describePage } from './describePage'
@@ -7,7 +7,6 @@ import { balancesWhenLoaded, useCriteriaStore } from '../../stores/criteriaStore
 import { useLoanStore } from '../../stores/loanStore'
 import type { Criteria } from '../../types'
 import ReactMarkdown from 'react-markdown'
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell } from 'recharts'
 import { sameSearch } from '../../lib/arrival'
 import { currentSubset, visibleLoans } from '../../lib/savedMatches'
 import { basketPlan, BASKET_MAX } from '../../lib/basketPlan'
@@ -21,7 +20,7 @@ import { useI18n } from '../../i18n'
 import { feedbackFromChatReport, openFeedbackWithChatReport } from '../../lib/chatReport'
 import './AskKivaLens.scss'
 
-const CHART_COLORS = ['#2C8C5E', '#5BA882', '#8AC4A6', '#1f6b46', '#3a9e6d', '#7bbf9b', '#b9dfca', '#155138']
+const Chart = lazy(() => import('./Chart'))
 
 // Per-browser id used to group a user's turns in the server digest.
 function newClientId(): string {
@@ -68,53 +67,14 @@ function Ellipses({ label }: { label: string }) {
   )
 }
 
-// Pie slice labels = the category NAME (recharts' default/string label shows the
-// value). Custom renderer reads name from props (payload fallback for v3).
-type PieLabelProps = { x?: number; y?: number; textAnchor?: string; name?: string; payload?: { name?: string } }
-function renderPieLabel(p: PieLabelProps) {
-  const name = p.name ?? p.payload?.name ?? ''
-  if (!name) return null
-  return (
-    <text
-      x={p.x}
-      y={p.y}
-      textAnchor={(p.textAnchor as 'start' | 'middle' | 'end') ?? 'middle'}
-      dominantBaseline="central"
-      fontSize={11}
-      fill="#15352b"
-    >
-      {name}
-    </text>
-  )
-}
-
-// An inline chart the AI chose to render.
 function ChartBubble({ spec }: { spec: ChartSpec }) {
-  const { sector } = useI18n()
-  const data = spec.data.slice(0, 12).map((item) => ({ ...item, name: sector(item.name) }))
-  const height = spec.type === 'pie' ? 200 : Math.max(150, data.length * 26)
+  const height = spec.type === 'pie' ? 200 : Math.max(150, Math.min(spec.data.length, 12) * 26)
   return (
     <div className="ask-kl-chart">
       {spec.title ? <div className="ask-kl-chart-title">{spec.title}</div> : null}
-      <ResponsiveContainer width="100%" height={height}>
-        {spec.type === 'pie' ? (
-          <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" outerRadius={70} label={renderPieLabel} labelLine>
-              {data.map((_, i) => (
-                <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-              ))}
-            </Pie>
-            <Tooltip />
-          </PieChart>
-        ) : (
-          <BarChart data={data} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-            <XAxis type="number" hide />
-            <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11 }} />
-            <Tooltip />
-            <Bar dataKey="value" fill="var(--kl-green)" radius={[0, 4, 4, 0]} />
-          </BarChart>
-        )}
-      </ResponsiveContainer>
+      <Suspense fallback={<div aria-busy="true" style={{ height }} />}>
+        <Chart spec={spec} height={height} />
+      </Suspense>
     </div>
   )
 }

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { sendResponse, toRequest } from '../../server/nodeAdapter.mjs'
+import { gzipSync } from 'node:zlib'
+import { nodeGzip, sendResponse, toRequest } from '../../server/nodeAdapter.mjs'
 
 /**
  * The Node server's edge (server/nodeAdapter.mjs), over real sockets: the
@@ -81,6 +82,27 @@ describe('toRequest', () => {
 })
 
 describe('sendResponse', () => {
+  it('sends the exact immutable gzip bytes with the same metadata for GET and HEAD', async () => {
+    const bytes = gzipSync('["旅"]')
+    const base = await serve((req, res) => { void sendResponse(res, nodeGzip(bytes)) })
+    for (const method of ['GET', 'HEAD']) {
+      const { headers, body } = await new Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+        http.get(base, { method }, (response) => {
+          const chunks: Buffer[] = []
+          response.on('data', (data) => chunks.push(data))
+          response.on('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
+        }).on('error', reject)
+      })
+      expect(headers).toMatchObject({
+        'content-length': String(bytes.length),
+        'content-encoding': 'gzip',
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'public, max-age=600',
+      })
+      expect(body).toEqual(method === 'GET' ? bytes : Buffer.alloc(0))
+    }
+  })
+
   it('writes the status, headers and body', async () => {
     const base = await serve((_req, res) => {
       void sendResponse(res, new Response('{"a":1}', { status: 201, headers: { 'Content-Type': 'application/json', 'X-Test': 'yes' } }))

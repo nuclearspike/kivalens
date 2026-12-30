@@ -427,6 +427,42 @@ describe('a catalog that has been killed', () => {
     expect(heardAfter.filter((m) => m.loans_loaded)).toEqual([])
   })
 
+  it('requests four keyword pages together and merges in page order', async () => {
+    const { fetchStub } = fakeNetwork(Array.from({ length: 5 }, (_, i) => [served(940 + i)]))
+    const first = held<void>()
+    const pages: number[] = []
+    const { until } = load(async (input) => {
+      const match = /\/keywords\/(\d+)/.exec(String(input))
+      if (!match) return fetchStub(input)
+      const page = Number(match[1])
+      pages.push(page)
+      if (page === 1) await first.promise
+      return ok([{ id: 940, t: [String(page)] }])
+    })
+    await vi.waitFor(() => expect(pages).toEqual([1, 2, 3, 4]))
+    first.resolve()
+    await until((message) => message.all_descriptions_loaded)
+    expect(pages).toEqual([1, 2, 3, 4, 5])
+    expect(kl.getById(940)?.kls_use_or_descr_arr).toEqual(['5'])
+  })
+
+  it('aborts all active keyword requests on exit and never starts the fifth', async () => {
+    const { fetchStub } = fakeNetwork(Array.from({ length: 5 }, (_, i) => [served(950 + i)]))
+    const active: AbortSignal[] = []
+    const { heard } = load(async (input, init) => {
+      if (!String(input).includes('/keywords/')) return fetchStub(input)
+      const signal = init!.signal!
+      active.push(signal)
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    })
+    await vi.waitFor(() => expect(active).toHaveLength(4))
+    kl.kill()
+    expect(active.every((signal) => signal.aborted)).toBe(true)
+    expect(heard.some((message) => message.all_descriptions_loaded)).toBe(false)
+  })
+
   it('killed while it downloads the descriptions, asks for no further page of them', async () => {
     const network = holding([[served(910)], [served(911)]], (url) => url.includes('/keywords/1'))
     const { askedAfter } = await killedWhile(network, () => network.asked.some((u) => u.includes('/keywords/1')))
