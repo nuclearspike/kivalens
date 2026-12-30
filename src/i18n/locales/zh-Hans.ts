@@ -136,6 +136,7 @@ const catalog: Record<string, string> = {
   'layout_topics': '按主题选择',
   'layout_select_topic': '选择此组中的全部条件',
   'layout_clear_topic': '取消勾选此组中的全部条件',
+  'layout_topic_checked': '已勾选',
   'layout_social': '社会影响',
   'layout_funding': '筹款情况',
   'layout_partner_profile': '合作伙伴概况',

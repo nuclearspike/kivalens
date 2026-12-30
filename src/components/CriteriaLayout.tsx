@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import {
@@ -99,13 +99,63 @@ function selectFields(draft: Layout, columns: DraftColumn[], checked: (field: La
   return next
 }
 
+// Both previews stay inside the native dialog's top layer.
+function LayoutPreview({ id, message, children }: { id: string; message: string; children: ReactNode }) {
+  const { t } = useI18n()
+  return <Popover className="kl-layout-preview" role="tooltip" id={id}>
+    <strong>{message}</strong>
+    {children}
+    <p>{t('layout_active_save', { save: t('layout_save') })}</p>
+  </Popover>
+}
+
+// Prefer the space below all the topics so moving to the next row still works.
+// In a tall, scrolling grid, use the roomier side of the individual button.
+function positionTopicTip(tip: HTMLElement) {
+  const button = tip.previousElementSibling!.getBoundingClientRect()
+  const grid = tip.parentElement!.getBoundingClientRect()
+  const edge = 8
+  const center = button.left + button.width / 2
+  // On phones the workspace ends above the fixed action buttons.
+  const bottom = tip.closest('.kl-layout-workspace')!.getBoundingClientRect().bottom || window.innerHeight
+  const fitsBelow = grid.bottom + tip.offsetHeight + edge <= bottom
+  const above = !fitsBelow && button.top > bottom - button.bottom
+  const anchor = above ? button.top : fitsBelow ? grid.bottom : button.bottom
+  const space = above ? anchor : bottom - anchor
+  tip.style.left = Math.max(edge, Math.min(center - tip.offsetWidth / 2, window.innerWidth - tip.offsetWidth - edge)) + 'px'
+  tip.style.top = anchor + 'px'
+  tip.style.setProperty('--topic-space', space - edge + 'px')
+  tip.classList.toggle('kl-topic-above', above)
+}
+
 // Unlike the full layouts on the welcome panel, topics can be combined.
 // Each field belongs to one topic, so clearing it leaves the others intact.
-function LayoutTopics({ columns, onSelect }: {
+function LayoutTopics({ columns, onSelect, preview, onPreview }: {
   columns: DraftColumn[]
   onSelect: (members: DraftColumn[], checked: boolean) => void
+  preview?: string
+  onPreview: (id?: string) => void
 }) {
-  const { t, locale } = useI18n()
+  const { t, locale, number } = useI18n()
+  const prefix = useId()
+  const tip = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = tip.current
+    if (!el) return
+    el.firstElementChild!.scrollTop = 0
+    const place = (event?: Event) => {
+      if (event?.target === el.firstElementChild) return
+      positionTopicTip(el)
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [preview])
+
   const list = new Intl.ListFormat(locale, { type: 'unit' })
   const topics = [
     { label: t('layout_repayment'), keys: ['repayment_interval', 'currency_exchange_loss_liability', 'repaid_in',
@@ -123,33 +173,65 @@ function LayoutTopics({ columns, onSelect }: {
     { label: t('layout_results'), keys: ['sort', 'limit_to', 'limit_results', 'exclude_portfolio_loans'] },
   ]
 
-  return <div className="kl-layout-topics" role="group" aria-label={t('layout_topics')}>
+  return <div className="kl-layout-topics" role="group" aria-label={t('layout_topics')} onMouseLeave={() => onPreview()}>
     {topics.map(({ label, keys }) => {
       const members = columns.map(column => ({
         ...column, fields: column.fields.filter(f => keys.includes(f.key)),
       })).filter(column => column.fields.length)
       if (!members.length) return null
-      const checks = members.flatMap(({ fields, layout }) => fields.map(f => !layout.hidden.includes(f.key)))
-      const all = checks.every(Boolean)
-      const pressed = all || (checks.some(Boolean) ? 'mixed' : false)
+      const id = prefix + keys[0]
+      const byState = (hidden: boolean) => members.map(({ group, title, fields, layout }) => ({
+        group, title, labels: orderedFields(fields.filter(f => layout.hidden.includes(f.key) === hidden), layout.order)
+          .map(f => f.label),
+      })).filter(row => row.labels.length)
+      const checked = byState(false)
+      const unchecked = byState(true)
+      const all = !unchecked.length
+      const pressed = all || (checked.length ? 'mixed' : false)
       const action = all ? t('layout_clear_topic') : t('layout_select_topic')
-      const lines = members.map(({ title, fields }) => title + ' · ' + list.format(fields.map(f => f.label)))
-      return <button key={keys[0]} type="button" aria-pressed={pressed} title={[action, ...lines].join('\n')}
-        onClick={() => onSelect(members, !all)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"
-          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          {all ? <path d="M2 8l4 4 8-9" /> : <>
-            <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2" strokeWidth="1.4" />
-            {pressed === 'mixed' && <path d="M5 8h6" />}
-          </>}
-        </svg>
-        {label}
-      </button>
+      const details = (heading: string, rows: typeof checked) => (
+        <div className="kl-topic-fields">
+          <dl><dt>{heading}</dt><dd>{number(rows.reduce((sum, row) => sum + row.labels.length, 0))}</dd></dl>
+          {rows.map(({ group, title, labels }) => (
+            <div key={group}>
+              <b>{title}</b> · {list.formatToParts(labels).map(({ type, value }, index) =>
+                type === 'element' ? <span key={index}>{value}</span> : value)}
+            </div>
+          ))}
+        </div>
+      )
+      return <Fragment key={id}>
+        <button type="button" aria-pressed={pressed} aria-describedby={id}
+          onMouseEnter={() => onPreview(id)} onFocus={() => onPreview(id)} onBlur={() => onPreview()}
+          onKeyDown={event => {
+            // Read long translations without leaving the button or changing the draft.
+            const card = tip.current?.firstElementChild
+            if (preview !== id || !card || card.scrollHeight <= card.clientHeight) return
+            if (event.key !== 'PageDown' && event.key !== 'PageUp') return
+            event.preventDefault()
+            card.scrollTop += (event.key === 'PageDown' ? 1 : -1) * card.clientHeight * 0.8
+          }}
+          onClick={() => { onPreview(); onSelect(members, !all) }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {all ? <path d="M2 8l4 4 8-9" /> : <>
+              <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2" strokeWidth="1.4" />
+              {pressed === 'mixed' && <path d="M5 8h6" />}
+            </>}
+          </svg>
+          {label}
+        </button>
+        <div className="kl-topic-tip" hidden={preview !== id} ref={preview === id ? tip : undefined}>
+          <LayoutPreview id={id} message={action}>
+            {all ? details(t('layout_active_uncheck'), checked) : details(t('layout_active_check'), unchecked)}
+            {pressed === 'mixed' && details(t('layout_topic_checked'), checked)}
+          </LayoutPreview>
+        </div>
+      </Fragment>
     })}
   </div>
 }
 
-// Keep the tooltip in the native dialog's top layer, beside its trigger.
 function ActivePreview({ columns, matched, id }: { columns: DraftColumn[]; matched: boolean; id: string }) {
   const { t, number } = useI18n()
   let check = 0, uncheck = 0, total = 0
@@ -165,15 +247,13 @@ function ActivePreview({ columns, matched, id }: { columns: DraftColumn[]; match
   const message = matched
     ? (total ? t('layout_active_matched') : t('layout_active_cleared'))
     : (total ? t('layout_active_preview') : t('layout_active_empty'))
-  return <Popover className="kl-active-preview" role="tooltip" id={id}>
-    <strong>{message}</strong>
+  return <LayoutPreview id={id} message={message}>
     {!matched && <dl>
       <dt>{t('layout_active_check')}</dt><dd>{number(check)}</dd>
       <dt>{t('layout_active_uncheck')}</dt><dd>{number(uncheck)}</dd>
       <dt>{t('layout_active_total')}</dt><dd>{number(total)}</dd>
     </dl>}
-    <p>{t('layout_active_save', { save: t('layout_save') })}</p>
-  </Popover>
+  </LayoutPreview>
 }
 
 // The native dialog puts the whole search behind the editor and confines focus.
@@ -182,7 +262,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
   const { saved, settings, apply, close: onClose } = layout
   const { t } = useI18n()
   const [draft, setDraft] = useState(saved)
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState<string>()
   const previewId = useId()
   // Sections report which rows exist. The draft is the only source of check states.
   const [sections, register] = useReducer(
@@ -213,7 +293,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
       onKeyDown={e => {
         if (e.key !== 'Escape') return
         e.preventDefault()
-        if (preview) setPreview(false)
+        if (preview) setPreview(undefined)
         else onClose()
       }}>
       <div className="kl-layout-workspace">
@@ -222,7 +302,7 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
           <p id={hint}>{t('layout_hint')}</p>
         </header>
         <div className="kl-layout-columns">
-          <LayoutTopics columns={columns}
+          <LayoutTopics columns={columns} preview={preview} onPreview={setPreview}
             onSelect={(members, checked) => setDraft(selectFields(draft, members, () => checked))} />
           {panels.map(panel => (
             <Editor.Provider key={panel.key} value={{ title: panel.title, hint, draft, change, register }}>
@@ -233,18 +313,18 @@ function LayoutDialog({ panels, layout }: { panels: Panel[]; layout: LayoutContr
       </div>
       <div className="kl-layout-actions">
         {failed && <p role="alert">{t('layout_save_failed')}</p>}
-        <div className="kl-active-only" onMouseEnter={() => setPreview(true)} onMouseLeave={() => setPreview(false)}
-          onFocus={() => setPreview(true)} onBlur={() => setPreview(false)}
+        <div className="kl-active-only" onMouseEnter={() => setPreview(previewId)} onMouseLeave={() => setPreview(undefined)}
+          onFocus={() => setPreview(previewId)} onBlur={() => setPreview(undefined)}
           tabIndex={matchesActive ? 0 : undefined} role={matchesActive ? 'group' : undefined}
           aria-label={matchesActive ? t('layout_active_only') : undefined} aria-describedby={matchesActive ? previewId : undefined}>
           <Button variant="outline-success" disabled={matchesActive} aria-current={matchesActive} aria-describedby={previewId}
-            onClick={() => { setPreview(false); setDraft(activeOnly) }}>
+            onClick={() => { setPreview(undefined); setDraft(activeOnly) }}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
               <path d={matchesActive ? 'M2 8l4 4 8-9' : 'M2 3h12L9 9v4l-2 1V9z'} />
             </svg>
             {t('layout_active_only')}
           </Button>
-          <div className="kl-active-tip" hidden={!preview}>
+          <div className="kl-active-tip" hidden={preview !== previewId}>
             <ActivePreview columns={columns} matched={matchesActive} id={previewId} />
           </div>
         </div>

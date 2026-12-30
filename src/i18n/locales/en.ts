@@ -139,6 +139,7 @@ const catalog: Record<string, string> = {
   'layout_topics': 'Select by topic',
   'layout_select_topic': 'Select all criteria in this group',
   'layout_clear_topic': 'Clear all checkboxes in this group',
+  'layout_topic_checked': 'Already checked',
   'layout_social': 'Social impact',
   'layout_funding': 'Funding',
   'layout_partner_profile': 'Partner profile',

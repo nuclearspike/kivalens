@@ -136,6 +136,7 @@ const catalog: Record<string, string> = {
   'layout_topics': 'Selecionar por tema',
   'layout_select_topic': 'Selecionar todos os critérios deste grupo',
   'layout_clear_topic': 'Desmarcar todas as caixas deste grupo',
+  'layout_topic_checked': 'Caixas já marcadas',
   'layout_social': 'Impacto social',
   'layout_funding': 'Financiamento',
   'layout_partner_profile': 'Perfil do parceiro',
