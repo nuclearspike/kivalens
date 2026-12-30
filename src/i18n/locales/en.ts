@@ -7,6 +7,7 @@ const catalog: Record<string, string> = {
   'whats_new_empty': 'No changes in the past six months.',
   'news_filter_labels': 'On narrow screens, filter labels now appear above the controls in Search and Partners.',
   'news_topic_preview': 'In “Customize search criteria”, point to a topic or use Tab to see which boxes it will check or clear.',
+  'news_search_ready': 'Search opens faster, and you can filter loans by keyword sooner.',
   'news_criteria_topics': 'Select search criteria by topic or by column. You can combine several topics.',
   'news_criteria_keys': 'To move a criterion with the arrow keys, first click its handle or use Tab to reach it.',
   'news_filter_count': 'Hover over a filter’s remove button to see how the number of results would change.',

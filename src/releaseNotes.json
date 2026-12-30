@@ -1,5 +1,5 @@
 [
-  { "date": "2026-12-30", "items": ["news_topic_preview"] },
+  { "date": "2026-12-30", "items": ["news_topic_preview", "news_search_ready"] },
   { "date": "2026-12-29", "items": ["news_language_open_tab", "news_partner_filter_guide", "news_chat_libraries", "news_frequent_searches", "news_active_preview", "news_replacement_links"] },
   { "date": "2026-12-26", "items": ["news_layout_checks", "news_keep_detailed", "news_sticky_basic", "news_basic_drawer", "news_drawer_layouts", "news_hide_ask", "news_named_cards", "news_first_cards", "news_borrower_region", "news_search_text", "news_partner_photo", "news_mfi_counts", "news_card_details", "news_filter_display", "news_ask_preferences", "news_rss_guide", "news_swipe_loan"] },
   { "date": "2026-12-25", "items": ["news_loan_drawer", "news_search_counts", "news_rss_restart", "news_search_start", "news_compare_option"] },

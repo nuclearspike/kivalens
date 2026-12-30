@@ -4,6 +4,7 @@ const catalog: Record<string, string> = {
   'whats_new_empty': '过去六个月没有更新。',
   'news_filter_labels': '在窄屏上，搜索和合作伙伴页面的筛选条件名称现在会显示在相应控件的上方。',
   'news_topic_preview': '在“自定义搜索条件”中，将鼠标指针移到某个主题上或按 Tab 键移至该主题，即可查看哪些选项会被勾选或取消勾选。',
+  'news_search_ready': '搜索页面打开得更快，您可以更早地按关键词筛选贷款。',
   'news_criteria_topics': '可以按主题或按列选择搜索条件，也可以组合多个主题。',
   'news_criteria_keys': '要用方向键移动条件，请先点击手柄，或按 Tab 键将焦点移到手柄上。',
   'news_filter_count': '将鼠标指针移到筛选条件的移除按钮上，即可查看移除后结果数量的变化。',

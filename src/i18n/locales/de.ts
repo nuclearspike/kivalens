@@ -4,6 +4,7 @@ const catalog: Record<string, string> = {
   'whats_new_empty': 'In den letzten sechs Monaten gab es keine Änderungen.',
   'news_filter_labels': 'Auf schmalen Bildschirmen stehen die Filterbeschriftungen in der Suche und auf der Partnerseite jetzt über den Bedienelementen.',
   'news_topic_preview': 'Zeigen Sie unter „Suchkriterien anpassen“ auf ein Thema oder nutzen Sie die Tabulatortaste, um zu sehen, welche Häkchen Sie damit setzen oder entfernen.',
+  'news_search_ready': 'Die Suche öffnet sich schneller und Sie können Kredite früher nach Stichwörtern filtern.',
   'news_criteria_topics': 'Wählen Sie Suchkriterien nach Thema oder spaltenweise aus. Sie können mehrere Themen kombinieren.',
   'news_criteria_keys': 'Klicken Sie zuerst auf den Griff oder wählen Sie ihn mit der Tabulatortaste aus. Verschieben Sie dann das Kriterium mit den Pfeiltasten.',
   'news_filter_count': 'Zeigen Sie mit der Maus auf das Kreuz neben einem Filter, um zu sehen, wie sich die Anzahl der Ergebnisse ohne diesen Filter ändern würde.',
