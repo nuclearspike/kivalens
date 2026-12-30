@@ -4,7 +4,17 @@ import { loadApp, startNewVisitsOnNavigation } from './loadSearchBuild'
 import { controlSpacingErrors, measureControlSpacing } from './ui-spacing.mjs'
 
 async function checkRows(card: Locator) {
+  // The loan list paints before the saved counts arrive. Zero-match rows
+  // then disappear. Measure the final controls and neighbors in the same order.
+  await expect.poll(() => card.locator('.kl-home-row').evaluateAll(rows =>
+    rows.length > 0 && rows.every(row =>
+      row.querySelector('.kl-home-row-name')?.getAttribute('title') !== 'No matches'
+      && /\d/.test(row.querySelector('.kl-home-row-count')?.textContent ?? ''),
+    ),
+  )).toBe(true)
+  await card.evaluate(() => document.fonts.ready.then(() => undefined))
   const buttons = card.locator('.kl-home-row-action button:visible')
+  expect(await buttons.count()).toBe(await card.locator('.kl-home-row').count())
   const rows = await buttons.evaluateAll(measureControlSpacing)
   const neighbors = await buttons.evaluateAll(buttons => buttons.map(button => {
     const row = button.closest('.kl-home-row')!
