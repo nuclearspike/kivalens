@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Selecione critérios de busca por tema ou por coluna. Você pode combinar vários temas.',
   'news_criteria_keys': 'Para mover um critério com as teclas de seta, primeiro clique na alça ou pressione Tab até chegar a ela.',
   'news_filter_count': 'Passe o cursor sobre o botão de remover um filtro para ver como o número de resultados mudaria.',
+  'news_language_open_tab': 'Agora você pode mudar o idioma mesmo em uma aba que ficou aberta durante uma atualização do site.',
   'news_partner_filter_guide': 'Pergunte ao KivaLens onde fica um filtro de parceiros de campo. Ele mostra o filtro sem alterar sua pesquisa.',
   'news_chat_libraries': 'Atualizamos as bibliotecas de software do chat e da interface do KivaLens.',
   'news_frequent_searches': 'As pesquisas salvas que você mais usa agora aparecem acima das pesquisas prontas.',

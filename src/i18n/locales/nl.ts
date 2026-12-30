@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
+  'news_language_open_tab': 'Je kunt nu ook de taal wijzigen in een tabblad dat tijdens een update van de site open bleef.',
   'news_partner_filter_guide': 'Vraag KivaLens waar je een filter voor lokale partners vindt. KivaLens toont het filter zonder je zoekopdracht te wijzigen.',
   'news_chat_libraries': 'We hebben de softwarebibliotheken voor de chat en de interface van KivaLens bijgewerkt.',
   'news_frequent_searches': 'De opgeslagen zoekopdrachten die je het vaakst gebruikt, staan nu boven de kant-en-klare zoekopdrachten.',

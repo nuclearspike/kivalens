@@ -6,6 +6,7 @@ const catalog: Record<string, string> = {
   'news_criteria_topics': '検索条件をテーマ別または列ごとに選択できます。複数のテーマを組み合わせることもできます。',
   'news_criteria_keys': '矢印キーで条件を移動するには、まずハンドルをクリックするか、Tabキーでハンドルに移動します。',
   'news_filter_count': 'フィルターの削除ボタンにポインターを合わせると、削除後に検索結果の件数がどう変わるかを確認できます。',
+  'news_language_open_tab': 'サイトの更新中に開いたままにしていたタブでも、言語を切り替えられるようになりました。',
   'news_partner_filter_guide': 'フィールドパートナーの絞り込み項目がどこにあるか KivaLens に尋ねると、検索条件を変えずにその項目を表示します。',
   'news_chat_libraries': 'KivaLens のチャットと画面表示に使うソフトウェアライブラリを更新しました。',
   'news_frequent_searches': 'よく使う保存済みの検索が、用意された検索の上に表示されるようになりました。',
