@@ -3,6 +3,7 @@ const catalog: Record<string, string> = {
   'whats_new_heading': 'Le principali novità degli ultimi sei mesi',
   'whats_new_empty': 'Nessuna modifica negli ultimi sei mesi.',
   'news_filter_labels': 'Su schermi stretti, le etichette dei filtri ora appaiono sopra i controlli nelle pagine Cerca e Partner.',
+  'news_topic_preview': 'In «Personalizza i criteri di ricerca», passa il puntatore su un tema o usa il tasto Tab per vedere quali caselle verranno selezionate o deselezionate.',
   'news_criteria_topics': 'Seleziona i criteri di ricerca per tema o per colonna. Puoi combinare più temi.',
   'news_criteria_keys': 'Per spostare un criterio con i tasti freccia, fai prima clic sulla maniglia o premi Tab per raggiungerla.',
   'news_filter_count': 'Passa il puntatore sul pulsante per rimuovere un filtro e vedrai come cambierebbe il numero di risultati.',

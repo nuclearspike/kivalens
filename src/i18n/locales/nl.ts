@@ -3,6 +3,7 @@ const catalog: Record<string, string> = {
   'whats_new_heading': 'De belangrijkste wijzigingen van de afgelopen zes maanden',
   'whats_new_empty': 'Er waren geen wijzigingen in de afgelopen zes maanden.',
   'news_filter_labels': 'Op smalle schermen staan de filterlabels in Zoeken en Partners nu boven de invoervelden.',
+  'news_topic_preview': 'Wijs bij ‘Zoekcriteria aanpassen’ een onderwerp aan of gebruik de Tab-toets om te zien welke vakjes je ermee aan- of uitvinkt.',
   'news_criteria_topics': 'Kies zoekcriteria per onderwerp of per kolom. Je kunt meerdere onderwerpen combineren.',
   'news_criteria_keys': 'Wil je een criterium met de pijltoetsen verplaatsen? Klik dan eerst op de greep of ga er met Tab naartoe.',
   'news_filter_count': 'Houd de muisaanwijzer boven het kruisje bij een filter om te zien hoe het aantal resultaten zonder dat filter zou veranderen.',
