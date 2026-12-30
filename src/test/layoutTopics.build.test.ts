@@ -111,6 +111,18 @@ built('keeps topic previews within the dialog at both edges, after wrapping and 
         await page.keyboard.press('Escape')
         await tip.waitFor({ state: 'hidden' })
       }
+      if (width === 320) {
+        // Keyboard scrolling can move a different topic under a stationary mouse.
+        await buttons.first().focus()
+        await dialog.locator('.kl-layout-workspace').evaluate(el => { el.scrollTop = 0 })
+        await page.mouse.move(145, 145)
+        const last = buttons.last()
+        await last.focus()
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        expect(await tip.getAttribute('id')).toBe(await last.getAttribute('aria-describedby'))
+        await last.press('Space')
+        await tip.waitFor({ state: 'hidden' })
+      }
       await page.close()
     }
   } finally { await browser.close() }

@@ -139,6 +139,7 @@ function LayoutTopics({ columns, onSelect, preview, onPreview }: {
   const { t, locale, number } = useI18n()
   const prefix = useId()
   const tip = useRef<HTMLDivElement>(null)
+  const hovered = useRef<string | null>(null)
   useLayoutEffect(() => {
     const el = tip.current
     if (!el) return
@@ -202,7 +203,15 @@ function LayoutTopics({ columns, onSelect, preview, onPreview }: {
       )
       return <Fragment key={id}>
         <button type="button" aria-pressed={pressed} aria-describedby={id}
-          onMouseEnter={() => onPreview(id)} onFocus={() => onPreview(id)} onBlur={() => onPreview()}
+          onMouseMove={() => {
+            // Keyboard scrolling can fire mouseenter under a stationary pointer.
+            // Wait for an actual move and keep Escape effective until the pointer leaves.
+            if (hovered.current === id) return
+            hovered.current = id
+            onPreview(id)
+          }}
+          onMouseLeave={() => { hovered.current = null }}
+          onFocus={() => onPreview(id)} onBlur={() => onPreview()}
           onKeyDown={event => {
             // Read long translations without leaving the button or changing the draft.
             const card = tip.current?.firstElementChild
